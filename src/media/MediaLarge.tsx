@@ -110,7 +110,7 @@ import {
   useFullVideoPlaybackWatchdog,
   type FullVideoTelemetry,
 } from './full-video-playback';
-import { getFullVideoBridgeUrl } from './full-video-bridge';
+import { getFreshFullVideoBridgeUrl, getFullVideoBridgeUrl } from './full-video-bridge';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import VideoZoomOverlay from './VideoZoomOverlay';
 
@@ -611,6 +611,7 @@ export default function MediaLarge({
       return;
     }
     usedUrls.add(retryUrl);
+    const deliveryUrl = getFreshFullVideoBridgeUrl(retryUrl, attempt);
     const resumeTime = video.currentTime;
     if (Number.isFinite(resumeTime) && resumeTime > 0) {
       fullVideoResumeTime.current = resumeTime;
@@ -622,12 +623,12 @@ export default function MediaLarge({
       setIsMainVideoActuallyPlaying(false);
       setHasStartedMainVideoPlayback(false);
       setShouldUseCompatibilityPlayback(retryUrl === compatibility);
-      setFullVideoDeliveryUrl(retryUrl);
+      setFullVideoDeliveryUrl(deliveryUrl);
       setFullVideoDeliveryExpiresAt(Date.now() + FULL_VIDEO_URL_TTL_MS);
     });
     // React has committed a changed src. Calling load() a second time would
     // cancel that request, along with any concurrent play() promise.
-    if (retryUrl === currentUrl) { video.load(); }
+    if (deliveryUrl === currentUrl) { video.load(); }
     void video.play().catch((error: unknown) => {
       handleFullVideoPlayFailure(
         video,
@@ -790,7 +791,19 @@ export default function MediaLarge({
     };
   };
   const startFullVideo = () => {
-    const source = getPlaybackSource();
+    const selected = hasFullVideoPlaybackError
+      ? getPreferredFullVideoUrl()
+      : undefined;
+    const source = selected
+      ? {
+        url: getFreshFullVideoBridgeUrl(
+          getFullVideoBridgeUrl(selected),
+          fullVideoAttemptRef.current + 1,
+        ),
+        expiresAt: Date.now() + FULL_VIDEO_URL_TTL_MS,
+        useCompatibility: selected === compatibilityPlaybackUrl,
+      }
+      : getPlaybackSource();
     retriedPlaybackUrls.current.clear();
     fullVideoResumeTime.current = 0;
     fullVideoAttemptRef.current += 1;

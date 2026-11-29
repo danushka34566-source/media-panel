@@ -24,6 +24,15 @@ export const getFullVideoBridgeUrl = (value: string) => {
   return `${BRIDGE_PATH}?url=${encodeURIComponent(value)}`;
 };
 
+// A failed delivery URL must be re-signed, and the media element needs a
+// distinct src so the browser cannot reuse its failed request.
+export const getFreshFullVideoBridgeUrl = (value: string, attempt: number) => {
+  if (!value.startsWith(`${BRIDGE_PATH}?`)) { return value; }
+  const url = new URL(value, 'https://media-panel.invalid');
+  url.searchParams.set('refresh', String(attempt));
+  return url.pathname + url.search;
+};
+
 const bridgeUrlForManifestEntry = (entry: string, manifestUrl: string) => {
   const resolved = parseUrl(entry, manifestUrl);
   if (!resolved || !isLikelyDriveStorageUrl(resolved.toString())) { return entry; }

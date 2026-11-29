@@ -99,6 +99,35 @@ it('ignores an obsolete play rejection after retrying the same URL', async () =>
   }
 });
 
+it.each([2, 4])('re-signs a Drive video after iPhone media error %i', async errorCode => {
+  const drivePhoto = {
+    ...photo,
+    url: 'https://drive.example/storage/library/video.mp4',
+  } as Media;
+  const { container } = render(<MediaLarge
+    photo={drivePhoto}
+    showTitle={false}
+    preloadFullVideoDownload={false}
+    resolveOptimizedPlaybackUrl={false}
+  />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
+  });
+  const video = container.querySelector('video[controls]')!;
+  Object.defineProperty(video, 'error', { value: { code: errorCode } });
+  fireEvent.error(video);
+  const firstRetrySource = video.getAttribute('src');
+  expect(firstRetrySource).toContain('refresh=');
+  fireEvent.error(video);
+  expect(screen.getByRole('button', { name: 'Retry video' })).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry video' }));
+  });
+  const manualRetrySource = container.querySelector('video[controls]')?.getAttribute('src');
+  expect(manualRetrySource).toContain('refresh=');
+  expect(manualRetrySource).not.toBe(firstRetrySource);
+});
+
 it('mounts a priority feed preview only while its card is visible', () => {
   let setVisibility: ((visible: boolean) => void) | undefined;
   class TestIntersectionObserver {

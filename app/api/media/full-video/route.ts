@@ -28,10 +28,10 @@ const signedDownloads = new Map<string, {
   value: Promise<{ url: string }>
 }>();
 
-const getSignedDownload = (key: string, downloadName?: string) => {
+const getSignedDownload = (key: string, downloadName?: string, refresh = false) => {
   const cacheKey = downloadName ? `${key}\u0000${downloadName}` : key;
   const cached = signedDownloads.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() + SIGNED_URL_REUSE_MARGIN_MS) {
+  if (!refresh && cached && cached.expiresAt > Date.now() + SIGNED_URL_REUSE_MARGIN_MS) {
     return cached;
   }
   const value = driveCreatePresignedDownload(key, { downloadName });
@@ -92,6 +92,7 @@ export async function GET(request: NextRequest) {
     const signed = await getSignedDownload(
       key,
       requestedDownloadName(request),
+      request.nextUrl.searchParams.has('refresh'),
     ).value;
     if (!isHlsManifestUrl(sourceUrl.toString())) {
       return NextResponse.redirect(signed.url, {
@@ -143,7 +144,11 @@ export async function HEAD(request: NextRequest) {
       !await driveObjectExists(key)) {
       return new NextResponse(null, { status: 404, headers: NO_STORE_HEADERS });
     }
-    const signedDownload = getSignedDownload(key, requestedDownloadName(request));
+    const signedDownload = getSignedDownload(
+      key,
+      requestedDownloadName(request),
+      request.nextUrl.searchParams.has('refresh'),
+    );
     const signed = await signedDownload.value;
     return new NextResponse(null, {
       status: 204,

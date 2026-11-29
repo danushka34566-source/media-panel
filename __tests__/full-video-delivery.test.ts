@@ -42,6 +42,20 @@ it('issues a fresh delivery URL when the player renews five minutes before expir
   expect(sign).toHaveBeenCalledTimes(2);
 });
 
+it('re-signs a failed delivery immediately when playback requests a refresh', async () => {
+  sign.mockResolvedValueOnce({ url: 'https://delivery.test/failed' });
+  sign.mockResolvedValueOnce({ url: 'https://delivery.test/recovered' });
+  expect((await GET(request('retry.mp4'))).headers.get('location'))
+    .toBe('https://delivery.test/failed');
+  const retry = request('retry.mp4');
+  retry.nextUrl.searchParams.set('refresh', '1');
+  expect((await GET(retry)).headers.get('location'))
+    .toBe('https://delivery.test/recovered');
+  expect((await GET(request('retry.mp4'))).headers.get('location'))
+    .toBe('https://delivery.test/recovered');
+  expect(sign).toHaveBeenCalledTimes(2);
+});
+
 it('reuses the playback signature after warmup verifies the file', async () => {
   let finish!: (present: boolean) => void;
   let started!: () => void;

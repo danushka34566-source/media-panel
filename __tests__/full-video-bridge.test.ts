@@ -1,4 +1,5 @@
 import {
+  getFreshFullVideoBridgeUrl,
   getFullVideoBridgeUrl,
   isHlsManifestUrl,
   isLikelyDriveStorageUrl,
@@ -43,5 +44,14 @@ describe('authenticated Drive full-video bridge', () => {
   it('detects manifests without treating media bytes as HLS', () => {
     expect(isHlsManifestUrl('https://drive.example/storage/a/master.m3u8')).toBe(true);
     expect(isHlsManifestUrl('https://drive.example/storage/a/video.mp4')).toBe(false);
+  });
+
+  it('gives each failed Drive request a distinct refreshed source', () => {
+    const source = getFullVideoBridgeUrl('https://drive.example/storage/library/video.mp4');
+    expect(getFreshFullVideoBridgeUrl(source, 1)).toBe(`${source}&refresh=1`);
+    expect(getFreshFullVideoBridgeUrl(getFreshFullVideoBridgeUrl(source, 1), 2))
+      .toBe(`${source}&refresh=2`);
+    expect(getFreshFullVideoBridgeUrl('https://other.example/video.mp4', 1))
+      .toBe('https://other.example/video.mp4');
   });
 });

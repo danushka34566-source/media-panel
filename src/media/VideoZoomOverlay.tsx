@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom';
 import { LuX } from 'react-icons/lu';
 import { selectRetryVideoPlaybackUrl } from './compatibility-playback';
-import { getFullVideoBridgeUrl } from './full-video-bridge';
+import { getFreshFullVideoBridgeUrl, getFullVideoBridgeUrl } from './full-video-bridge';
 import {
   useAdaptiveFullVideoPlayback,
   useFullVideoPlaybackWatchdog,
@@ -76,7 +76,7 @@ export default function VideoZoomOverlay({
       sourceUrl: getFullVideoBridgeUrl(videoUrl),
       compatibilityUrl,
       wasUsingCompatibility: retrySource
-        ? retrySource === compatibilityUrl
+        ? retrySource.startsWith(compatibilityUrl ?? '\u0000')
         : usingCompatibility,
       errorCode: code,
       retriedUrls: retriedUrls.current,
@@ -88,9 +88,10 @@ export default function VideoZoomOverlay({
     retriedUrls.current.add(next);
     if (video.currentTime > 0) { resumeAt.current = video.currentTime; }
     setRetryCount(count => count + 1);
-    if (next === activePlaybackUrl) { video.load(); }
-    else { setRetrySource(next); }
-  }, [activePlaybackUrl, compatibilityUrl, retrySource, usingCompatibility, videoUrl]);
+    const deliveryUrl = getFreshFullVideoBridgeUrl(next, retryCount + 1);
+    if (deliveryUrl === activePlaybackUrl) { video.load(); }
+    else { setRetrySource(deliveryUrl); }
+  }, [activePlaybackUrl, compatibilityUrl, retryCount, retrySource, usingCompatibility, videoUrl]);
   useFullVideoPlaybackWatchdog({
     active: isVideoMounted && !hasPlaybackError,
     attempt: retryCount,
@@ -216,15 +217,17 @@ export default function VideoZoomOverlay({
             <button type="button" onClick={() => {
               const video = videoRef.current;
               if (!video) { return; }
-              const previousSrc = video.getAttribute('src');
               retriedUrls.current.clear();
               progressiveUrlRef.current = undefined;
+              const freshSource = getFreshFullVideoBridgeUrl(
+                getFullVideoBridgeUrl(videoUrl),
+                retryCount + 1,
+              );
               flushSync(() => {
-                setRetrySource(undefined);
+                setRetrySource(freshSource);
                 setRetryCount(count => count + 1);
                 setHasPlaybackError(false);
               });
-              if (video.getAttribute('src') === previousSrc) { video.load(); }
               void video.play().catch(() => undefined);
             }}>
               Retry video
