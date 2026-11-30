@@ -3378,14 +3378,24 @@ const claimRegistrationQueueRow = async (
       -- A due copy check temporarily leaves the active fence so this invocation
       -- can reclaim it. It must outrank new detected work or every minute can
       -- fan out another registering row while previous Drive copies wait.
-      -- Other stale rows still yield to healthy detected FIFO work so one
-      -- pathological file cannot monopolize the queue forever.
+      -- A copy cycle that reached its check limit also gets one retry before
+      -- fresh work; otherwise a sustained detected backlog can starve it
+      -- forever. Once retried, its next check is deferred and FIFO work wins.
       ORDER BY
         CASE
           WHEN candidate_row.status='registering'
-            AND COALESCE(candidate_row.copy_check_count, 0) > 0
-            AND COALESCE(candidate_row.copy_check_count, 0) < ${pendingCheckLimit}
-            AND COALESCE(candidate_row.next_copy_check_at, TIMESTAMP 'epoch') <= now()
+            AND (
+              (
+                COALESCE(candidate_row.copy_check_count, 0) > 0
+                AND COALESCE(candidate_row.copy_check_count, 0) < ${pendingCheckLimit}
+                AND COALESCE(candidate_row.next_copy_check_at, TIMESTAMP 'epoch') <= now()
+              )
+              OR (
+                COALESCE(candidate_row.copy_check_count, 0) >= ${pendingCheckLimit}
+                AND COALESCE(candidate_row.attempt_count, 0) < ${maxAttempts}
+                AND COALESCE(candidate_row.next_copy_check_at, TIMESTAMP 'epoch') <= now()
+              )
+            )
             THEN 0
           WHEN candidate_row.status='detected' THEN 1
           WHEN candidate_row.status='registering' THEN 2
