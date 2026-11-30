@@ -274,14 +274,19 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Previous registration attempt stalled; queued for retry';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'v126';
+const WORKER_BUILD_ID = 'v127';
 // A scheduled Worker must finish promptly. Drive copies can become visible
 // asynchronously, so persist the in-flight state and check again on the next
 // minute instead of polling long enough to lose the registration lease.
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 3;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 2000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 3;
-export const DRIVE_COPY_REQUEST_TIMEOUT_MS = 15_000;
+// Large Drive copies use server-side multipart copy. A production 307 MB
+// registration took ~23 seconds end to end, so the old 15 second timeout
+// aborted a successful copy before Drive could verify and return it. Keep the
+// request bounded below the scheduled scan deadline while allowing normal
+// large-file copies to finish in one pass.
+export const DRIVE_COPY_REQUEST_TIMEOUT_MS = 60_000;
 // A timed-out Drive copy may still be progressing server-side. Keep the
 // public registration state as `registering`, but poll the exact destination
 // once per scheduled minute before allowing another copy attempt. This is a
