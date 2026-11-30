@@ -28,6 +28,7 @@ export type RegistrationItem = {
   extension?: string
   uploadedAt?: Date
   status: 'detected' | 'registering' | 'error' | 'failed'
+  statusLabel?: string
   statusMessage: string
   errorMessage?: string
   title?: string
@@ -157,7 +158,7 @@ function RegisteringTable({
                       statusBadgeClassName(item.status),
                     )}
                   >
-                    {item.status}
+                    {item.statusLabel || item.status}
                   </span>
                 </div>
               </div>

@@ -164,6 +164,7 @@ export type WorkerRegistrationStatus =
 
 export type WorkerRegistrationStatusItem = StorageListResponse[number] & {
   status: WorkerRegistrationStatus
+  copyCheckCount?: number
   sourceUrl?: string
   originalFileName?: string
   title?: string
@@ -188,6 +189,7 @@ type WorkerRegistrationStatusRow = {
   media_id: string | null
   extension: string | null
   error_message: string | null
+  copy_check_count?: number | null
   created_at?: Date | null
 };
 
@@ -204,6 +206,7 @@ const mapWorkerRegistrationStatusRow = (
   mediaId: row.media_id ?? undefined,
   extension: row.extension ?? undefined,
   errorMessage: row.error_message ?? undefined,
+  copyCheckCount: Number(row.copy_check_count ?? 0),
 });
 
 const prepareWorkerRegistrationRead = async () => {
@@ -249,6 +252,7 @@ export const getUnregisteredStorageUploadsPage = async (
           s.media_id,
           s.extension,
           s.error_message,
+          s.copy_check_count,
           s.created_at
         FROM worker_registration_status s
         LEFT JOIN upload_registration_hints h
@@ -349,6 +353,7 @@ export const getUnregisteredStorageUploads = async (limit = 1000, offset = 0) =>
       media_id: string | null
       extension: string | null
       error_message: string | null
+      copy_check_count: number | null
     }>(`
       SELECT
         s.url,
@@ -360,7 +365,8 @@ export const getUnregisteredStorageUploads = async (limit = 1000, offset = 0) =>
         COALESCE(s.title, h.title) AS title,
         s.media_id,
         s.extension,
-        s.error_message
+        s.error_message,
+        s.copy_check_count
       FROM worker_registration_status s
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
@@ -417,6 +423,7 @@ export const getUnregisteredStorageUploads = async (limit = 1000, offset = 0) =>
       mediaId: row.media_id ?? undefined,
       extension: row.extension ?? undefined,
       errorMessage: row.error_message ?? undefined,
+      copyCheckCount: Number(row.copy_check_count ?? 0),
     } satisfies WorkerRegistrationStatusItem)));
   }, 'getUnregisteredStorageUploads');
 };

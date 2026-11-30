@@ -43,8 +43,15 @@ const registrationRowToStatus = (
   originalFileName: upload.originalFileName,
   extension: upload.extension,
   uploadedAt: upload.uploadedAt,
+  statusLabel: upload.status === 'registering'
+    ? upload.copyCheckCount && upload.copyCheckCount > 0
+      ? 'waiting'
+      : 'copying'
+    : upload.status,
   statusMessage: upload.status === 'registering'
-    ? 'Registering in database'
+    ? upload.copyCheckCount && upload.copyCheckCount > 0
+      ? 'Waiting for storage copy verification'
+      : 'Copying to storage'
     : upload.status === 'detected'
       ? 'Detected by worker'
       : upload.errorMessage || 'Registration failed',
