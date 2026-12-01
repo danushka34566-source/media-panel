@@ -277,7 +277,10 @@ export const ensureAuthTables = async () => {
       RETURN target_is_favorite;
     END;
     $$ LANGUAGE plpgsql;
-  `).then(() => undefined);
+  `).then(() => undefined).catch(error => {
+    authTablesReady = undefined;
+    throw error;
+  });
   return authTablesReady;
 };
 
@@ -381,13 +384,17 @@ export const getUsersCount = async (roles?: UserRole[]) => {
 };
 
 export const hasActiveSuperAdmin = async () => {
-  await ensureAuthTables();
-  const { rows } = await query<{ exists: boolean }>(`
+  const check = () => query<{ exists: boolean }>(`
     SELECT EXISTS (
       SELECT 1 FROM ${AUTH_USERS_TABLE}
       WHERE role='superadmin' AND status='active'
     ) AS exists
   `);
+  const { rows } = await check().catch(async error => {
+    if (error?.code !== '42P01') { throw error; }
+    await ensureAuthTables();
+    return check();
+  });
   return Boolean(rows[0]?.exists);
 };
 

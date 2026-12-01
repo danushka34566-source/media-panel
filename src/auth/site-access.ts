@@ -24,10 +24,14 @@ const ensureSiteAccessSettingsTable = () => query(`
 `);
 
 const loadSiteAccessSettings = async () => {
-  await ensureSiteAccessSettingsTable();
-  const { rows } = await query<{ key: string, value: string }>(`
+  const read = () => query<{ key: string, value: string }>(`
     SELECT key, value FROM site_access_configuration
   `);
+  const { rows } = await read().catch(async error => {
+    if (error?.code !== '42P01') { throw error; }
+    await ensureSiteAccessSettingsTable();
+    return read();
+  });
   return parseSiteAccessSettings(Object.fromEntries(
     rows.map(({ key, value }) => [key, value]),
   ) as Partial<Record<keyof SiteAccessSettings, string>>);
