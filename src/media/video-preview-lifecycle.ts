@@ -33,8 +33,10 @@ type PreviewEntry = {
   isInPreloadRange: boolean
   intersectionRatio: number
   isActive: boolean
+  isPlaybackRequested: boolean
   setMounted: (mounted: boolean) => void
   setActive: (active: boolean, immediate?: boolean) => void
+  setPlaybackRequested: (requested: boolean) => void
 }
 
 type NavigatorWithCapabilities = Navigator & {
@@ -186,6 +188,12 @@ const setPreviewMounted = (entry: PreviewEntry, mounted: boolean) => {
   entry.setMounted(mounted);
 };
 
+const requestPreviewPlayback = (entry: PreviewEntry, requested: boolean) => {
+  if (entry.isPlaybackRequested === requested) { return; }
+  entry.isPlaybackRequested = requested;
+  entry.setPlaybackRequested(requested);
+};
+
 const updateActivePreviews = (
   geometryCache: PreviewGeometryCache = new Map(),
 ) => {
@@ -205,6 +213,7 @@ const updateActivePreviews = (
   ) {
     entries.forEach(entry => {
       entry.isPrepared = false;
+      requestPreviewPlayback(entry, false);
       setPreviewMounted(entry, false);
       if (entry.isActive) {
         entry.isActive = false;
@@ -301,9 +310,12 @@ const updateActivePreviews = (
     const shouldBeActive = canActivate(entry) && (
       !isSequenced || sequenceActiveEntries.has(entry)
     );
-    const shouldBeMounted = shouldBeActive ||
-      (isSequenced && sequenceMountedEntries.has(entry)) ||
-      (!entry.mountOnlyWhenVisible && warmEntries.has(entry));
+    const hasStartupSlot = isSequenced && sequenceMountedEntries.has(entry);
+    const shouldBeMounted = shouldBeActive || hasStartupSlot || warmEntries.has(entry);
+    // A browser may defer preload on a paused video. A visible card can
+    // request muted playback as soon as it gets a slot, even before it has
+    // a frame ready to show. Warmed cards outside the selection stay paused.
+    requestPreviewPlayback(entry, hasStartupSlot);
     if (!shouldBeMounted && entry.isPrepared) {
       entry.isPrepared = false;
     }
@@ -440,6 +452,7 @@ const onPageHide = () => {
   }
   entries.forEach(entry => {
     entry.isPrepared = false;
+    requestPreviewPlayback(entry, false);
     setPreviewMounted(entry, false);
     if (entry.isActive) {
       entry.isActive = false;
@@ -571,6 +584,7 @@ export default function useVideoPreviewLifecycle({
     activationId: number
   }>({ activationId: 0 });
   const [isMounted, setIsMounted] = useState(false);
+  const [isPlaybackRequested, setPlaybackRequested] = useState(false);
   const exitFrame = useRef<number | undefined>(undefined);
   const entryRef = useRef<PreviewEntry | undefined>(undefined);
   const shouldObserve = enabled || preloadEnabled;
@@ -598,6 +612,8 @@ export default function useVideoPreviewLifecycle({
       isInPreloadRange: false,
       intersectionRatio: 0,
       isActive: false,
+      isPlaybackRequested: false,
+      setPlaybackRequested,
       setMounted: mounted => {
         // Decoder-slot refills can mount five videos together. Treat ordinary
         // preview mounts as background rendering so React can interrupt that
@@ -669,6 +685,7 @@ export default function useVideoPreviewLifecycle({
         cancelAnimationFrame(exitFrame.current);
       }
       setPreviewMounted(entry, false);
+      requestPreviewPlayback(entry, false);
       entry.isActive = false;
       observer?.unobserve(element);
       preloadObserver?.unobserve(element);
@@ -714,6 +731,7 @@ export default function useVideoPreviewLifecycle({
 
   return {
     shouldMount: (enabled || preloadEnabled) && isMounted,
+    shouldPlay: enabled && (isPlaybackRequested || previewState.activeKey === activationKey),
     isActive: enabled && previewState.activeKey === activationKey,
     isExiting: enabled && previewState.exitingKey === activationKey,
     activationId: previewState.activationId,

@@ -41,6 +41,7 @@ function MediaMedium({
   initiallyLoadPreviewImage = false,
   preloadVideoPreview = false,
   autoPreviewEnabled = true,
+  smartPreviewSelected = false,
   mountPreviewOnlyWhenVisible = false,
   previewGroupId,
   sequencePreviewStartup = false,
@@ -61,6 +62,7 @@ function MediaMedium({
   initiallyLoadPreviewImage?: boolean
   preloadVideoPreview?: boolean
   autoPreviewEnabled?: boolean
+  smartPreviewSelected?: boolean
   mountPreviewOnlyWhenVisible?: boolean
   previewGroupId?: string
   sequencePreviewStartup?: boolean
@@ -88,20 +90,18 @@ function MediaMedium({
   // fresh attempt when the user targets it, even if warming exhausted retries.
   const hasVideoFailed = Boolean(failedPreview && failedPreview.src === previewSrc &&
     (!wantsVideoPreview || failedPreview.failedOnActivation));
+  const shouldRequestPreview = enableVideoPreview && wantsVideoPreview &&
+    Boolean(previewSrc) && !hasVideoFailed;
+  const showSelectionFeedback = smartPreviewSelected && shouldRequestPreview;
   const {
     shouldMount: shouldMountPreview,
+    shouldPlay: shouldPlayPreview,
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
     markPrepared,
   } = useVideoPreviewLifecycle({
     ref,
-    enabled: Boolean(
-      isVideoMedia(photo) &&
-      enableVideoPreview &&
-      wantsVideoPreview &&
-      previewSrc &&
-      !hasVideoFailed,
-    ),
+    enabled: isVideoMedia(photo) && shouldRequestPreview,
     preloadEnabled: Boolean(
       isVideoMedia(photo) &&
       enableVideoPreview &&
@@ -232,6 +232,7 @@ function MediaMedium({
                 <InlineVideoPreview
                   src={previewSrc}
                   active={isPreviewActive}
+                  play={shouldPlayPreview}
                   priority={previewStartupPriority}
                   onPrepared={markPrepared}
                   onError={() => setFailedPreview({
@@ -241,10 +242,12 @@ function MediaMedium({
                 />
               )}
               <div
+                data-media-preview-selected={showSelectionFeedback || undefined}
                 className={clsx(
                   'absolute inset-0 pointer-events-none',
                   'transition-opacity duration-200',
-                  (isPreviewActive || isPreviewExiting) && !hasVideoFailed
+                  (showSelectionFeedback || isPreviewActive || isPreviewExiting) &&
+                    !hasVideoFailed
                     ? 'opacity-0 group-hover:opacity-20'
                     : 'opacity-100',
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',

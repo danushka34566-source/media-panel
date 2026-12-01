@@ -408,6 +408,7 @@ export default function MediaGrid({
                     autoplaySmartPreviews,
                     smartPreviewIds.has(photo.id),
                   ),
+                smartPreviewSelected: followsSmartInput && smartPreviewIds.has(photo.id),
                 mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
                 previewGroupId,
                 sequencePreviewStartup: sequenceVideoPreviewStartup,

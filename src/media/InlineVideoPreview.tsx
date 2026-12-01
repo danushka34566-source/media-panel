@@ -8,12 +8,14 @@ import { releaseVideoElement } from './release-video-element';
 export default function InlineVideoPreview({
   src,
   active,
+  play = active,
   priority = false,
   onError,
   onPrepared,
 }: {
   src: string
   active: boolean
+  play?: boolean
   priority?: boolean
   onError: () => void
   onPrepared?: () => boolean
@@ -23,7 +25,7 @@ export default function InlineVideoPreview({
   const hasReportedPreparedRef = useRef(false);
   const recovery = useVideoPreviewRecovery({
     videoRef: ref,
-    active,
+    active: play,
     recoverWhileInactive: true,
     src,
     onFatalError: onError,
@@ -45,7 +47,7 @@ export default function InlineVideoPreview({
       return;
     }
     hasReportedPreparedRef.current = true;
-    const shouldPlayImmediately = onPrepared?.() ?? active;
+    const shouldPlayImmediately = onPrepared?.() ?? play;
     recovery.onLoadedData(shouldPlayImmediately);
   };
   return <video
@@ -58,7 +60,7 @@ export default function InlineVideoPreview({
     playsInline
     muted
     loop
-    autoPlay={active}
+    autoPlay={play}
     disablePictureInPicture
     disableRemotePlayback
     preload="auto"
