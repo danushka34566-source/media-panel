@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
-import { usePriorityVideoPreviewAllowed } from '@/media/video-preview-lifecycle';
+import useVideoPreviewLifecycle, { usePriorityVideoPreviewAllowed } from '@/media/video-preview-lifecycle';
 
 it('defers autoplay until motion settings are available and honors later changes', () => {
   const query = Object.assign(new EventTarget(), { matches: true });
@@ -42,4 +42,30 @@ it('defers autoplay until motion settings are available and honors later changes
       Reflect.deleteProperty(navigator, 'connection');
     }
   }
+});
+
+it('starts a warmed preview on hover before the visibility observer catches up', () => {
+  const element = document.createElement('div');
+  let top = window.innerHeight + 400;
+  jest.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({
+    top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100,
+  }) as DOMRect);
+  const ref = { current: element };
+  const { result, rerender } = renderHook(({ targeted }) => useVideoPreviewLifecycle({
+    ref,
+    enabled: targeted,
+    startupPriority: targeted,
+    preloadEnabled: true,
+    preloadUrl: 'preview.mp4',
+    activeGroupId: 'test-grid',
+    sequenceStartup: true,
+  }), { initialProps: { targeted: false } });
+
+  expect(result.current.shouldMount).toBe(true);
+  act(() => { result.current.markPrepared(); });
+  expect(result.current.isActive).toBe(false);
+  top = 100;
+  rerender({ targeted: true });
+  expect(result.current.shouldMount).toBe(true);
+  expect(result.current.isActive).toBe(true);
 });

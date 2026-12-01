@@ -698,7 +698,15 @@ export default function useVideoPreviewLifecycle({
     entry.enabled = enabled;
     entry.startupPriority = startupPriority;
     if (enabled && startupPriority) {
-      updateActivePreviews();
+      // The target can move under a swipe or hover before IntersectionObserver
+      // delivers its update. Check just this card so it can start this frame.
+      const geometryCache: PreviewGeometryCache = new Map();
+      entry.intersectionRatio = isInViewport(entry.element, geometryCache) ? 1 : 0;
+      if (entry.intersectionRatio > 0 && entry.isMounted) {
+        // A warm mount may still be waiting in a React transition.
+        entry.setMounted(true);
+      }
+      updateActivePreviews(geometryCache);
     } else {
       scheduleActivePreviewUpdate();
     }

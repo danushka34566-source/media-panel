@@ -75,12 +75,19 @@ function MediaMedium({
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
-  const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
+  const [failedPreview, setFailedPreview] = useState<{
+    src: string
+    failedOnActivation: boolean
+  }>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
-  const hasVideoFailed = videoFailedMediaId === photo.id;
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
+  const wantsVideoPreview = autoPreviewEnabled || (hoverPreviewEnabled && isHovered);
+  // A browser can defer or reject offscreen decoding. Give the preview a
+  // fresh attempt when the user targets it, even if warming exhausted retries.
+  const hasVideoFailed = Boolean(failedPreview && failedPreview.src === previewSrc &&
+    (!wantsVideoPreview || failedPreview.failedOnActivation));
   const {
     shouldMount: shouldMountPreview,
     isActive: isPreviewActive,
@@ -91,7 +98,7 @@ function MediaMedium({
     enabled: Boolean(
       isVideoMedia(photo) &&
       enableVideoPreview &&
-      (autoPreviewEnabled || (hoverPreviewEnabled && isHovered)) &&
+      wantsVideoPreview &&
       previewSrc &&
       !hasVideoFailed,
     ),
@@ -225,8 +232,12 @@ function MediaMedium({
                 <InlineVideoPreview
                   src={previewSrc}
                   active={isPreviewActive}
+                  priority={previewStartupPriority}
                   onPrepared={markPrepared}
-                  onError={() => setVideoFailedMediaId(photo.id)}
+                  onError={() => setFailedPreview({
+                    src: previewSrc,
+                    failedOnActivation: wantsVideoPreview,
+                  })}
                 />
               )}
               <div

@@ -8,11 +8,13 @@ import { releaseVideoElement } from './release-video-element';
 export default function InlineVideoPreview({
   src,
   active,
+  priority = false,
   onError,
   onPrepared,
 }: {
   src: string
   active: boolean
+  priority?: boolean
   onError: () => void
   onPrepared?: () => boolean
 }) {
@@ -30,10 +32,14 @@ export default function InlineVideoPreview({
     const video = ref.current;
     return () => releaseVideoElement(video);
   }, []);
+  const revealFrame = () => {
+    if (priority) { setIsReady(true); }
+    else { startTransition(() => setIsReady(true)); }
+  };
   const reportPreparedFrame = () => {
     // Several decoder slots commonly report readiness in the same task.
     // Painting those frames is non-urgent and must not starve user input.
-    startTransition(() => setIsReady(true));
+    revealFrame();
     if (hasReportedPreparedRef.current) {
       recovery.onCanPlay();
       return;
@@ -69,7 +75,7 @@ export default function InlineVideoPreview({
     // the queue cannot leave a ready preview paused and unaccounted for.
     onCanPlay={reportPreparedFrame}
     onPlaying={() => {
-      startTransition(() => setIsReady(true));
+      revealFrame();
       if (!hasReportedPreparedRef.current) {
         hasReportedPreparedRef.current = true;
         onPrepared?.();
