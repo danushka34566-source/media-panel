@@ -15,7 +15,7 @@ import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
@@ -25,7 +25,7 @@ import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 
-export default function MediaMedium({
+function MediaMedium({
   photo,
   sortBy: sortByProp,
   query,
@@ -244,4 +244,9 @@ export default function MediaMedium({
         </div>}
     </LinkWithStatus>
   );
-};
+}
+
+// Infinite feeds append pages frequently. Media records and their scalar
+// display options stay stable between those appends, so avoid rerunning every
+// card's image/video lifecycle hooks whenever the parent grid grows.
+export default memo(MediaMedium);

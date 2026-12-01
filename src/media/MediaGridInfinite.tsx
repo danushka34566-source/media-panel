@@ -3,7 +3,7 @@
 import { INFINITE_SCROLL_GRID_MULTIPLE, Media } from '.';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaGrid from './MediaGrid';
-import { ComponentProps } from 'react';
+import { ComponentProps, useMemo } from 'react';
 import { SortBy } from './sort';
 
 const combineUniqueMedia = (initial: Media[], loaded: Media[]) => {
@@ -14,6 +14,36 @@ const combineUniqueMedia = (initial: Media[], loaded: Media[]) => {
     return true;
   });
 };
+
+function InfiniteMediaGridResults({
+  initialPhotos,
+  photos,
+  sortBy,
+  query,
+  canStart,
+  onLastMediaVisible,
+  ...categories
+}: {
+  initialPhotos: Media[]
+  photos: Media[]
+  sortBy?: SortBy
+  query?: string
+  canStart?: boolean
+  onLastMediaVisible?: () => void
+} & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
+  const combinedPhotos = useMemo(
+    () => combineUniqueMedia(initialPhotos, photos),
+    [initialPhotos, photos],
+  );
+  return <MediaGrid {...{
+    photos: combinedPhotos,
+    ...categories,
+    sortBy,
+    query,
+    canStart,
+    onLastMediaVisible,
+  }} />;
+}
 
 export default function MediaGridInfinite({
   cacheKey,
@@ -59,15 +89,16 @@ export default function MediaGridInfinite({
       restoreCachedPagesOnRemount
       {...categories}
     >
-      {({ key, photos, onLastMediaVisible }) =>
-        <MediaGrid key={key} {...{
-          photos: combineUniqueMedia(initialPhotos ?? [], photos),
-          ...categories,
-          sortBy,
-          query,
-          canStart,
-          onLastMediaVisible,
-        }} />}
+      {({ key, photos, onLastMediaVisible }) => <InfiniteMediaGridResults
+        key={key}
+        initialPhotos={initialPhotos ?? []}
+        photos={photos}
+        {...categories}
+        sortBy={sortBy}
+        query={query}
+        canStart={canStart}
+        onLastMediaVisible={onLastMediaVisible}
+      />}
     </InfiniteMediaScroll>
   );
 }
