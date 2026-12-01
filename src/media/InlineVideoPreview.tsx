@@ -12,6 +12,7 @@ export default function InlineVideoPreview({
   priority = false,
   onError,
   onPrepared,
+  onPlaying,
 }: {
   src: string
   active: boolean
@@ -19,6 +20,7 @@ export default function InlineVideoPreview({
   priority?: boolean
   onError: () => void
   onPrepared?: () => boolean
+  onPlaying?: () => void
 }) {
   const [isReady, setIsReady] = useState(false);
   const ref = useRef<HTMLVideoElement>(null);
@@ -83,6 +85,7 @@ export default function InlineVideoPreview({
         onPrepared?.();
       }
       recovery.onPlaying();
+      onPlaying?.();
     }}
     // Once a frame has decoded, leave it painted while the next segment
     // buffers. Making the video transparent here exposed a blank poster and

@@ -82,6 +82,7 @@ import useVideoPreviewLifecycle, {
   usePriorityVideoPreviewAllowed,
 } from './video-preview-lifecycle';
 import useVideoPreviewRecovery from './useVideoPreviewRecovery';
+import usePreviewSourceRecovery from './usePreviewSourceRecovery';
 import { announceDetailNavigationStart } from './detail-navigation-status';
 import { releaseVideoElement } from './release-video-element';
 import {
@@ -122,6 +123,7 @@ const SWIPE_DISABLED_VIDEO_BOTTOM_HEIGHT = 96;
 const SWIPE_DISABLED_VIDEO_BOTTOM_RATIO = 0.2;
 const FULL_VIDEO_URL_TTL_MS = 5 * 60 * 60 * 1000;
 const FULL_VIDEO_RENEWAL_LEAD_MS = 5 * 60 * 1000;
+const FULL_VIDEO_SIGNING_TIMEOUT_MS = 15_000;
 const SWIPE_ANIMATION_LEFT = { type: 'left' as const, duration: 0.3 };
 const SWIPE_ANIMATION_RIGHT = { type: 'right' as const, duration: 0.3 };
 const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
@@ -142,6 +144,21 @@ const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   '3gp': 'video/3gpp',
   ogv: 'video/ogg',
 };
+
+async function fetchFullVideoDownloadHeaders(url: string) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FULL_VIDEO_SIGNING_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: 'HEAD',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const getVideoMimeType = (extension?: string | null) => {
   if (!extension) { return undefined; }
@@ -360,8 +377,6 @@ export default function MediaLarge({
   const [hasStartedMainVideoPlayback, setHasStartedMainVideoPlayback] =
     useState(false);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
-  const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
-    useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -429,7 +444,6 @@ export default function MediaLarge({
     pipRequested.current = false;
     setHasDecodedPreviewFrame(false);
     setHasStartedMainVideoPlayback(false);
-    setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
     setShouldUseCompatibilityPlayback(false);
   }, [photo.id]);
@@ -529,15 +543,17 @@ export default function MediaLarge({
   const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl
     ? compatibilityMp4Url
     : undefined;
-  const automaticPreviewSrc = previewSrc &&
-    failedGeneratedPreviewSrc !== previewSrc
-    ? previewSrc
-    : undefined;
   const priorityPreviewAllowed = usePriorityVideoPreviewAllowed(
     isVideo && videoPreviewMode !== 'off' && Boolean(broadcastDetailVideoPlayback || priority),
   );
   const previewsEnabled = videoPreviewMode !== 'off' &&
     (!(broadcastDetailVideoPlayback || priority) || priorityPreviewAllowed);
+  const previewSource = usePreviewSourceRecovery(
+    previewSrc,
+    isVideo && previewsEnabled && !isFullVideoPlaying && !isVideoZoomOpen,
+    ref,
+  );
+  const automaticPreviewSrc = previewSource.failed ? undefined : previewSource.src;
   useEffect(() => {
     if (!broadcastDetailVideoPlayback) { return; }
     beginDetailPreviewStartup(photo.id);
@@ -672,11 +688,7 @@ export default function MediaLarge({
     if (!video) { return false; }
     const sourceBeforeRenewal = video.getAttribute('src');
     const renewal = (async () => {
-      const response = await fetch(bridgeUrl, {
-        method: 'HEAD',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
+      const response = await fetchFullVideoDownloadHeaders(bridgeUrl);
       const signedUrl = response.headers.get('x-media-signed-download');
       const expiresAt = Number(response.headers.get(
         'x-media-signed-download-expires-at',
@@ -715,10 +727,19 @@ export default function MediaLarge({
     const expiresAt = fullVideoDeliveryExpiresAt ??
       Date.now() + FULL_VIDEO_URL_TTL_MS;
     const delay = Math.max(1_000, expiresAt - Date.now() - FULL_VIDEO_RENEWAL_LEAD_MS);
-    const timer = window.setTimeout(() => {
-      void renewFullVideoPlayback();
+    let retryTimer: number | undefined;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const renewed = await renewFullVideoPlayback();
+      if (!renewed && !cancelled && Date.now() + 30_000 < expiresAt) {
+        retryTimer = window.setTimeout(() => { void renewFullVideoPlayback(); }, 30_000);
+      }
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(retryTimer);
+    };
   }, [fullVideoDeliveryExpiresAt, isFullVideoPlaying, isVideo, renewFullVideoPlayback]);
 
   const warmFullVideoDownload = useCallback((
@@ -737,11 +758,7 @@ export default function MediaLarge({
     const prepared = preparedFullVideoDownloads[sourceUrl];
     if (prepared && prepared.expiresAt > Date.now() + 10_000) { return; }
     pendingFullVideoWarmups.current.add(sourceUrl);
-    void fetch(url, {
-      method: 'HEAD',
-      credentials: 'same-origin',
-      cache: 'no-store',
-    }).then(response => {
+    void fetchFullVideoDownloadHeaders(url).then(response => {
       if (verifyExists && response.status === 404) {
         unavailableFullVideoWarmups.current.set(
           sourceUrl,
@@ -841,6 +858,15 @@ export default function MediaLarge({
     photo.url,
     warmFullVideoDownload,
   ]);
+  const prewarmFullVideoDownload = useCallback(() => {
+    if (priority) {
+      warmPreferredFullVideoDownload();
+    } else {
+      // Legacy videos may lack a compatibility copy. Check it on playback
+      // intent instead of issuing a storage existence request while scrolling.
+      warmFullVideoDownload(photo.url);
+    }
+  }, [photo.url, priority, warmFullVideoDownload, warmPreferredFullVideoDownload]);
   useAdaptiveFullVideoPlayback({
     // Zoom owns the active full-video session while open; keeping the inline
     // controller detached prevents two HLS pipelines from downloading at once.
@@ -865,8 +891,10 @@ export default function MediaLarge({
   });
   const {
     shouldMount: shouldMountPreview,
+    shouldPlay: shouldPlayPreview,
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
+    markPrepared: markPreviewPrepared,
   } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
@@ -889,6 +917,7 @@ export default function MediaLarge({
   });
   const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isAutomaticPreviewActive = !isVideoZoomOpen && isPreviewActive;
+  const shouldPlayAutomaticPreview = !isVideoZoomOpen && shouldPlayPreview;
   const shouldKeepPreviewVideo = Boolean(
     automaticPreviewSrc &&
     previewsEnabled &&
@@ -961,24 +990,23 @@ export default function MediaLarge({
 
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,
-    active: Boolean(isVideo && !isFullVideoPlaying && isAutomaticPreviewActive),
+    active: isVideo && !isFullVideoPlaying && shouldPlayAutomaticPreview,
     recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
       !isFullVideoPlaying,
     src: automaticPreviewSrc,
     onFatalError: () => {
-      if (automaticPreviewSrc) {
-        setFailedGeneratedPreviewSrc(automaticPreviewSrc);
-      }
+      previewSource.onFatalError();
       if (broadcastDetailVideoPlayback) {
         completeDetailPreviewStartup(photo.id);
       }
     },
   });
   const markPreviewFrameReady = () => {
-    if (!automaticPreviewSrc) { return; }
+    if (!automaticPreviewSrc) { return false; }
     setHasDecodedPreviewFrame(true);
     setReadyPreviewSrc(automaticPreviewSrc);
     if (broadcastDetailVideoPlayback) { completeDetailPreviewStartup(photo.id); }
+    return !isFullVideoPlaying && !isVideoZoomOpen && markPreviewPrepared();
   };
   // Full-mode tiles are large, so prepare several upcoming images before the
   // user reaches them. Video previews use a separate strict viewport hook.
@@ -1005,13 +1033,13 @@ export default function MediaLarge({
   // pointer-hover and explicit play still warm immediately on demand.
   useEffect(() => {
     if (!preloadFullVideoDownload || !isVideo || (!priority && !isInPreloadRange)) { return; }
-    warmPreferredFullVideoDownload();
+    prewarmFullVideoDownload();
   }, [
     isInPreloadRange,
     isVideo,
     preloadFullVideoDownload,
     priority,
-    warmPreferredFullVideoDownload,
+    prewarmFullVideoDownload,
   ]);
   const shouldLoadVideoPoster = shouldLoadPreviewImage &&
     Boolean(posterSrc && !hasPosterFailed);
@@ -1601,8 +1629,8 @@ export default function MediaLarge({
                         priority={priority}
                         loading={eagerMediaImage ? 'eager' : 'lazy'}
                         fetchPriority={priority ? 'high' : 'auto'}
-                        onLoad={priority || isInPreloadRange
-                          ? warmPreferredFullVideoDownload
+                        onLoad={preloadFullVideoDownload && (priority || isInPreloadRange)
+                          ? prewarmFullVideoDownload
                           : undefined}
                         onError={() => {
                           if (!photo.blurData) {
@@ -1657,7 +1685,7 @@ export default function MediaLarge({
                         : automaticPreviewSrc}
                     style={{ aspectRatio: mediaAspectRatio }}
                     playsInline
-                    autoPlay={!isFullVideoElement && isAutomaticPreviewActive &&
+                    autoPlay={!isFullVideoElement && shouldPlayAutomaticPreview &&
                       !isFullVideoPlaying}
                     muted={!isFullVideoElement}
                     loop={!isFullVideoElement}
@@ -1689,8 +1717,7 @@ export default function MediaLarge({
                     onLoadedData={() => {
                       if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
                       if (!isFullVideoElement && automaticPreviewSrc) {
-                        markPreviewFrameReady();
-                        previewRecovery.onLoadedData();
+                        previewRecovery.onLoadedData(markPreviewFrameReady());
                       }
                     }}
                     onCanPlay={() => {
@@ -1714,6 +1741,7 @@ export default function MediaLarge({
                       if (!isFullVideoElement && automaticPreviewSrc) {
                         markPreviewFrameReady();
                         previewRecovery.onPlaying();
+                        previewSource.onPlaying();
                       }
                     }}
                     onStalled={() => {

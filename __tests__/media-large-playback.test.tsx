@@ -128,6 +128,42 @@ it.each([2, 4])('re-signs a Drive video after iPhone media error %i', async erro
   expect(manualRetrySource).not.toBe(firstRetrySource);
 });
 
+it('warms a nearby original and checks the compatibility file on playback intent', async () => {
+  const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 320, 180));
+  const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
+    const verifiesObject = String(input).includes('verify=1');
+    return {
+      ok: !verifiesObject,
+      status: verifiesObject ? 404 : 204,
+      headers: new Headers({
+        'x-media-signed-download': 'https://storage.example/signed',
+        'x-media-signed-download-expires-at': String(Date.now() + 60_000),
+      }),
+    } as Response;
+  });
+  try {
+    await act(async () => {
+      render(<MediaLarge
+        photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
+        showTitle={false}
+      />);
+    });
+    expect(fetchDownload).toHaveBeenCalledTimes(1);
+    expect(fetchDownload.mock.calls[0][0]).toContain('video.mp4');
+    expect(fetchDownload.mock.calls[0][0]).not.toContain('verify=1');
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Play video' }));
+    });
+    expect(fetchDownload).toHaveBeenCalledTimes(2);
+    expect(fetchDownload.mock.calls[1][0]).toContain('video-stream.mp4');
+    expect(fetchDownload.mock.calls[1][0]).toContain('verify=1');
+  } finally {
+    fetchDownload.mockRestore();
+    bounds.mockRestore();
+  }
+});
+
 it('mounts a priority feed preview only while its card is visible', () => {
   let setVisibility: ((visible: boolean) => void) | undefined;
   class TestIntersectionObserver {

@@ -1,5 +1,7 @@
 'use client';
 
+import usePreviewSourceRecovery from './usePreviewSourceRecovery';
+
 import {
   Media,
   altTextForMedia,
@@ -77,19 +79,17 @@ function MediaMedium({
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
-  const [failedPreview, setFailedPreview] = useState<{
-    src: string
-    failedOnActivation: boolean
-  }>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || (hoverPreviewEnabled && isHovered);
-  // A browser can defer or reject offscreen decoding. Give the preview a
-  // fresh attempt when the user targets it, even if warming exhausted retries.
-  const hasVideoFailed = Boolean(failedPreview && failedPreview.src === previewSrc &&
-    (!wantsVideoPreview || failedPreview.failedOnActivation));
+  const previewSource = usePreviewSourceRecovery(
+    previewSrc,
+    enableVideoPreview && wantsVideoPreview,
+  );
+  const playbackPreviewSrc = previewSource.src;
+  const hasVideoFailed = previewSource.failed;
   const shouldRequestPreview = enableVideoPreview && wantsVideoPreview &&
     Boolean(previewSrc) && !hasVideoFailed;
   const showSelectionFeedback = smartPreviewSelected && shouldRequestPreview;
@@ -114,7 +114,7 @@ function MediaMedium({
     activeGroupId: previewGroupId,
     sequenceStartup: sequencePreviewStartup,
     startupPriority: previewStartupPriority,
-    preloadUrl: previewSrc,
+    preloadUrl: playbackPreviewSrc,
   });
   const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const { shouldLoad: shouldLoadMediaImage } = useMediaPreload({
@@ -228,17 +228,15 @@ function MediaMedium({
                   showLoadingIndicator
                 />
                 : <div className="absolute inset-0 bg-dim" />}
-              {shouldRenderPreview && previewSrc && !hasVideoFailed && (
+              {shouldRenderPreview && playbackPreviewSrc && !hasVideoFailed && (
                 <InlineVideoPreview
-                  src={previewSrc}
+                  src={playbackPreviewSrc}
                   active={isPreviewActive}
                   play={shouldPlayPreview}
                   priority={previewStartupPriority}
                   onPrepared={markPrepared}
-                  onError={() => setFailedPreview({
-                    src: previewSrc,
-                    failedOnActivation: wantsVideoPreview,
-                  })}
+                  onError={previewSource.onFatalError}
+                  onPlaying={previewSource.onPlaying}
                 />
               )}
               <div

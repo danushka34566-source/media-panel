@@ -159,7 +159,7 @@ describe('inline video preview', () => {
     act(() => { jest.advanceTimersByTime(5000); });
     fireEvent.progress(video);
     fireEvent.stalled(video);
-    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { jest.advanceTimersByTime(12_000); });
     expect(loadSpy).not.toHaveBeenCalled();
     act(() => { jest.advanceTimersByTime(180); });
     expect(loadSpy).toHaveBeenCalled();
@@ -200,7 +200,10 @@ describe('inline video preview', () => {
       onError={jest.fn()}
     />);
 
-    act(() => { jest.advanceTimersByTime(6000 + 180); });
+    loadSpy.mockClear();
+    act(() => { jest.advanceTimersByTime(8200); });
+    expect(loadSpy).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(12_000 + 180 - 8200); });
     expect(loadSpy).toHaveBeenCalled();
 
     loadSpy.mockRestore();
@@ -226,6 +229,8 @@ describe('inline video preview', () => {
       act(() => { jest.advanceTimersByTime(delay); });
     });
     fireEvent.error(video);
+    fireEvent.error(video);
+    act(() => { jest.advanceTimersByTime(12_000); });
     expect(onError).toHaveBeenCalledTimes(1);
 
     loadSpy.mockRestore();

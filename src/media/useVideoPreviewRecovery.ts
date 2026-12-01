@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef } from 'react';
 // must not create an infinite reload loop, but a transient mobile connection,
 // decoder wake-up, or page-resume race should not require a full page refresh.
 const RETRY_DELAYS_MS = [180, 500, 1200, 2500] as const;
-const DECODE_WATCHDOG_MS = 6000;
+const DECODE_WATCHDOG_MS = 12_000;
 
 type VideoPreviewRecoveryOptions = {
   videoRef: React.RefObject<HTMLVideoElement | null>
@@ -24,6 +24,7 @@ export default function useVideoPreviewRecovery({
   onFatalError,
 }: VideoPreviewRecoveryOptions) {
   const retryCountRef = useRef(0);
+  const hasReportedFatalError = useRef(false);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const decodeWatchdogRef = useRef<number | undefined>(undefined);
   const sourceRef = useRef(src);
@@ -53,7 +54,13 @@ export default function useVideoPreviewRecovery({
   }, []);
 
   const canRecover = useCallback(() =>
-    activeRef.current || recoverWhileInactiveRef.current, []);
+    !hasReportedFatalError.current &&
+    (activeRef.current || recoverWhileInactiveRef.current), []);
+
+  const resetRetryBudget = useCallback(() => {
+    retryCountRef.current = 0;
+    hasReportedFatalError.current = false;
+  }, []);
 
   const playWithRetry = useCallback((
     reload = false,
@@ -66,7 +73,8 @@ export default function useVideoPreviewRecovery({
       armDecodeWatchdogRef.current();
     }
     if (!activeRef.current && !forcePlay) { return; }
-    void video.play().catch(() => {
+    void video.play().catch(error => {
+      if (videoRef.current !== video || error?.name === 'AbortError') { return; }
       // play() can reject while a mobile browser is resuming a suspended
       // document. The retry path below handles that without hiding the card.
       scheduleRetryRef.current();
@@ -79,6 +87,8 @@ export default function useVideoPreviewRecovery({
     }
     const retryIndex = retryCountRef.current;
     if (retryIndex >= RETRY_DELAYS_MS.length) {
+      // The same failed request can reject play() and dispatch a media error.
+      hasReportedFatalError.current = true;
       clearDecodeWatchdog();
       onFatalErrorRef.current?.();
       return;
@@ -122,10 +132,10 @@ export default function useVideoPreviewRecovery({
   useEffect(() => {
     if (sourceRef.current === src) { return; }
     sourceRef.current = src;
-    retryCountRef.current = 0;
+    resetRetryBudget();
     clearRetryTimer();
     armDecodeWatchdog();
-  }, [armDecodeWatchdog, clearRetryTimer, src]);
+  }, [armDecodeWatchdog, clearRetryTimer, resetRetryBudget, src]);
 
   useEffect(() => {
     if ((!active && !recoverWhileInactive) || !src) {
@@ -148,7 +158,7 @@ export default function useVideoPreviewRecovery({
       if (!recoverWhileInactive) {
         clearRetryTimer();
         clearDecodeWatchdog();
-        retryCountRef.current = 0;
+        resetRetryBudget();
       }
       return;
     }
@@ -181,6 +191,7 @@ export default function useVideoPreviewRecovery({
     clearRetryTimer,
     playWithRetry,
     recoverWhileInactive,
+    resetRetryBudget,
     videoRef,
   ]);
 
@@ -209,7 +220,7 @@ export default function useVideoPreviewRecovery({
       playWithRetry(false, forcePlay);
     },
     onPlaying: () => {
-      retryCountRef.current = 0;
+      resetRetryBudget();
       clearRetryTimer();
       clearDecodeWatchdog();
     },
