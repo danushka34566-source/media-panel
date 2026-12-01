@@ -39,6 +39,7 @@ export default function MediaFullPage({
     <div className="space-y-1">
       <MediaListLarge
         photos={photos}
+        sortBy={sortBy}
         animate={!restoredEntry}
       />
       {(initialHasMore ?? photosCount > photos.length) &&

@@ -22,6 +22,7 @@ import { clsx } from 'clsx/lite';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
+import type { SortBy } from './sort';
 import { pathForFocalLength, pathForMedia } from '@/app/path';
 import MediaTags from '@/tag/MediaTags';
 import ShareButton from '@/share/ShareButton';
@@ -247,6 +248,7 @@ export default function MediaLarge({
   broadcastDetailVideoPlayback = false,
   mountPreviewOnlyWhenVisible = false,
   preloadFullVideoDownload = true,
+  sortBy,
 }: {
   photo: Media
   className?: string
@@ -287,10 +289,12 @@ export default function MediaLarge({
   broadcastDetailVideoPlayback?: boolean
   mountPreviewOnlyWhenVisible?: boolean
   preloadFullVideoDownload?: boolean
+  sortBy?: SortBy
 } & Pick<MediaSetCategory, 'camera' | 'lens' | 'tag' | 'category' |
   'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'>) {
   const router = useRouter();
-  const feedSortBy = getFeedSortByFromPath(usePathname());
+  const pathname = usePathname();
+  const feedSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const isVideo = isVideoMedia(photo);
   const ref = useRef<HTMLDivElement>(null);
   const refZoomControls = useRef<ZoomControlsRef>(null);
@@ -307,9 +311,15 @@ export default function MediaLarge({
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
   const fullVideoRef = useRef<HTMLVideoElement>(null);
+  const [hasDecodedPreviewFrame, setHasDecodedPreviewFrame] = useState(false);
+  const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
   const setPreviewVideoElementRef = useCallback((video: HTMLVideoElement | null) => {
     if (!video && previewVideoRef.current) {
       releaseVideoElement(previewVideoRef.current);
+    }
+    if (video && video !== previewVideoRef.current) {
+      setHasDecodedPreviewFrame(false);
+      setReadyPreviewSrc(undefined);
     }
     previewVideoRef.current = video;
     if (!fullVideoRef.current) { videoRef.current = video; }
@@ -347,15 +357,11 @@ export default function MediaLarge({
     useState(false);
   const [isFullVideoFrameReady, setIsFullVideoFrameReady] = useState(false);
   const [hasFullVideoPlaybackError, setHasFullVideoPlaybackError] = useState(false);
-  const [hasDecodedPreviewFrame, setHasDecodedPreviewFrame] = useState(false);
   const [hasStartedMainVideoPlayback, setHasStartedMainVideoPlayback] =
     useState(false);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
-  const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
-  const [readyPreviewActivationId, setReadyPreviewActivationId] =
-    useState<number>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -425,7 +431,6 @@ export default function MediaLarge({
     setHasStartedMainVideoPlayback(false);
     setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
-    setReadyPreviewActivationId(undefined);
     setShouldUseCompatibilityPlayback(false);
   }, [photo.id]);
 
@@ -862,7 +867,6 @@ export default function MediaLarge({
     shouldMount: shouldMountPreview,
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
-    activationId: previewActivationId,
   } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
@@ -873,13 +877,13 @@ export default function MediaLarge({
     ),
     preloadEnabled: Boolean(
       isVideo &&
-      previewsEnabled && !broadcastDetailVideoPlayback && !priority &&
+      previewsEnabled && !broadcastDetailVideoPlayback &&
       automaticPreviewSrc &&
       !isFullVideoPlaying &&
       !mountPreviewOnlyWhenVisible,
     ),
     mountOnlyWhenVisible:
-      Boolean(priority || broadcastDetailVideoPlayback || mountPreviewOnlyWhenVisible),
+      Boolean(broadcastDetailVideoPlayback || mountPreviewOnlyWhenVisible),
     startupPriority: Boolean(priority || broadcastDetailVideoPlayback),
     preloadUrl: automaticPreviewSrc,
   });
@@ -902,8 +906,8 @@ export default function MediaLarge({
     }
   }, [broadcastDetailVideoPlayback, isPreviewActive, photo.id]);
   const isAutomaticPreviewReady =
-    readyPreviewSrc === automaticPreviewSrc &&
-    (broadcastDetailVideoPlayback || readyPreviewActivationId === previewActivationId);
+    Boolean(automaticPreviewSrc && readyPreviewSrc === automaticPreviewSrc) &&
+    (broadcastDetailVideoPlayback || isAutomaticPreviewActive);
   const showDetailPoster = broadcastDetailVideoPlayback &&
     (!shouldKeepPreviewVideo || !isAutomaticPreviewReady);
 
@@ -958,6 +962,8 @@ export default function MediaLarge({
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,
     active: Boolean(isVideo && !isFullVideoPlaying && isAutomaticPreviewActive),
+    recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
+      !isFullVideoPlaying,
     src: automaticPreviewSrc,
     onFatalError: () => {
       if (automaticPreviewSrc) {
@@ -972,7 +978,6 @@ export default function MediaLarge({
     if (!automaticPreviewSrc) { return; }
     setHasDecodedPreviewFrame(true);
     setReadyPreviewSrc(automaticPreviewSrc);
-    setReadyPreviewActivationId(previewActivationId);
     if (broadcastDetailVideoPlayback) { completeDetailPreviewStartup(photo.id); }
   };
   // Full-mode tiles are large, so prepare several upcoming images before the
@@ -1675,13 +1680,10 @@ export default function MediaLarge({
                       if (isFullVideoElement) {
                         setIsFullVideoFrameReady(false);
                       }
-                      if (!isFullVideoElement && (
-                        isAutomaticPreviewActive || isFullVideoPlaying
-                      )) {
+                      if (!isFullVideoElement) {
                         previewRecovery.onLoadStart();
                         setHasDecodedPreviewFrame(false);
                         setReadyPreviewSrc(undefined);
-                        setReadyPreviewActivationId(undefined);
                       }
                     }}
                     onLoadedData={() => {
@@ -1693,7 +1695,7 @@ export default function MediaLarge({
                     }}
                     onCanPlay={() => {
                       if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
-                      else if (isAutomaticPreviewActive) {
+                      else if (automaticPreviewSrc) {
                         markPreviewFrameReady();
                         previewRecovery.onCanPlay();
                       }
@@ -1723,7 +1725,6 @@ export default function MediaLarge({
                       } else {
                         setHasDecodedPreviewFrame(false);
                         setReadyPreviewSrc(undefined);
-                        setReadyPreviewActivationId(undefined);
                         previewRecovery.onError();
                         if (broadcastDetailVideoPlayback) {
                           completeDetailPreviewStartup(photo.id);

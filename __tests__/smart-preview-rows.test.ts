@@ -25,7 +25,12 @@ describe('smart preview row selection', () => {
   });
   it('autoplays and preloads detail smart previews without interaction', () => {
     expect(shouldAutoplayGridPreview('smart', true, false)).toBe(true);
-    expect(shouldPreloadGridPreview('smart', true, false)).toBe(true);
+    expect(shouldPreloadGridPreview('smart')).toBe(true);
+  });
+
+  it('warms upcoming previews when autoplay is enabled', () => {
+    expect(shouldPreloadGridPreview('all')).toBe(true);
+    expect(shouldPreloadGridPreview('off')).toBe(false);
   });
 
   it('keeps normal smart grids interaction coordinated', () => {

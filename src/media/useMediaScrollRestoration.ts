@@ -66,6 +66,25 @@ const parseSavedPosition = (raw: string | null): SavedScrollPosition | undefined
   return undefined;
 };
 
+export const guardMediaHistoryScroll = () => {
+  const key = getStorageKey();
+  if (!key || window.location.hash || history.scrollRestoration !== 'auto') { return; }
+  let saved: SavedScrollPosition | undefined;
+  try { saved = parseSavedPosition(window.sessionStorage.getItem(key)); } catch {
+    return;
+  }
+  if (!saved || (!saved.anchorId && saved.top === 0)) { return; }
+
+  // popstate runs before the browser reapplies its stored scroll offset.
+  // The feed restores from its own snapshot when the matching cards mount.
+  history.scrollRestoration = 'manual';
+  window.setTimeout(() => {
+    if (getStorageKey() === key && history.scrollRestoration === 'manual') {
+      history.scrollRestoration = 'auto';
+    }
+  }, 0);
+};
+
 const writePosition = (key: string, position: SavedScrollPosition) => {
   try { window.sessionStorage.setItem(key, JSON.stringify(position)); } catch {
     // Session storage can be unavailable in privacy/restricted browser modes.
@@ -247,10 +266,8 @@ export default function useMediaScrollRestoration(
     let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     let requestedAnchor: AnchorRequest | undefined;
     let wasPageHidden = false;
-    const previousScrollRestoration = window.history.scrollRestoration;
     const root = document.documentElement;
     if (restoring) {
-      window.history.scrollRestoration = 'manual';
       // Keep the restoration state observable without hiding the document.
       // Hiding the root caused a several-second white flash while an infinite
       // feed mounted the saved card.
@@ -269,7 +286,6 @@ export default function useMediaScrollRestoration(
       if (requestedAnchor && anchorRequest === requestedAnchor) {
         publishAnchorRequest();
       }
-      window.history.scrollRestoration = previousScrollRestoration;
       delete root.dataset.mediaScrollRestoring;
     };
 

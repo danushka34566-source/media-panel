@@ -2,6 +2,32 @@ import InlineVideoPreview from '@/media/InlineVideoPreview';
 import { act, fireEvent, render } from '@testing-library/react';
 
 describe('inline video preview', () => {
+  it('keeps a warmed video behind its poster until activation', () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue(undefined);
+    const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => undefined);
+    try {
+      const { container, rerender } = render(<InlineVideoPreview
+        src="preview.mp4"
+        active={false}
+        onError={jest.fn()}
+      />);
+      const video = container.querySelector('video')!;
+      fireEvent.loadedData(video);
+      expect(video.classList.contains('opacity-0')).toBe(true);
+      expect(play).not.toHaveBeenCalled();
+
+      rerender(<InlineVideoPreview src="preview.mp4" active onError={jest.fn()} />);
+      expect(container.querySelector('video')).toBe(video);
+      expect(video.classList.contains('opacity-100')).toBe(true);
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally {
+      play.mockRestore();
+      pause.mockRestore();
+    }
+  });
+
   it('stays transparent until a frame is ready and keeps it during buffering', () => {
     const playSpy = jest.spyOn(
       HTMLMediaElement.prototype,

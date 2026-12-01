@@ -1264,7 +1264,10 @@ export const getMediaNearId = async (
           FROM media p
           ${joins ? `${joins}` : ''}
           ${wheres}
-          ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+          ${getOrderByFromOptions(options, {
+            leadingClauses: ['LOWER(p.url)'],
+            tableAlias: 'p',
+          })}
         ),
         twi AS (
           SELECT deduped.id, row_number()

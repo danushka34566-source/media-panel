@@ -16,6 +16,7 @@ import MediaDetailPage from '@/media/MediaDetailPage';
 import { getMediaNearIdCached } from '@/media/cache';
 import { getMedia } from '@/media/query';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
+import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { SORT_BY_OPTIONS, type SortBy } from '@/media/sort';
 import { cache } from 'react';
 
@@ -27,10 +28,12 @@ const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 const getPrimaryMedia = cache((photoId: string) => getMedia(photoId));
 const resolveDetailNavigation = async (searchParams: MediaProps['searchParams']) => {
   const { sort, query } = await searchParams;
-  const effectiveSortOptions = await getEffectiveMediaSortOptionsCached();
+  const explicitSort = SORT_BY_OPTIONS.find(option => option.sortBy === sort)?.sortBy;
+  const effectiveSortOptions = explicitSort
+    ? USER_DEFAULT_SORT_OPTIONS
+    : await getEffectiveMediaSortOptionsCached();
   return {
-    sortBy: SORT_BY_OPTIONS.find(option => option.sortBy === sort)?.sortBy ??
-      effectiveSortOptions.sortBy,
+    sortBy: explicitSort ?? effectiveSortOptions.sortBy,
     sortWithPriority: effectiveSortOptions.sortWithPriority,
     query: getMediaSearchQuery(query),
   };
@@ -50,11 +53,12 @@ const getMediaNearIdCachedCached = cache((
       sortWithPriority,
       query,
     },
+    () => getPrimaryMedia(photoId),
   ));
 
 const loadDetailNavigation = async (
   photoId: string,
-  photo: Media,
+  primaryMedia: Promise<Media | undefined>,
   searchParams: MediaProps['searchParams'],
 ) => {
   const { sortBy, sortWithPriority, query } =
@@ -63,7 +67,7 @@ const loadDetailNavigation = async (
     photoId, sortBy, sortWithPriority, query,
   ).catch(error => {
     console.error('Failed to load detail navigation', { photoId, error });
-    return { photos: [photo], photosGrid: [] };
+    return primaryMedia.then(photo => ({ photos: photo ? [photo] : [], photosGrid: [] }));
   });
   return { photos, photosGrid, sortBy, query };
 };
@@ -110,7 +114,9 @@ export default async function MediaPage({
   searchParams,
 }: MediaProps) {
   const { photoId } = await params;
-  const photo = await getPrimaryMedia(photoId);
+  const primaryMedia = getPrimaryMedia(photoId);
+  const detailNavigation = loadDetailNavigation(photoId, primaryMedia, searchParams);
+  const photo = await primaryMedia;
 
   if (!photo) { redirect(PATH_ROOT); }
 
@@ -118,7 +124,7 @@ export default async function MediaPage({
     <MediaDetailPage
       photo={photo}
       photos={[photo]}
-      detailNavigation={loadDetailNavigation(photoId, photo, searchParams)}
+      detailNavigation={detailNavigation}
     />
   );
 }

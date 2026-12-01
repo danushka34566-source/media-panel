@@ -47,7 +47,7 @@ export default function InlineVideoPreview({
     className={clsx(
       'absolute inset-0 w-full h-full object-cover',
       'transition-opacity duration-150',
-      isReady ? 'opacity-100' : 'opacity-0',
+      isReady && active ? 'opacity-100' : 'opacity-0',
     )}
     playsInline
     muted

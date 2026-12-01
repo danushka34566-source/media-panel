@@ -15,7 +15,7 @@ import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
@@ -24,6 +24,8 @@ import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+
+const HOVER_PREFETCH_DELAY_MS = 120;
 
 function MediaMedium({
   photo,
@@ -70,6 +72,8 @@ function MediaMedium({
   const pathname = usePathname();
   const sortBy = sortByProp ?? getFeedSortByFromPath(pathname);
   const href = pathForMedia({ photo, sortBy, query, ...categories });
+  const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
@@ -113,6 +117,7 @@ function MediaMedium({
     // prevents a long grid from decoding every poster at once on mobile.
     preloadAheadPx: 2400,
     releaseBehindPx: 800,
+    deferInitialMeasurement: true,
   });
   // Keep image/poster elements mounted from the first render. Native lazy
   // loading still bounds network work; once a card enters the preload range,
@@ -146,7 +151,12 @@ function MediaMedium({
       onPointerEnter={event => {
         if (event.pointerType === 'mouse') {
           setIsHovered(true);
-          router.prefetch(href);
+          // A scroll can move many cards under a stationary pointer. Reserve
+          // speculative route requests for cards the pointer pauses over.
+          clearTimeout(hoverPrefetchTimer.current);
+          hoverPrefetchTimer.current = setTimeout(() => {
+            router.prefetch(href);
+          }, HOVER_PREFETCH_DELAY_MS);
         }
       }}
       onFocus={event => {
@@ -154,7 +164,10 @@ function MediaMedium({
           router.prefetch(href);
         }
       }}
-      onPointerLeave={() => setIsHovered(false)}
+      onPointerLeave={() => {
+        clearTimeout(hoverPrefetchTimer.current);
+        setIsHovered(false);
+      }}
     >
       {({ isLoading }) =>
         <div className="relative w-full h-full">
@@ -220,7 +233,7 @@ function MediaMedium({
                 className={clsx(
                   'absolute inset-0 pointer-events-none',
                   'transition-opacity duration-200',
-                  shouldRenderPreview && !hasVideoFailed
+                  (isPreviewActive || isPreviewExiting) && !hasVideoFailed
                     ? 'opacity-0 group-hover:opacity-20'
                     : 'opacity-100',
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',

@@ -80,6 +80,7 @@ const KEY_YEARS             = 'years';
 // Type keys
 const KEY_COUNT             = 'count';
 const KEY_DATE_RANGE        = 'date-range';
+const MAX_CACHE_TAG_LENGTH = 256;
 
 const getCacheKeyForMediaQueryOptions = (
   options: MediaQueryOptions,
@@ -135,7 +136,11 @@ const getCacheOptions = (
   tags: string[],
   revalidate?: number,
 ) => ({
-  tags: Array.from(new Set(tags)),
+  // Exclusions distinguish page cache keys. They are never invalidation
+  // targets, and a single batch of IDs can exceed Next's tag-length limit.
+  tags: Array.from(new Set(tags.filter(tag =>
+    !tag.startsWith('excludeIds-') && tag.length <= MAX_CACHE_TAG_LENGTH,
+  ))),
   ...(revalidate === undefined ? {} : { revalidate }),
 });
 
@@ -276,9 +281,10 @@ export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) 
   }));
 
 export const getMediaNearIdCached = (
-  ...args: Parameters<typeof getMediaNearId>
+  photoId: string,
+  requestedOptions: MediaQueryOptions,
+  loadPrimary = (includeHidden: boolean) => getMedia(photoId, includeHidden),
 ) => {
-  const [photoId, requestedOptions] = args;
   // Detail routes can be statically generated/ISR cached. Reading the
   // account session here made a cache miss call `auth()` during static
   // rendering, which Next.js correctly rejected as DYNAMIC_SERVER_USAGE.
@@ -309,7 +315,7 @@ export const getMediaNearIdCached = (
       const resolved = await resolveDetailPrimary(
         photoId,
         photos,
-        includeHidden => getMedia(photoId, includeHidden),
+        loadPrimary,
         {
           hidden: options.hidden,
           // Processing can finish after the nearby set was cached.

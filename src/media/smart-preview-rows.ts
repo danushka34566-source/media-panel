@@ -14,11 +14,7 @@ export const shouldAutoplayGridPreview = (
 
 export const shouldPreloadGridPreview = (
   mode: 'off' | 'smart' | 'all',
-  autoplaySmartPreviews: boolean,
-  supportsHover?: boolean,
-) => mode === 'smart' && (
-  autoplaySmartPreviews || Boolean(supportsHover)
-);
+) => mode !== 'off';
 
 export const shouldSuspendDetailSmartPreviews = (
   videoPreviewMode: 'off' | 'smart' | 'all',

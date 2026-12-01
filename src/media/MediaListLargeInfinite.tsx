@@ -35,6 +35,7 @@ export default function MediaListLargeInfinite({
         <MediaListLarge
           key={key}
           photos={photos}
+          sortBy={sortBy}
           animate={false}
           prioritizeInitialMedia={false}
           onLastMediaVisible={onLastMediaVisible}

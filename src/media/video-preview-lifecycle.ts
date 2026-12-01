@@ -214,28 +214,33 @@ const updateActivePreviews = (
     return;
   }
   const viewportCenter = window.innerHeight / 2;
-  const warmEntries = new Set([...entries.values()]
+  const canActivate = (entry: PreviewEntry) => entry.enabled &&
+    entry.intersectionRatio > 0 &&
+    !isFullVideoPlaybackActive &&
+    (!entry.requiresCapableDevice || allowLargeVideoPreview);
+  const warmCandidates = [...entries.values()]
     .filter(entry => entry.preloadEnabled &&
       !entry.mountOnlyWhenVisible &&
-      !entry.sequenceStartup &&
       Boolean(entry.preloadUrl) &&
       !isFullVideoPlaybackActive &&
+      !canActivate(entry) &&
       entry.isInPreloadRange)
     .sort((a, b) => {
+      if (a.startupPriority !== b.startupPriority) {
+        return a.startupPriority ? -1 : 1;
+      }
       const aRect = getPreviewRect(a.element, geometryCache);
       const bRect = getPreviewRect(b.element, geometryCache);
       const aCenter = aRect.top + aRect.height / 2;
       const bCenter = bRect.top + bRect.height / 2;
       return Math.abs(aCenter - viewportCenter) -
         Math.abs(bCenter - viewportCenter);
-    })
+    });
+  const warmEntries = new Set(warmCandidates
+    .filter(entry => !entry.sequenceStartup)
     .slice(0, capabilities.isMobile
       ? MAX_WARM_MOBILE_PREVIEWS
       : MAX_WARM_DESKTOP_PREVIEWS));
-  const canActivate = (entry: PreviewEntry) => entry.enabled &&
-    entry.intersectionRatio > 0 &&
-    !isFullVideoPlaybackActive &&
-    (!entry.requiresCapableDevice || allowLargeVideoPreview);
   const sequenceMountedEntries = new Set<PreviewEntry>();
   const sequenceActiveEntries = new Set<PreviewEntry>();
   const sequencePreparationCandidates: PreviewEntry[] = [];
@@ -279,11 +284,18 @@ const updateActivePreviews = (
   });
   // The interacted card sorts first, then the remaining startup slots follow
   // visual order. Keep one device-wide budget across infinite grid batches.
-  const nextGlobalPreparations = orderedPreparationCandidates.slice(
-    0,
-    getPreviewStartupConcurrency(capabilities),
-  );
+  const startupBudget = getPreviewStartupConcurrency(capabilities);
+  const nextGlobalPreparations = orderedPreparationCandidates.slice(0, startupBudget);
   nextGlobalPreparations.forEach(entry => sequenceMountedEntries.add(entry));
+  // Keep the warm pool small and give visible previews first use of the
+  // decoder slots. Reuse any warmed card when its row becomes active.
+  const gridWarmSlots = Math.min(
+    capabilities.isMobile ? 1 : 2,
+    startupBudget - nextGlobalPreparations.length,
+  );
+  warmCandidates.filter(entry => entry.sequenceStartup)
+    .slice(0, gridWarmSlots)
+    .forEach(entry => warmEntries.add(entry));
   entries.forEach(entry => {
     const isSequenced = entry.sequenceStartup && Boolean(entry.activeGroupId);
     const shouldBeActive = canActivate(entry) && (
@@ -333,7 +345,9 @@ const getObserver = () => {
   }, {
     root: null,
     rootMargin: '0px',
-    threshold: 0,
+    // An edge-touching entry can intersect with zero visible area. Request a
+    // second notification as soon as a sliver of the card is actually visible.
+    threshold: [0, 0.000001],
   });
   return observer;
 };
@@ -559,16 +573,19 @@ export default function useVideoPreviewLifecycle({
   const [isMounted, setIsMounted] = useState(false);
   const exitFrame = useRef<number | undefined>(undefined);
   const entryRef = useRef<PreviewEntry | undefined>(undefined);
+  const shouldObserve = enabled || preloadEnabled;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const startupPriorityRef = useRef(startupPriority);
   startupPriorityRef.current = startupPriority;
 
   useEffect(() => {
     const element = ref.current;
-    if (!element || (!enabled && !preloadEnabled)) { return; }
+    if (!element || !shouldObserve) { return; }
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: PreviewEntry = {
       element,
-      enabled,
+      enabled: enabledRef.current,
       preloadEnabled,
       mountOnlyWhenVisible,
       requiresCapableDevice,
@@ -664,7 +681,7 @@ export default function useVideoPreviewLifecycle({
   }, [
     activationKey,
     activeGroupId,
-    enabled,
+    shouldObserve,
     mountOnlyWhenVisible,
     sequenceStartup,
     preloadEnabled,
@@ -676,10 +693,16 @@ export default function useVideoPreviewLifecycle({
 
   useEffect(() => {
     const entry = entryRef.current;
-    if (!entry || entry.startupPriority === startupPriority) { return; }
+    if (!entry || (entry.enabled === enabled &&
+      entry.startupPriority === startupPriority)) { return; }
+    entry.enabled = enabled;
     entry.startupPriority = startupPriority;
-    updateActivePreviews();
-  }, [startupPriority]);
+    if (enabled && startupPriority) {
+      updateActivePreviews();
+    } else {
+      scheduleActivePreviewUpdate();
+    }
+  }, [enabled, startupPriority]);
 
   return {
     shouldMount: (enabled || preloadEnabled) && isMounted,

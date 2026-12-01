@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import MediaPage, { generateMetadata } from '../app/[photoId]/page';
 import SearchPage from '../app/search/page';
 import { pathForMedia } from '@/app/path';
+import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import type { Media } from '@/media';
 import { getMediaNearIdCached } from '@/media/cache';
 import { getMedia, getMediaMeta } from '@/media/query';
@@ -145,7 +146,10 @@ it('renders the detail before neighbours and adds navigation without replacing i
   load.mockReturnValueOnce(new Promise(resolve => {
     resolveNeighbours = resolve;
   }));
-  loadPrimary.mockResolvedValueOnce(selected).mockResolvedValueOnce(selected);
+  let resolvePrimary!: (value: Media) => void;
+  loadPrimary.mockResolvedValueOnce(selected).mockReturnValueOnce(new Promise(resolve => {
+    resolvePrimary = resolve;
+  }));
 
   const props = {
     params: Promise.resolve({ photoId: selected.id }),
@@ -155,7 +159,11 @@ it('renders the detail before neighbours and adds navigation without replacing i
   expect(load).not.toHaveBeenCalled();
   expect(metadata.openGraph?.url).toMatch(/\/selected$/);
 
-  const detail = await MediaPage(props);
+  const pendingDetail = MediaPage(props);
+  await act(async () => {});
+  expect(load).toHaveBeenCalled();
+  resolvePrimary(selected);
+  const detail = await pendingDetail;
   await act(async () => { render(detail); });
   const hero = screen.getByTestId('detail-hero');
   expect(hero.dataset.photoId).toBe(selected.id);
@@ -173,7 +181,7 @@ it('renders the detail before neighbours and adds navigation without replacing i
     expect(options).toMatchObject({
       excludeFromFeeds: true,
       sortBy,
-      sortWithPriority: true,
+      sortWithPriority: USER_DEFAULT_SORT_OPTIONS.sortWithPriority,
       query,
     });
   }
@@ -204,6 +212,6 @@ it('keeps normal detail navigation for a blank search query', async () => {
   expect(load).toHaveBeenLastCalledWith(selected.id, expect.objectContaining({
     sortBy,
     query: undefined,
-  }));
+  }), expect.any(Function));
   expect(nextLink.getAttribute('href')).toBe(`/next?sort=${sortBy}`);
 });

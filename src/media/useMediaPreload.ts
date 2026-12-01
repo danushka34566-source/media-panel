@@ -166,11 +166,13 @@ export default function useMediaPreload({
   enabled = true,
   preloadAheadPx = PRELOAD_AHEAD_PX,
   releaseBehindPx = RELEASE_BEHIND_PX,
+  deferInitialMeasurement = false,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled?: boolean
   preloadAheadPx?: number
   releaseBehindPx?: number
+  deferInitialMeasurement?: boolean
 }) {
   const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
@@ -196,14 +198,12 @@ export default function useMediaPreload({
     entries.set(id, entry);
     idsByElement.set(element, id);
     attachPageListeners();
-    const initialInRange = !document.hidden && isInPreloadRange(
-      element,
-      preloadAheadPx,
-      releaseBehindPx,
-    );
-    setEntryRange(entry, initialInRange);
-    if (initialInRange) { setHasBeenInRange(true); }
     const observer = getObserver(preloadAheadPx, releaseBehindPx);
+    // Grid posters already use native lazy loading. Let the browser measure
+    // a newly mounted batch together instead of reading layout for every card.
+    if ((!deferInitialMeasurement || !observer) && !document.hidden) {
+      setEntryRange(entry, isInPreloadRange(element, preloadAheadPx, releaseBehindPx));
+    }
     observer?.observe(element);
 
     return () => {
@@ -213,7 +213,7 @@ export default function useMediaPreload({
       retainedEntries.delete(id);
       detachPageListeners();
     };
-  }, [enabled, preloadAheadPx, reactId, ref, releaseBehindPx]);
+  }, [deferInitialMeasurement, enabled, preloadAheadPx, reactId, ref, releaseBehindPx]);
 
   return {
     isInRange: enabled && isInRange,

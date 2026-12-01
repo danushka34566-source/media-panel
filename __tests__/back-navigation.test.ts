@@ -50,6 +50,32 @@ it('returns to the actual previous entry including its filters and page', () => 
   expect(router.replace).not.toHaveBeenCalled();
 });
 
+it('lets the saved feed anchor own scroll restoration during browser Back', () => {
+  jest.useFakeTimers();
+  setPrevious();
+  const mode = Object.getOwnPropertyDescriptor(history, 'scrollRestoration');
+  const key = `media-panel:scroll:${location.pathname}${location.search}`;
+  Object.defineProperty(history, 'scrollRestoration', {
+    configurable: true, writable: true, value: 'auto',
+  });
+  const view = render(createElement(MediaEscapeHandler));
+  try {
+    fireEvent.popState(window);
+    expect(history.scrollRestoration).toBe('auto');
+    sessionStorage.setItem(key, JSON.stringify({ top: 1200, anchorId: 'card' }));
+    fireEvent.popState(window);
+    expect(history.scrollRestoration).toBe('manual');
+    jest.runOnlyPendingTimers();
+    expect(history.scrollRestoration).toBe('auto');
+  } finally {
+    view.unmount();
+    sessionStorage.removeItem(key);
+    if (mode) { Object.defineProperty(history, 'scrollRestoration', mode); }
+    else { Reflect.deleteProperty(history, 'scrollRestoration'); }
+    jest.useRealTimers();
+  }
+});
+
 it('returns to a previous library page on the legacy URL', () => {
   setPrevious(origin + '/admin/photos?page=4');
   goBackOrReplace(router, '/admin/media', true);

@@ -70,7 +70,6 @@ export type MediaQueryOptions = {
 export const areOptionsSensitive = (options: MediaQueryOptions) =>
   options.hidden === 'include' || options.hidden === 'only';
 
-const orderBy = (...clauses: string[]) => `ORDER BY ${clauses.join(', ')}`;
 
 export const getJoinsFromOptions = (options: MediaQueryOptions) =>
   options.album
@@ -238,7 +237,17 @@ export const getWheresFromOptions = (
   };
 };
 
-export const getOrderByFromOptions = (options: MediaQueryOptions) => {
+export const getOrderByFromOptions = (
+  options: MediaQueryOptions,
+  { leadingClauses = [], tableAlias }: {
+    leadingClauses?: readonly string[]
+    tableAlias?: string
+  } = {},
+) => {
+  const orderBy = (...clauses: string[]) => {
+    const columns = tableAlias ? clauses.map(clause => `${tableAlias}.${clause}`) : clauses;
+    return `ORDER BY ${[...leadingClauses, ...columns].join(', ')}`;
+  };
   const {
     sortBy = USER_DEFAULT_SORT_BY,
     sortWithPriority,

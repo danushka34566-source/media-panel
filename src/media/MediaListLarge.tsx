@@ -3,9 +3,11 @@ import { Media } from '.';
 import MediaLarge from './MediaLarge';
 import { RevalidateMedia } from './InfiniteMediaScroll';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
+import type { SortBy } from './sort';
 
 export default function MediaListLarge({
   photos,
+  sortBy,
   animate = true,
   prioritizeInitialMedia = true,
   prefetchFirstMediaLinks,
@@ -13,6 +15,7 @@ export default function MediaListLarge({
   revalidateMedia,
 }: {
   photos: Media[]
+  sortBy?: SortBy
   animate?: boolean
   prioritizeInitialMedia?: boolean
   prefetchFirstMediaLinks?: boolean
@@ -33,6 +36,7 @@ export default function MediaListLarge({
         <MediaLarge
           key={photo.id}
           photo={photo}
+          sortBy={sortBy}
           priority={prioritizeInitialMedia && index === 0}
           // Keep the first posters immediate. Remaining rows are promoted
           // when they approach the viewport in MediaLarge.

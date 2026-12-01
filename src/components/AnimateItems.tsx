@@ -39,6 +39,7 @@ interface Props extends AnimationConfig {
   onAnimationComplete?: () => void
   onPointerDown?: PointerEventHandler<HTMLDivElement>
   onPointerMove?: PointerEventHandler<HTMLDivElement>
+  onPointerOver?: PointerEventHandler<HTMLDivElement>
   onPointerLeave?: PointerEventHandler<HTMLDivElement>
 }
 
@@ -64,6 +65,7 @@ function AnimateItems({
   onAnimationComplete,
   onPointerDown,
   onPointerMove,
+  onPointerOver,
   onPointerLeave,
 }: Props) {
   const {
@@ -126,6 +128,7 @@ function AnimateItems({
       className={className}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
+      onPointerOver={onPointerOver}
       onPointerLeave={onPointerLeave}
       initial={shouldAnimate ? 'hidden' : false}
       animate={canStart || IGNORE_CAN_START ? 'show' : 'hidden'}

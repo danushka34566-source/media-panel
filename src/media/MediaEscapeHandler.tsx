@@ -8,13 +8,18 @@ import {
   ensureLegacyHistoryTracking,
   goBackOrReplace,
 } from '@/utility/back-navigation';
+import { guardMediaHistoryScroll } from './useMediaScrollRestoration';
 
 export default function MediaEscapeHandler() {
   const router = useRouter();
  
   const pathname = usePathname();
 
-  useEffect(ensureLegacyHistoryTracking, []);
+  useEffect(() => {
+    ensureLegacyHistoryTracking();
+    window.addEventListener('popstate', guardMediaHistoryScroll, true);
+    return () => window.removeEventListener('popstate', guardMediaHistoryScroll, true);
+  }, []);
 
   const escapePath = getEscapePath(pathname);
 
