@@ -13,12 +13,16 @@ jest.mock('../src/admin/select/SelectMediaProvider', () => ({ DATA_KEY_MEDIA_GRI
 jest.mock('../src/media/PersonalFavoriteButton', () => () => null);
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
-  default: ({ photo, autoPreviewEnabled, previewStartupPriority }: {
-    photo: Media, autoPreviewEnabled: boolean, previewStartupPriority: boolean
+  default: ({ photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview }: {
+    photo: Media
+    autoPreviewEnabled: boolean
+    previewStartupPriority: boolean
+    preloadVideoPreview: boolean
   }) => <span
     data-testid={photo.id}
     data-playing={autoPreviewEnabled}
     data-focused={previewStartupPriority}
+    data-preload={preloadVideoPreview}
   />,
 }));
 jest.mock('../src/components/AnimateItems', () => ({
@@ -68,10 +72,20 @@ describe('grid Smart preview input', () => {
     nextFrame();
     expect(playing()).toEqual(['c']);
     expect(cards[2].dataset.focused).toBe('true');
+
+    hitTest.mockReturnValue(cards[3]);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(playing()).toEqual(['d']);
   });
 
-  it('follows a touch swipe even after the pointer is cancelled', () => {
+  it('updates on a touch swipe and keeps the selected rows during scroll', () => {
     const { cards, playing } = setup();
+    hitTest.mockReturnValue(cards[3]);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(playing()).toEqual([]);
+
     hitTest.mockReturnValue(cards[1]);
     fireEvent.touchStart(cards[1], { touches: [{ clientX: 10, clientY: 100 }] });
     nextFrame();
@@ -83,10 +97,16 @@ describe('grid Smart preview input', () => {
     nextFrame();
     expect(playing()).toEqual(['b', 'c', 'd']);
     expect(cards[2].dataset.focused).toBe('true');
+    expect(cards[2].dataset.preload).toBe('false');
 
     fireEvent.touchEnd(cards[1]);
     hitTest.mockReturnValue(cards[3]);
     fireEvent.scroll(window);
+    nextFrame();
+    expect(playing()).toEqual(['b', 'c', 'd']);
+    expect(cards[2].dataset.focused).toBe('true');
+
+    fireEvent.touchStart(cards[3], { touches: [{ clientX: 10, clientY: 300 }] });
     nextFrame();
     expect(playing()).toEqual(['c', 'd', 'e']);
   });

@@ -30,9 +30,7 @@ const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
 const INITIAL_FEED_IMAGE_COUNT = 12;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
-const TOUCH_SCROLL_IDLE_MS = 300;
-
-type PreviewPointer = { x: number, y: number, touchUntil?: number };
+type PreviewPoint = { x: number, y: number };
 
 const findPreviewCardAtPoint = (x: number, y: number) => {
   const hit = (left: number, top: number) => document.elementFromPoint(left, top)
@@ -43,6 +41,7 @@ const findPreviewCardAtPoint = (x: number, y: number) => {
 
 type SmartPreviewActivationDetail = {
   activeIds: string[]
+  isTouchSelection?: boolean
 }
 
 const getDocumentLayoutTop = (card: HTMLElement) => {
@@ -128,12 +127,16 @@ export default function MediaGrid({
     isWideGrid,
     videoPreviewMode = 'smart',
   } = useAppState();
-  const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
+  const [smartSelection, setSmartSelection] = useState({
+    ids: new Set<string>(),
+    isTouchSelection: false,
+  });
+  const { ids: smartPreviewIds, isTouchSelection } = smartSelection;
   const [isMainVideoPlaying, setIsMainVideoPlaying] = useState(false);
   const [focusedPreviewId, setFocusedPreviewId] = useState<string>();
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
-  const previewPointerRef = useRef<PreviewPointer | undefined>(undefined);
+  const mousePreviewPointRef = useRef<PreviewPoint | undefined>(undefined);
   const gridMediaIds = useMemo(() => new Set(photos.map(photo => photo.id)), [photos]);
   const smartActivationFrameRef = useRef<number | undefined>(undefined);
   const pendingSmartCardRef = useRef<{
@@ -168,14 +171,16 @@ export default function MediaGrid({
   );
   useEffect(() => {
     const syncActivePreviews = (event: Event) => {
-      const { activeIds } = (
+      const { activeIds, isTouchSelection = false } = (
         event as CustomEvent<SmartPreviewActivationDetail>
       ).detail;
+      if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
       const nextIds = new Set(activeIds.filter(id => gridMediaIds.has(id)));
-      setSmartPreviewIds(current => (
-        current.size === nextIds.size &&
-        [...current].every(id => nextIds.has(id))
-      ) ? current : nextIds);
+      setSmartSelection(current => (
+        current.isTouchSelection === isTouchSelection &&
+        current.ids.size === nextIds.size &&
+        [...current.ids].every(id => nextIds.has(id))
+      ) ? current : { ids: nextIds, isTouchSelection });
     };
     window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, syncActivePreviews);
     return () => window.removeEventListener(
@@ -223,7 +228,7 @@ export default function MediaGrid({
       }), activeId, includeAdjacentRows)];
       window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
         SMART_PREVIEW_ACTIVATION_EVENT,
-        { detail: { activeIds } },
+        { detail: { activeIds, isTouchSelection: includeAdjacentRows } },
       ));
     });
   }, [isWideGrid]);
@@ -237,7 +242,7 @@ export default function MediaGrid({
     videoPreviewMode === 'smart' && !autoplaySmartPreviews;
 
   const cancelQueuedSmartRows = useCallback(() => {
-    previewPointerRef.current = undefined;
+    mousePreviewPointRef.current = undefined;
     activeSmartCardRef.current = undefined;
     pendingSmartCardRef.current = undefined;
     if (smartActivationFrameRef.current !== undefined) {
@@ -249,25 +254,14 @@ export default function MediaGrid({
   useEffect(() => {
     if (!followsSmartInput) { return; }
     const onScroll = (event: Event) => {
-      const pointer = previewPointerRef.current;
+      const pointer = mousePreviewPointRef.current;
       const grid = gridRef.current;
       if (!pointer || !grid || (event.target instanceof Element &&
         !event.target.contains(grid))) { return; }
-      const touch = pointer.touchUntil !== undefined;
-      if (pointer.touchUntil !== undefined) {
-        const now = performance.now();
-        if (now > pointer.touchUntil) {
-          previewPointerRef.current = undefined;
-          return;
-        }
-        pointer.touchUntil = now + TOUCH_SCROLL_IDLE_MS;
-      }
-      // A browser can cancel pointer moves while scrolling. During a touch
-      // fling, follow the visible row in the swipe's column until it settles.
-      queueSmartRows(() => touch
-        ? findPreviewCardAtPoint(pointer.x, window.innerHeight / 2)
-        : document.elementFromPoint(pointer.x, pointer.y)
-          ?.closest<HTMLElement>('[data-preview-id]'), touch);
+      // The mouse still hovers the card that scrolls under it. A touch
+      // selection stays on the cards the user touched during the swipe.
+      queueSmartRows(() => document.elementFromPoint(pointer.x, pointer.y)
+        ?.closest<HTMLElement>('[data-preview-id]'), false);
     };
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     return () => {
@@ -279,18 +273,13 @@ export default function MediaGrid({
   const trackTouch = (event: React.TouchEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.touches.length !== 1) { return; }
     const { clientX: x, clientY: y } = event.touches[0];
-    previewPointerRef.current = { x, y, touchUntil: performance.now() + TOUCH_SCROLL_IDLE_MS };
-    queueSmartRows(() => findPreviewCardAtPoint(x, y), true);
-  };
-  const finishTouch = () => {
-    const pointer = previewPointerRef.current;
-    if (pointer?.touchUntil !== undefined) {
-      pointer.touchUntil = performance.now() + TOUCH_SCROLL_IDLE_MS;
-    }
+    mousePreviewPointRef.current = undefined;
+    const card = findPreviewCardAtPoint(x, y);
+    queueSmartRows(() => card, true);
   };
   const trackMouse = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.pointerType !== 'mouse') { return; }
-    previewPointerRef.current = { x: event.clientX, y: event.clientY };
+    mousePreviewPointRef.current = { x: event.clientX, y: event.clientY };
     const target = event.target;
     queueSmartRows(() => (target as Element).closest<HTMLElement>('[data-preview-id]') ?? undefined, false);
   };
@@ -299,8 +288,6 @@ export default function MediaGrid({
       ref={gridRef}
       onTouchStart={trackTouch}
       onTouchMove={trackTouch}
-      onTouchEnd={finishTouch}
-      onTouchCancel={finishTouch}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <AnimateItems
@@ -398,6 +385,8 @@ export default function MediaGrid({
                     : INITIAL_GRID_IMAGE_COUNT),
                 preloadVideoPreview: !areSmartPreviewsSuspended &&
                   !mountPreviewsOnlyWhenVisible &&
+                  !(followsSmartInput && isTouchSelection &&
+                    smartPreviewIds.has(photo.id)) &&
                   shouldPreloadGridPreview(videoPreviewMode),
                 onVisible: index === Math.max(0, photos.length - 48)
                   ? onLastMediaVisible
