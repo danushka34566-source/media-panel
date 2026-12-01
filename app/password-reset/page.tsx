@@ -4,6 +4,8 @@ import { hasActiveSuperAdmin } from '@/auth/users';
 import { PATH_SETUP } from '@/app/path';
 import { redirect } from 'next/navigation';
 
+export const dynamic = 'force-dynamic';
+
 export default async function PasswordResetPage({
   searchParams,
 }: {

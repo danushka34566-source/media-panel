@@ -6,6 +6,8 @@ import AuthPageShell from '@/auth/AuthPageShell';
 import { hasActiveSuperAdmin } from '@/auth/users';
 import { getSiteAccessSettingsForAuthorization } from '@/auth/site-access';
 
+export const dynamic = 'force-dynamic';
+
 export default async function SignUpPage() {
   if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
   const { newRegistrationsEnabled } =

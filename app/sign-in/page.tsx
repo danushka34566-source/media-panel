@@ -14,6 +14,8 @@ import { KEY_CALLBACK_URL } from '@/auth';
 import { getAuthCallbackPath, pathForAuthCallback } from '@/auth/redirects';
 import { isLocalAuthBypassRequested } from '@/auth/local-audit-bypass';
 
+export const dynamic = 'force-dynamic';
+
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
