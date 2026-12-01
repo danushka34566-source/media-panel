@@ -2142,6 +2142,12 @@ const processMediaDeletion = async (
     await cleanupDeletedMediaRecords(env, mediaId, urls);
     const sql = sqlForEnv(env);
     await sql`DELETE FROM media_deletion_queue WHERE media_id=${mediaId}`;
+    await revalidateMediaPanel(env, mediaId).catch(error => {
+      console.warn('Media panel cache refresh failed after deletion', {
+        mediaId,
+        error,
+      });
+    });
     await logBackendActivity(env, {
       category: 'orchestrator',
       event: 'deletion_completed',

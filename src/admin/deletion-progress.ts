@@ -81,7 +81,10 @@ export const monitorMediaDeletion = async (
     }
 
     toast.dismiss(progressToastId);
-    toastSuccess(`${completionMessage}; cleanup is still running`, 6_000);
+    toastWarning(
+      'Deletion is still in progress. The background worker will retry it.',
+      8_000,
+    );
   } catch (error) {
     toast.dismiss(progressToastId);
     toastWarning(

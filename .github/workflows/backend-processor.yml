@@ -20,6 +20,8 @@ on:
         description: Max runtime in minutes (1-350; the job has a six-hour safety ceiling)
         required: false
         default: '55'
+  schedule:
+    - cron: '17 * * * *'
 
 # Do not put every workflow_dispatch run in one shared concurrency group. Each
 # processor process has its own generated identity and claims jobs atomically,

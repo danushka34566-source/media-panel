@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSessionAuthorized } from '@/auth/api';
+import { revalidateMedia } from '@/media/cache';
 import { getMediaDeletionQueueStatuses } from '@/media/deletion';
 
 export const dynamic = 'force-dynamic';
@@ -17,10 +18,15 @@ export async function POST(request: NextRequest) {
       .slice(0, 500)
     : [];
   if (mediaIds.length === 0) {
-    return NextResponse.json({ error: 'mediaIds is required' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'mediaIds is required' },
+      { status: 400 },
+    );
   }
   const rows = await getMediaDeletionQueueStatuses(mediaIds);
   const queuedById = new Map(rows.map(row => [row.media_id, row]));
+  const completedIds = mediaIds.filter(mediaId => !queuedById.has(mediaId));
+  completedIds.forEach(revalidateMedia);
   return NextResponse.json({
     items: mediaIds.map(mediaId => {
       const queued = queuedById.get(mediaId);

@@ -29,6 +29,29 @@ export async function POST(request: NextRequest) {
   }
 
   const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
+  // The same minute-level schedule also recovers failed or abandoned deletion
+  // claims. The worker starts the durable drain with waitUntil and returns
+  // immediately, so deletion retries do not hold up registration scans.
+  try {
+    const deletionResponse = await fetch(
+      `${baseUrl}/deletions/run`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (!deletionResponse.ok) {
+      console.warn('Scheduled deletion queue trigger failed', {
+        status: deletionResponse.status,
+      });
+    }
+  } catch (error) {
+    console.warn('Scheduled deletion queue trigger failed', error);
+  }
   const response = await fetch(
     `${baseUrl}/internal/scheduled-registration`,
     {
