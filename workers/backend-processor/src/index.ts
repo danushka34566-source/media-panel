@@ -206,7 +206,7 @@ const pullRegistrationJobs = async () => {
   return registered;
 };
 
-const loadRuntimeConfig = async () => {
+const loadRuntimeConfig = async (): Promise<boolean> => {
   try {
     const config = await orchestratorRequest('/jobs/config')
       .then(response => response.json() as Promise<Record<string, unknown>>);
@@ -226,10 +226,12 @@ const loadRuntimeConfig = async () => {
       config.processorRegistrationEnabled === 1 ||
       config.processorRegistrationEnabled === '1';
     lastRuntimeConfigLoadedAt = Date.now();
+    return true;
   } catch (error) {
     log('config:fallback', {
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 };
 
@@ -1041,7 +1043,12 @@ const runRegistrationLoop = async () => {
 };
 
 const main = async () => {
-  await loadRuntimeConfig();
+  if (!await loadRuntimeConfig()) {
+    throw new Error(
+      'Unable to authenticate with the Backend Orchestrator; ' +
+      'check BACKEND_ORCHESTRATOR_BASE_URL and BACKEND_PROCESSOR_SHARED_SECRET',
+    );
+  }
   await sendProcessorPresence().catch(() => undefined);
   const presence = setInterval(() => {
     void sendProcessorPresence().catch(error => log('presence:error', {

@@ -121,6 +121,27 @@ jobs:
 
           chmod 600 .env
 
+      - name: Verify processor credentials
+        shell: bash
+        env:
+          ORCHESTRATOR_URL: ${{ vars.BACKEND_ORCHESTRATOR_BASE_URL || secrets.BACKEND_ORCHESTRATOR_BASE_URL }}
+          PROCESSOR_SECRET: ${{ secrets.BACKEND_PROCESSOR_SHARED_SECRET }}
+        run: |
+          if [ -z "${ORCHESTRATOR_URL}" ] || [ -z "${PROCESSOR_SECRET}" ]; then
+            echo "Credentials are supplied by workers/backend-processor/.env; startup will validate them"
+            exit 0
+          fi
+
+          status=$(curl --silent --show-error --output /dev/null \
+            --write-out '%{http_code}' \
+            --header "Authorization: Bearer ${PROCESSOR_SECRET}" \
+            "${ORCHESTRATOR_URL%/}/jobs/config")
+          if [ "${status}" != "200" ]; then
+            echo "Backend Processor credentials rejected (HTTP ${status})"
+            exit 1
+          fi
+          echo "Backend Processor credentials verified"
+
       - name: Run processor
         shell: bash
         run: |
