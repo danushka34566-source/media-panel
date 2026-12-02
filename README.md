@@ -104,6 +104,22 @@ behavior.
 Never commit `.env`. Use different long random values for `AUTH_SECRET`, the
 orchestrator secret, the processor secret, and automation secrets.
 
+### Run the panel with Docker
+
+Configure `.env` using the settings below. For the image build, create an
+optional `.env.docker` containing the `NEXT_PUBLIC_*` settings you need and
+`DRIVE_STORAGE_BASE_URL` if you use Drive. Next.js embeds these values in the
+build. Keep database URLs, API keys, and other credentials in `.env` for runtime.
+
+```bash
+docker build -t media-panel .
+docker run --rm --env-file .env -p 3000:3000 media-panel
+```
+
+The container serves the panel on port 3000. Rebuild the image when you change
+`.env.docker`. Deploy the registration Worker and any backend processors
+separately if your setup uses them.
+
 ### Main required environment variables
 
 For the panel itself, start with these values:
