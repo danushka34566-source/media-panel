@@ -109,7 +109,7 @@ export const getDataForCategories = () => Promise.all([
   albums,
 }));
 
-export const getCountsForCategories = async () => {
+export const getCountsForCategories = (data: CategoryData) => {
   const {
     recents,
     years,
@@ -120,7 +120,7 @@ export const getCountsForCategories = async () => {
     recipes,
     films,
     focalLengths,
-  } = await getDataForCategories();
+  } = data;
 
   return {
     recents: recents[0]?.count

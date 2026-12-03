@@ -36,6 +36,7 @@ import {
   getAllUsers,
   getActiveUserFavoriteMediaIds,
   getUserFavoriteMediaIds,
+  getUserMediaSortBy,
   getUsersPage,
   searchUsers,
   isUserFavorite,
@@ -316,8 +317,8 @@ export const getMediaSortPreferenceAction = async () => {
   if (isLocalAuthBypassEnabled()) { return null; }
   const session = await auth();
   if (!isVerifiedSession(session)) { return null; }
-  const user = await findUserById(session.user.id);
-  return isSortBy(user?.mediaSortBy) ? user.mediaSortBy : null;
+  const sortBy = await getUserMediaSortBy(session.user.id);
+  return isSortBy(sortBy) ? sortBy : null;
 };
 
 export const setMediaSortPreferenceAction = async (sortBy: SortBy) => {

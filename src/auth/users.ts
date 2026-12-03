@@ -583,6 +583,19 @@ export const findUserById = async (id: string) => {
   return rows[0] ? mapUser(rows[0]) : undefined;
 };
 
+export const getUserMediaSortBy = async (id: string) => {
+  const read = () => query<{ media_sort_by: SortBy | null }>(`
+    SELECT media_sort_by FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
+  `, [id]);
+  const { rows } = await read().catch(async error => {
+    if (error?.code !== '42P01' && error?.code !== '42703') { throw error; }
+    // Older installations can reach a feed before the preference column exists.
+    await ensureAuthTables();
+    return read();
+  });
+  return rows[0]?.media_sort_by ?? null;
+};
+
 export type UserSessionState = Pick<
   AppUser,
   | 'id'
