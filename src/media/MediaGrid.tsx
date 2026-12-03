@@ -499,9 +499,11 @@ export default function MediaGrid({
             // hero poster or the first frame during navigation.
             priority: undefined,
             initiallyLoadPreviewImage: index < eagerImageCount,
+            // Keep the first rows in the initial HTML. Once the user scrolls
+            // far enough, release their media like any other offscreen batch.
             deferOffscreenMedia: Boolean(tileAspectRatio) &&
-              index >= FIRST_GRID_BATCH_SIZE,
-            observeMediaPreload: observeMedia || index < FIRST_GRID_BATCH_SIZE,
+              (!observeMedia || index >= FIRST_GRID_BATCH_SIZE),
+            observeMediaPreload: observeMedia,
             preloadVideoPreview: !areSmartPreviewsSuspended &&
               !mountPreviewsOnlyWhenVisible &&
               !(followsSmartInput && isTouchSelected) &&

@@ -12,16 +12,23 @@ jest.mock('../src/media/PersonalFavoriteButton', () => ({ GridFavoriteIndicator:
 jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => ({}) }));
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
-  default: ({ photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview }: {
+  default: ({
+    photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
+    deferOffscreenMedia, observeMediaPreload,
+  }: {
     photo: Media
     autoPreviewEnabled: boolean
     previewStartupPriority: boolean
     preloadVideoPreview: boolean
+    deferOffscreenMedia: boolean
+    observeMediaPreload: boolean
   }) => <span
     data-testid={photo.id}
     data-playing={autoPreviewEnabled}
     data-focused={previewStartupPriority}
     data-preload={preloadVideoPreview}
+    data-defer-media={deferOffscreenMedia}
+    data-observe-media={observeMediaPreload}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
@@ -194,6 +201,8 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     expect(observed.size).toBe(60);
     expect(observed.has(tiles[500])).toBe(false);
+    expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
+    expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
 
     scroll = 500 * 200;
     fireEvent.scroll(window);
@@ -201,6 +210,9 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(observed.size).toBeLessThanOrEqual(144);
     expect(observed.has(tiles[13])).toBe(false);
     expect(observed.has(tiles[500])).toBe(true);
+    expect(view.getByTestId('0').dataset.deferMedia).toBe('true');
+    expect(view.getByTestId('0').dataset.observeMedia).toBe('false');
+    expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
     act(() => notify([tiles[13], tiles[500]].map(target => {
       const bounds = target.getBoundingClientRect();
       return {
@@ -216,6 +228,12 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(tiles[13].hasAttribute('data-media-grid-enter')).toBe(false);
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
     expect(observed.has(tiles[500])).toBe(false);
+
+    scroll = 0;
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
+    expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
   } finally {
     view.unmount();
     jest.useRealTimers();
