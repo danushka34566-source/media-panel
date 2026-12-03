@@ -33,9 +33,14 @@ it('reduces a large grid placeholder and preserves the media sources', async () 
     .webp({ quality: 55 })
     .toBuffer();
   const blurData = webpPrefix + inlinePoster.toString('base64');
-  const [result] = await compactGridVideoPlaceholders([{ ...video, blurData }]);
+  const primary = { ...video, id: 'primary', blurData };
+  const [result, unchangedPrimary] = await compactGridVideoPlaceholders(
+    [{ ...video, blurData }, primary],
+    primary.id,
+  );
 
   expect(result).toMatchObject(video);
+  expect(unchangedPrimary).toBe(primary);
   expect(result.blurData!.length).toBeLessThan(blurData.length);
   const bytes = Buffer.from(result.blurData!.slice(webpPrefix.length), 'base64');
   await expect(sharp(bytes).metadata()).resolves.toMatchObject({

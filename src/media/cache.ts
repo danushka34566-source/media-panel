@@ -33,6 +33,7 @@ import {
   parseCachedMediaDates,
   parseCachedMediaItemsDates,
   RELATED_GRID_MEDIA_TO_SHOW,
+  type Media,
 } from '@/media';
 import { createCameraKey } from '@/camera';
 import {
@@ -283,15 +284,18 @@ export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) 
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
 
+const compactGridPlaceholders = (photos: Media[], primaryId?: string) =>
+  BLUR_ENABLED
+    ? import('./grid-video-placeholders')
+      .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(photos, primaryId))
+      .catch(() => photos)
+    : Promise.resolve(photos);
+
 export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
   unstable_cache(
     async () => {
       const page = await getMediaPage(options);
-      if (!BLUR_ENABLED) { return page; }
-      const photos = await import('./grid-video-placeholders')
-        .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(page.photos))
-        .catch(() => page.photos);
-      return { ...page, photos };
+      return { ...page, photos: await compactGridPlaceholders(page.photos) };
     },
     [KEY_MEDIA, 'grid-page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
@@ -314,8 +318,13 @@ export const getMediaNearIdCached = (
   };
   const cacheKeys = [KEY_MEDIA, ...getMediaCacheKeys(options)];
   return unstable_cache(
-    getMediaNearId,
-    cacheKeys,
+    async (id: string, queryOptions: MediaQueryOptions) => {
+      const nearby = await getMediaNearId(id, queryOptions);
+      // The selected record can render the full hero on filtered routes.
+      // Only compact the neighbouring cards' inline loading images.
+      return { ...nearby, photos: await compactGridPlaceholders(nearby.photos, id) };
+    },
+    ['detail-nearby', ...cacheKeys],
     getCacheOptions(cacheKeys),
   )(photoId, options)
     .catch(error => {

@@ -5,10 +5,10 @@ import type { Media } from '.';
 const WEBP_PREFIX = 'data:image/webp;base64,';
 const MAX_PLACEHOLDER_EDGE = 192;
 
-export const compactGridVideoPlaceholders = (photos: Media[]) =>
+export const compactGridVideoPlaceholders = (photos: Media[], primaryId?: string) =>
   mapWithConcurrency(photos, 4, async photo => {
     const { blurData, mediaType, posterUrl } = photo;
-    if (mediaType !== 'video' || !posterUrl ||
+    if (photo.id === primaryId || mediaType !== 'video' || !posterUrl ||
       !blurData?.startsWith(WEBP_PREFIX) ||
       blurData.length < 6000 || blurData.length > 64_000) {
       return photo;
