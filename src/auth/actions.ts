@@ -36,6 +36,7 @@ import {
   getAllUsers,
   getActiveUserFavoriteMediaIds,
   getUserFavoriteMediaIds,
+  getUserMediaDisplayPreferences,
   getUserMediaSortBy,
   getUsersPage,
   searchUsers,
@@ -274,12 +275,13 @@ export const setupSuperAdminAction = async (
 export const getSetupRequiredAction = async () =>
   isLocalAuthBypassEnabled() ? false : !(await hasActiveSuperAdmin());
 
-export const getWideGridPreferenceAction = async () => {
-  if (isLocalAuthBypassEnabled()) { return false; }
+export const getMediaDisplayPreferencesAction = async () => {
+  if (isLocalAuthBypassEnabled()) {
+    return { wideGridEnabled: false, videoPreviewMode: 'smart' as const };
+  }
   const session = await auth();
   if (!isVerifiedSession(session)) { return null; }
-  const user = await findUserById(session.user.id);
-  return user?.wideGridEnabled ?? null;
+  return getUserMediaDisplayPreferences(session.user.id);
 };
 
 export const setWideGridPreferenceAction = async (enabled: boolean) => {
@@ -290,14 +292,6 @@ export const setWideGridPreferenceAction = async (enabled: boolean) => {
   const session = await auth();
   if (!isVerifiedSession(session)) { return; }
   await updateUser(session.user.id, { wideGridEnabled: enabled });
-};
-
-export const getVideoPreviewPreferenceAction = async () => {
-  if (isLocalAuthBypassEnabled()) { return 'smart'; }
-  const session = await auth();
-  if (!isVerifiedSession(session)) { return null; }
-  const user = await findUserById(session.user.id);
-  return user?.videoPreviewMode ?? 'smart';
 };
 
 export const setVideoPreviewPreferenceAction = async (mode: VideoPreviewMode) => {

@@ -9,13 +9,7 @@ import {
 } from 'react';
 import { AppStateContext } from '../app/AppState';
 import { AnimationConfig } from '@/components/AnimateItems';
-import {
-  getWideGridPreferenceAction,
-  setWideGridPreferenceAction,
-  getVideoPreviewPreferenceAction,
-  setVideoPreviewPreferenceAction,
-} from '@/auth/actions';
-import type { VideoPreviewMode } from '@/auth/users';
+import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
 import type { Session } from 'next-auth';
 import useSWR, { useSWRConfig } from 'swr';
@@ -54,8 +48,6 @@ import useSupportsHover from '@/utility/useSupportsHover';
 import ConfirmModal from '@/components/ConfirmModal';
 import { ConfirmDialogOptions } from './AppState';
 
-const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
-const VIDEO_PREVIEW_MODE_STORAGE_KEY = 'app:video-preview-mode';
 const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
 
 async function fetchAuthState(): Promise<Session | null> {
@@ -63,22 +55,6 @@ async function fetchAuthState(): Promise<Session | null> {
   if (!response.ok) { throw new Error('Could not load session'); }
   return response.json();
 }
-
-const getInitialWideGridState = () => {
-  if (typeof window === 'undefined') { return false; }
-  try {
-    return window.localStorage.getItem(WIDE_GRID_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
-const getInitialVideoPreviewMode = (): VideoPreviewMode => {
-  if (typeof window === 'undefined') { return 'smart'; }
-  try {
-    const value = window.localStorage.getItem(VIDEO_PREVIEW_MODE_STORAGE_KEY);
-    return value === 'off' || value === 'all' ? value : 'smart';
-  } catch { return 'smart'; }
-};
 
 export default function AppStateProvider({
   children,
@@ -120,11 +96,6 @@ export default function AppStateProvider({
   // ENVIRONMENT
   const [timezone, setTimezone] = useState<string>();
   const supportsHover = useSupportsHover();
-  const [videoPreviewMode, setVideoPreviewMode] =
-    useState<VideoPreviewMode>(getInitialVideoPreviewMode);
-  const videoPreviewModeRef = useRef(videoPreviewMode);
-  const videoPreviewOwnerRef = useRef<string | undefined>(undefined);
-  const videoPreviewRequestRef = useRef(0);
   // MODAL
   const [isCommandKOpen, setIsCommandKOpen] =
     useState(false);
@@ -157,10 +128,6 @@ export default function AppStateProvider({
   // DEBUG
   const [isGridHighDensity, setIsGridHighDensity] =
     useState(HIGH_DENSITY_GRID);
-  const [isWideGrid, setIsWideGrid] = useState(getInitialWideGridState);
-  const wideGridRef = useRef(isWideGrid);
-  const gridPreferenceOwnerRef = useRef<string | undefined>(undefined);
-  const gridPreferenceRequestRef = useRef(0);
   const [areZoomControlsShown, setAreZoomControlsShown] =
     useState(SHOW_ZOOM_CONTROLS);
   const [areMediaMatted, setAreMediaMatted] =
@@ -213,6 +180,8 @@ export default function AppStateProvider({
     fallbackData: initialAuth,
     revalidateOnMount: initialAuth === undefined,
   });
+  const { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode } =
+    useMediaDisplayPreferences(auth?.user?.id);
   const previousPathnameRef = useRef(pathname);
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;
@@ -350,68 +319,6 @@ export default function AppStateProvider({
   const resetUploadState = useCallback(() => {
     _setUploadState(INITIAL_UPLOAD_STATE);
   }, []);
-
-  useEffect(() => {
-    wideGridRef.current = isWideGrid;
-    try {
-      if (isWideGrid) {
-        window.localStorage.setItem(WIDE_GRID_STORAGE_KEY, '1');
-      } else {
-        window.localStorage.removeItem(WIDE_GRID_STORAGE_KEY);
-      }
-    } catch {}
-
-    if (gridPreferenceOwnerRef.current) {
-      void setWideGridPreferenceAction(isWideGrid).catch(() => undefined);
-    }
-  }, [isWideGrid]);
-
-  useEffect(() => {
-    videoPreviewModeRef.current = videoPreviewMode;
-    try { window.localStorage.setItem(VIDEO_PREVIEW_MODE_STORAGE_KEY, videoPreviewMode); } catch {}
-    if (videoPreviewOwnerRef.current) {
-      void setVideoPreviewPreferenceAction(videoPreviewMode).catch(() => undefined);
-    }
-  }, [videoPreviewMode]);
-
-  useEffect(() => {
-    const userId = auth?.user?.id;
-    const requestId = ++videoPreviewRequestRef.current;
-    videoPreviewOwnerRef.current = undefined;
-    if (!userId) { return; }
-    const localAtRequest = videoPreviewModeRef.current;
-    void getVideoPreviewPreferenceAction().then(preference => {
-      if (videoPreviewRequestRef.current !== requestId) { return; }
-      videoPreviewOwnerRef.current = userId;
-      if (videoPreviewModeRef.current !== localAtRequest || preference === null) {
-        return setVideoPreviewPreferenceAction(videoPreviewModeRef.current);
-      }
-      setVideoPreviewMode(preference);
-    }).catch(() => undefined);
-  }, [auth?.user?.id]);
-
-  useEffect(() => {
-    const userId = auth?.user?.id;
-    const requestId = ++gridPreferenceRequestRef.current;
-    gridPreferenceOwnerRef.current = undefined;
-
-    if (!userId) { return; }
-
-    const preferenceAtRequest = wideGridRef.current;
-    void getWideGridPreferenceAction()
-      .then(preference => {
-        if (gridPreferenceRequestRef.current !== requestId) { return; }
-        gridPreferenceOwnerRef.current = userId;
-        if (wideGridRef.current !== preferenceAtRequest) {
-          return setWideGridPreferenceAction(wideGridRef.current);
-        }
-        if (preference === null) {
-          return setWideGridPreferenceAction(wideGridRef.current);
-        }
-        setIsWideGrid(preference);
-      })
-      .catch(() => undefined);
-  }, [auth?.user?.id]);
 
   useEffect(() => {
     const pruneFinishedWorkerQueuedUploads = () => {

@@ -583,9 +583,11 @@ export const findUserById = async (id: string) => {
   return rows[0] ? mapUser(rows[0]) : undefined;
 };
 
-export const getUserMediaSortBy = async (id: string) => {
-  const read = () => query<{ media_sort_by: SortBy | null }>(`
-    SELECT media_sort_by FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
+const readUserPreferences = async <
+  K extends 'media_sort_by' | 'wide_grid_enabled' | 'video_preview_mode',
+>(id: string, ...columns: K[]) => {
+  const read = () => query<Pick<UserRow, K>>(`
+    SELECT ${columns.join(', ')} FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
   `, [id]);
   const { rows } = await read().catch(async error => {
     if (error?.code !== '42P01' && error?.code !== '42703') { throw error; }
@@ -593,7 +595,18 @@ export const getUserMediaSortBy = async (id: string) => {
     await ensureAuthTables();
     return read();
   });
-  return rows[0]?.media_sort_by ?? null;
+  return rows[0];
+};
+
+export const getUserMediaSortBy = async (id: string) =>
+  (await readUserPreferences(id, 'media_sort_by'))?.media_sort_by ?? null;
+
+export const getUserMediaDisplayPreferences = async (id: string) => {
+  const row = await readUserPreferences(id, 'wide_grid_enabled', 'video_preview_mode');
+  return {
+    wideGridEnabled: row?.wide_grid_enabled ?? null,
+    videoPreviewMode: row?.video_preview_mode ?? 'smart',
+  };
 };
 
 export type UserSessionState = Pick<
