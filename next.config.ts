@@ -37,8 +37,16 @@ const IMAGE_QUALITY =
     ? parseInt(process.env.NEXT_PUBLIC_IMAGE_QUALITY)
     : 75;
 
+const buildWorkers = Number(process.env.MEDIA_PANEL_BUILD_WORKERS);
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(Number.isSafeInteger(buildWorkers) && buildWorkers > 0 && {
+    experimental: {
+      cpus: buildWorkers,
+      staticGenerationMaxConcurrency: buildWorkers,
+    },
+  }),
   async headers() {
     return [{
       source: '/(.*)',

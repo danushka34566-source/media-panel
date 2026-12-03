@@ -10,6 +10,8 @@ RUN corepack enable && pnpm install --frozen-lockfile
 
 COPY . .
 
+ARG MEDIA_PANEL_BUILD_WORKERS=2
+ARG NODE_OPTIONS
 # Next.js reads public settings from .env.production while building.
 RUN if [ -f .env.docker ]; then cp .env.docker .env.production; fi \
     && pnpm build \

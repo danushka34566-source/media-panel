@@ -120,6 +120,20 @@ The container serves the panel on port 3000. Rebuild the image when you change
 `.env.docker`. Deploy the registration Worker and any backend processors
 separately if your setup uses them.
 
+The Docker build defaults to two Next.js workers and at most two static pages
+at a time per worker. On a smaller build host, use
+`docker build --build-arg MEDIA_PANEL_BUILD_WORKERS=1 -t media-panel .`.
+To set a V8 heap limit for the build, pass
+`--build-arg NODE_OPTIONS=--max-old-space-size=768`. In Coolify, set
+`NODE_OPTIONS` as a build-only variable. The heap limit applies per Node.js
+process. A build can hit that limit and fail while the host still has spare
+memory, and native compiler allocations count separately.
+
+When using Coolify's Railpack build strategy, set both `NODE_OPTIONS` (if
+needed) and `MEDIA_PANEL_BUILD_WORKERS` as build-only variables in Coolify.
+Railpack uses its generated build plan, so the defaults in this Dockerfile
+apply only to the Dockerfile build strategy.
+
 ### Main required environment variables
 
 For the panel itself, start with these values:
