@@ -1,6 +1,6 @@
 'use client';
 
-import { INFINITE_SCROLL_GRID_MULTIPLE, Media } from '.';
+import { GRID_METADATA_PAGE_SIZE, Media } from '.';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaGrid from './MediaGrid';
 import { ComponentProps, memo, useMemo } from 'react';
@@ -69,7 +69,7 @@ export default function MediaGridInfinite({
       // client dedupe leaves the appended bottom row short.
       initialOffset={initialPhotos?.length ? 0 : initialOffset}
       excludeIds={initialPhotos?.map(photo => photo.id)}
-      itemsPerPage={INFINITE_SCROLL_GRID_MULTIPLE}
+      itemsPerPage={GRID_METADATA_PAGE_SIZE}
       coalescePages
       autoLoadRemaining
       readPublicGridPage

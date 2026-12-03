@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getGridMetadataPageCached } from '@/media/cache';
-import { INFINITE_SCROLL_GRID_MULTIPLE } from '@/media';
+import { GRID_METADATA_PAGE_SIZE } from '@/media';
 import { SORT_BY_OPTIONS } from '@/media/sort';
 
 const text = z.string().max(1024);
@@ -9,7 +9,7 @@ const privateResponse = { 'Cache-Control': 'private, no-store' };
 const camera = z.object({ make: text.optional(), model: text.optional() });
 const fields = z.object({
   offset: z.number().int().nonnegative().max(2_147_483_647),
-  limit: z.number().int().min(1).max(INFINITE_SCROLL_GRID_MULTIPLE),
+  limit: z.number().int().min(1).max(GRID_METADATA_PAGE_SIZE),
   sortBy: z.enum(SORT_BY_OPTIONS.map(({ sortBy }) => sortBy)).optional(),
   sortWithPriority: z.boolean().optional(),
   excludeFromFeeds: z.boolean().optional(),

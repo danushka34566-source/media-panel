@@ -51,6 +51,7 @@ export const INFINITE_SCROLL_GRID_INITIAL =
   process.env.NODE_ENV === 'development' ? 24 : 48;
 export const INFINITE_SCROLL_GRID_MULTIPLE =
   144;
+export const GRID_METADATA_PAGE_SIZE = 288;
 
 // Thumbnails below large media detail pages.
 export const RELATED_GRID_MEDIA_TO_SHOW = 12;
