@@ -1,5 +1,5 @@
 import { parseMediaFromDb, type Media, type MediaDb } from '@/media';
-import { getMedia, getMediaPage } from '@/media/query';
+import { getGridMetadataPage, getMedia, getMediaNearId, getMediaPage } from '@/media/query';
 import { query } from '@/platforms/postgres';
 
 jest.mock('../src/platforms/postgres', () => ({ query: jest.fn() }));
@@ -7,7 +7,7 @@ jest.mock('../src/db/query', () => ({
   safelyQuery: (run: () => unknown) => run(),
 }));
 jest.mock('../src/media', () => ({ parseMediaFromDb: jest.fn() }));
-jest.mock('../src/media/storage/virtual', () => ({}));
+jest.mock('../src/media/storage/virtual', () => ({ isVirtualStorageVideoId: () => false }));
 jest.mock('../src/platforms/storage', () => ({}));
 
 const mediaRow = (id: string, url: string) => ({ id, url }) as MediaDb;
@@ -73,4 +73,32 @@ it('keeps the existing list query limit when no lookahead is requested', async (
 
   await expect(getMedia({ limit: 2, offset: 6 })).resolves.toEqual([first]);
   expect(select).toHaveBeenCalledWith(expect.any(String), [2, 6]);
+});
+
+it('projects background thumbnail metadata without replacing the page window', async () => {
+  const first = mediaRow('a', 'https://example.test/a');
+  const later = mediaRow('b', 'https://example.test/b');
+  const select = jest.mocked(query);
+  select.mockResolvedValueOnce(record([first, later]));
+  await expect(getGridMetadataPage({ limit: 1, offset: 144 })).resolves.toEqual({
+    photos: [first], hasMore: true,
+  });
+  const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toContain('jsonb_populate_record');
+  expect(sql).toContain('octet_length(p.blur_data) > 6000');
+  expect(parameters).toEqual([2, 144]);
+});
+
+it('keeps the primary image placeholder while projecting related media', async () => {
+  const primary = { ...mediaRow('primary', 'https://example.test/primary'), row_number: '5' };
+  const select = jest.mocked(query);
+  select.mockResolvedValueOnce(record([primary]));
+  await expect(getMediaNearId(primary.id, { limit: 25 })).resolves.toEqual({
+    photos: [primary], indexNumber: 5,
+  });
+  const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toContain('m.id <> $1');
+  expect(sql).toContain('WHERE id = $1');
+  expect(sql).toContain('ORDER BY nearby.row_number');
+  expect(parameters).toEqual([primary.id, 12, 12]);
 });

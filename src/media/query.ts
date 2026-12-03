@@ -1126,9 +1126,18 @@ export type MediaPage = {
   hasMore: boolean
 };
 
+const projectMediaCard = (alias: 'p' | 'm', primaryIdParameter?: number) => `
+  CASE WHEN ${alias}.media_type = 'video'
+    ${primaryIdParameter === undefined ? '' : `AND ${alias}.id <> $${primaryIdParameter}`}
+    AND NULLIF(btrim(${alias}.poster_url), '') IS NOT NULL
+    AND octet_length(${alias}.blur_data) > 6000
+  THEN jsonb_populate_record(${alias}, '{"blur_data":null}'::jsonb)
+  ELSE ${alias} END`;
+
 const getMediaListResult = (
   options: MediaQueryOptions = {},
   includeLookahead = false,
+  omitLargeVideoPlaceholders = false,
 ) =>
   safelyQuery(async () => {
     const shouldMergeVirtualVideos = optionsSupportVirtualStorageVideos(options);
@@ -1136,7 +1145,9 @@ const getMediaListResult = (
     const dbOptions = shouldMergeVirtualVideos
       ? { ...options, limit: 10000, offset: 0 }
       : pageLimit === undefined ? options : { ...options, limit: pageLimit + 1 };
-    const sql = ['SELECT p.* FROM media p'];
+    const sql = [omitLargeVideoPlaceholders
+      ? `SELECT ${projectMediaCard('p')} AS card FROM media p`
+      : 'SELECT p.* FROM media p'];
     const values = [] as Primitive[];
 
     const joins = getJoinsFromOptions(dbOptions);
@@ -1165,7 +1176,12 @@ const getMediaListResult = (
     sql.push(limitAndOffset);
     values.push(...limitAndOffsetValues);
 
-    const { rows } = await query<MediaDb>(sql.join(' '), values);
+    const pageQuery = sql.join(' ');
+    // Keep every typed column and the original window while omitting bulky
+    // inline placeholders before they travel from Postgres to the browser.
+    const { rows } = await query<MediaDb>(omitLargeVideoPlaceholders
+      ? `SELECT (page.card).* FROM (${pageQuery}) page`
+      : pageQuery, values);
     // Parsing and deduplication can remove rows from a full database page.
     // Keep the lookahead outside the displayed page and use it to advance
     // the source offset even if no cards survived in that page.
@@ -1212,6 +1228,10 @@ export const getMediaPage = (
   options: MediaQueryOptions & { limit: number },
 ): Promise<MediaPage> => getMediaListResult(options, true);
 
+export const getGridMetadataPage = (
+  options: MediaQueryOptions & { limit: number },
+): Promise<MediaPage> => getMediaListResult(options, true, true);
+
 export const getMediaNearId = async (
   photoId: string,
   options: MediaQueryOptions,
@@ -1254,6 +1274,7 @@ export const getMediaNearId = async (
     } = getWheresFromOptions(options);
 
     let valuesIndex = lastValuesIndex;
+    const primaryIdParameter = valuesIndex++;
 
     return query(
       `
@@ -1274,7 +1295,7 @@ export const getMediaNearId = async (
           OVER (${getOrderByFromOptions(options)}) as row_number
           FROM deduped
         ),
-        current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++}),
+        current AS (SELECT row_number FROM twi WHERE id = $${primaryIdParameter}),
         nearby AS MATERIALIZED (
           SELECT twi.id, twi.row_number
           FROM twi
@@ -1282,11 +1303,11 @@ export const getMediaNearId = async (
           WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
                                    AND (current.row_number + $${valuesIndex++})
         )
-        SELECT p.*, nearby.row_number
+        SELECT (p.card).*, nearby.row_number
         FROM nearby
         CROSS JOIN LATERAL (
-          -- Keep full-row reads scoped to the selected primary keys.
-          SELECT * FROM media WHERE id = nearby.id OFFSET 0
+          SELECT ${projectMediaCard('m', primaryIdParameter)} AS card
+          FROM media m WHERE m.id = nearby.id OFFSET 0
         ) p
         ORDER BY nearby.row_number
       `,

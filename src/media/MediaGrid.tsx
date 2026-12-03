@@ -33,6 +33,8 @@ const INITIAL_GRID_IMAGE_COUNT = 8;
 const INITIAL_FEED_IMAGE_COUNT = 12;
 const FIRST_GRID_BATCH_SIZE = 48;
 const GRID_RENDER_BATCH_SIZE = 72;
+const GRID_MEDIA_BAND_MARGIN = 3600;
+const INITIAL_MEDIA_BAND = { first: 0, last: 0 };
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 const EMPTY_PREVIEW_IDS = new Set<string>();
 type PreviewPoint = { x: number, y: number };
@@ -88,6 +90,7 @@ type GridTileRenderer = (
   isSmartSelected: boolean,
   isTouchSelected: boolean,
   isFocused: boolean,
+  observeMedia: boolean,
 ) => ReactNode;
 
 const GridTileBatch = memo(function GridTileBatch({
@@ -98,6 +101,7 @@ const GridTileBatch = memo(function GridTileBatch({
   smartPreviewIds,
   isTouchSelection,
   focusedPreviewId,
+  observeMedia,
 }: {
   photos: Media[]
   offset: number
@@ -106,17 +110,20 @@ const GridTileBatch = memo(function GridTileBatch({
   smartPreviewIds: Set<string>
   isTouchSelection: boolean
   focusedPreviewId?: string
+  observeMedia: boolean
 }) {
   return photos.map((photo, index) => {
     const isSelected = smartPreviewIds.has(photo.id);
     return renderTile(
       photo, offset + index, categories, isSelected,
       isTouchSelection && isSelected, focusedPreviewId === photo.id,
+      observeMedia,
     );
   });
 }, (previous, next) => {
   if (previous.renderTile !== next.renderTile || previous.offset !== next.offset ||
       previous.photos.length !== next.photos.length ||
+      previous.observeMedia !== next.observeMedia ||
       previous.focusedPreviewId !== next.focusedPreviewId ||
       previous.smartPreviewIds.size !== next.smartPreviewIds.size ||
       (previous.smartPreviewIds.size > 0 &&
@@ -129,6 +136,58 @@ const GridTileBatch = memo(function GridTileBatch({
     (previous.smartPreviewIds === next.smartPreviewIds ||
       [...previous.smartPreviewIds].every(id => next.smartPreviewIds.has(id)));
 });
+
+// The fixed-size outer tiles keep their DOM geometry and links. Only the
+// batches near the viewport need to observe individual posters/decoders.
+function useNearbyGridBatches(tileCount: number, enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState(INITIAL_MEDIA_BAND);
+
+  useEffect(() => {
+    const grid = ref.current;
+    if (!enabled || !grid) { return; }
+    const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
+    let frame: number | undefined;
+    const update = () => {
+      frame = undefined;
+      const findBoundary = (predicate: (batch: number) => boolean) => {
+        let low = 0;
+        let high = batchCount;
+        while (low < high) {
+          const mid = Math.floor((low + high) / 2);
+          if (predicate(mid)) { high = mid; }
+          else { low = mid + 1; }
+        }
+        return low;
+      };
+      const first = findBoundary(batch => {
+        const end = Math.min(tileCount, (batch + 1) * GRID_RENDER_BATCH_SIZE) - 1;
+        return (grid.children[end]?.getBoundingClientRect().bottom ?? 0) >= -GRID_MEDIA_BAND_MARGIN;
+      });
+      const last = findBoundary(batch => (
+        (grid.children[batch * GRID_RENDER_BATCH_SIZE]?.getBoundingClientRect().top ?? 0) >
+        window.innerHeight + GRID_MEDIA_BAND_MARGIN
+      )) - 1;
+      setRange(current => current.first === first && current.last === last
+        ? current
+        : { first, last });
+    };
+    const schedule = () => { frame ??= window.requestAnimationFrame(update); };
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    resize?.observe(grid);
+    return () => {
+      if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      resize?.disconnect();
+    };
+  }, [enabled, tileCount]);
+
+  return { ref, range };
+}
 
 export default function MediaGrid({
   photos,
@@ -198,6 +257,8 @@ export default function MediaGrid({
     return () => observer.unobserve(element);
   }, [shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+  const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_RENDER_BATCH_SIZE;
+  const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(photos.length, windowMedia);
   // Only warm the configured Drive origin when the eager image set uses it.
   const eagerImageCount = prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT;
   const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
@@ -377,8 +438,7 @@ export default function MediaGrid({
     if (!followsSmartInput || event.touches.length !== 1) { return; }
     const { clientX: x, clientY: y } = event.touches[0];
     mousePreviewPointRef.current = undefined;
-    const card = findPreviewCardAtPoint(x, y);
-    queueSmartRows(() => card, true);
+    queueSmartRows(() => findPreviewCardAtPoint(x, y), true);
   };
   const trackMouse = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.pointerType !== 'mouse') { return; }
@@ -387,7 +447,7 @@ export default function MediaGrid({
     queueSmartRows(() => (target as Element).closest<HTMLElement>('[data-preview-id]') ?? undefined, false);
   };
   const renderTile = useCallback<GridTileRenderer>((
-    photo, index, categories, isSmartSelected, isTouchSelected, isFocused,
+    photo, index, categories, isSmartSelected, isTouchSelected, isFocused, observeMedia,
   ) => {
     // Keep the entrance stagger bounded when restoring or appending pages.
     const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
@@ -435,6 +495,7 @@ export default function MediaGrid({
             initiallyLoadPreviewImage: index < eagerImageCount,
             deferOffscreenMedia: Boolean(tileAspectRatio) &&
               index >= FIRST_GRID_BATCH_SIZE,
+            observeMediaPreload: observeMedia || index < FIRST_GRID_BATCH_SIZE,
             preloadVideoPreview: !areSmartPreviewsSuspended &&
               !mountPreviewsOnlyWhenVisible &&
               !(followsSmartInput && isTouchSelected) &&
@@ -483,6 +544,7 @@ export default function MediaGrid({
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <div
+        ref={tileGridRef}
         onPointerDown={event => {
           if (isSelectingMedia) { return; }
           const card = (event.target as HTMLElement | null)
@@ -527,6 +589,7 @@ export default function MediaGrid({
             smartPreviewIds={smartPreviewIdsByBatch.get(index) ?? EMPTY_PREVIEW_IDS}
             isTouchSelection={isTouchSelection}
             focusedPreviewId={focusedBatch === index ? focusedPreviewId : undefined}
+            observeMedia={!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last)}
           />
         ))}
         {additionalTile && <div key="more">{additionalTile}</div>}

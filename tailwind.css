@@ -566,5 +566,19 @@ html {
 }
 
 .media-grid-fixed-card > div {
-  content-visibility: auto;
+  contain: layout paint;
+}
+
+.media-card-inline-preview::-webkit-media-controls {
+  display: none !important;
+}
+
+.media-card-inline-preview::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+}
+
+.media-card-inline-preview::-webkit-media-controls-overlay-play-button {
+  display: none !important;
+  -webkit-appearance: none;
 }

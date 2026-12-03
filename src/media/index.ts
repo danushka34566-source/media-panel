@@ -50,7 +50,7 @@ export const normalizeTitle = (value?: string | null) => {
 export const INFINITE_SCROLL_GRID_INITIAL =
   process.env.NODE_ENV === 'development' ? 24 : 48;
 export const INFINITE_SCROLL_GRID_MULTIPLE =
-  72;
+  144;
 
 // Thumbnails below large media detail pages.
 export const RELATED_GRID_MEDIA_TO_SHOW = 12;

@@ -1,11 +1,12 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import AppGrid from '@/components/AppGrid';
 import { getDisplayTranscodeStatus, getMediaPreviewUrl, Media } from '.';
 import MediaGrid from './MediaGrid';
 import { MediaSetCategory } from '../category';
 import type { SortBy } from './sort';
+import useVisibility from '@/utility/useVisibility';
 import {
   isDetailPreviewStartupComplete,
   subscribeDetailPreviewStartup,
@@ -36,10 +37,17 @@ export default function MediaDetailRelated({
     ),
     () => false,
   );
+  const relatedRef = useRef<HTMLDivElement>(null);
+  const [isRelatedVisible, setIsRelatedVisible] = useState(false);
+  useVisibility({
+    ref: relatedRef,
+    onVisible: () => setIsRelatedVisible(true),
+    onHidden: () => setIsRelatedVisible(false),
+  });
   const canStartRelatedPreviews = !waitsForMainPreview ||
-    isMainPreviewPrepared;
+    isMainPreviewPrepared || isRelatedVisible;
 
-  return <AppGrid contentMain={<MediaGrid
+  return <AppGrid containerRef={relatedRef} contentMain={<MediaGrid
     photos={photos}
     selectedMedia={selectedMedia}
     sortBy={sortBy}

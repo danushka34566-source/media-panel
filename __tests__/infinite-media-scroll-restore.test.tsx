@@ -112,6 +112,32 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it('loads every remaining batch sequentially without input', async () => {
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset()
+      .mockResolvedValueOnce(page(['automatic-first'], true))
+      .mockResolvedValueOnce(page(['automatic-next'], true))
+      .mockResolvedValueOnce(page(['automatic-end']));
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll
+        cacheKey="automatic-grid-through-the-end"
+        initialOffset={0}
+        itemsPerPage={144}
+        startImmediately
+        autoLoadRemaining
+        useCachedMedia={false}
+      >
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    expect(await screen.findByText('automatic-end')).toBeTruthy();
+    expect(screen.getByText('automatic-first')).toBeTruthy();
+    expect(screen.getByText('automatic-next')).toBeTruthy();
+    expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
+      .toEqual([[0, 144], [144, 144], [288, 144]]);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
   it('automatically retries the same grid batch after a temporary gateway error', async () => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });

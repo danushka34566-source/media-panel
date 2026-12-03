@@ -21,6 +21,8 @@ import {
 } from './useMediaScrollRestoration';
 
 const SIZE_KEY_SEPARATOR = '__';
+const GRID_BACKGROUND_LOAD_DELAY_MS = 180;
+const GRID_PAGE_TIMEOUT_MS = 25_000;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
@@ -28,7 +30,7 @@ async function fetchPublicGridPage(options: MediaQueryOptions): Promise<MediaPag
   const search = new URLSearchParams({ page: JSON.stringify(options) });
   const url = `/api/media/grid-page?${search}`;
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+  const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
   try {
     let response = await fetch(url, { signal: controller.signal });
@@ -108,6 +110,7 @@ export default function InfiniteMediaScroll({
   focal,
   wrapMoreButtonInGrid,
   coalescePages = false,
+  autoLoadRemaining = false,
   readPublicGridPage = false,
   loadAheadViewports = 2,
   startImmediately = false,
@@ -127,6 +130,7 @@ export default function InfiniteMediaScroll({
   cacheKey: string
   wrapMoreButtonInGrid?: boolean
   coalescePages?: boolean
+  autoLoadRemaining?: boolean
   readPublicGridPage?: boolean
   loadAheadViewports?: number
   startImmediately?: boolean
@@ -329,6 +333,39 @@ export default function InfiniteMediaScroll({
     queuedAdvanceRef.current = false;
     if (hadQueuedAdvance && !isFinished && !error) { advance(); }
   }, [advance, error, isFinished, isLoadingOrValidating]);
+
+  useEffect(() => {
+    if (!autoLoadRemaining || !pages.length || isFinished || isLoadingOrValidating || error) { return; }
+    let timer: number | undefined;
+    let idle: number | undefined;
+    const cancel = () => {
+      window.clearTimeout(timer);
+      if (idle !== undefined) { window.cancelIdleCallback?.(idle); }
+      timer = idle = undefined;
+    };
+    const load = () => {
+      if (!document.hidden && !loadingPageRef.current) { advance(); }
+    };
+    const schedule = () => {
+      cancel();
+      if (document.hidden) { return; }
+      // Keep one sequential request and yield between commits. The viewport
+      // sentinel can still start that same page immediately on a fast scroll.
+      timer = window.setTimeout(() => {
+        if (window.requestIdleCallback) {
+          idle = window.requestIdleCallback(load, { timeout: 500 });
+        } else {
+          load();
+        }
+      }, GRID_BACKGROUND_LOAD_DELAY_MS);
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      cancel();
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [advance, autoLoadRemaining, error, isFinished, isLoadingOrValidating, pages.length]);
 
   const retryFailedPage = useCallback(() => {
     if (loadingPageRef.current) { return; }

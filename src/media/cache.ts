@@ -7,6 +7,7 @@ import {
 import {
   getMedia,
   getMediaPage,
+  getGridMetadataPage,
   type MediaPage,
   getUniqueCategories,
   getUniqueCameras,
@@ -301,6 +302,13 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
 
+export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) =>
+  unstable_cache(
+    () => getGridMetadataPage(options),
+    [KEY_MEDIA, 'grid-metadata-page', ...getMediaCacheKeys(options)],
+    getCacheOptions(getMediaCacheTags(options)),
+  )().then(parseCachedMediaPage);
+
 export const getMediaNearIdCached = (
   photoId: string,
   requestedOptions: MediaQueryOptions,
@@ -324,7 +332,7 @@ export const getMediaNearIdCached = (
       // Only compact the neighbouring cards' inline loading images.
       return { ...nearby, photos: await compactGridPlaceholders(nearby.photos, id) };
     },
-    ['detail-nearby', ...cacheKeys],
+    ['detail-nearby-metadata', ...cacheKeys],
     getCacheOptions(cacheKeys),
   )(photoId, options)
     .catch(error => {

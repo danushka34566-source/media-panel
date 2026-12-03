@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getGridMediaPageCached } from '@/media/cache';
+import { getGridMetadataPageCached } from '@/media/cache';
+import { INFINITE_SCROLL_GRID_MULTIPLE } from '@/media';
 import { SORT_BY_OPTIONS } from '@/media/sort';
 
 const text = z.string().max(1024);
@@ -8,7 +9,7 @@ const privateResponse = { 'Cache-Control': 'private, no-store' };
 const camera = z.object({ make: text.optional(), model: text.optional() });
 const fields = z.object({
   offset: z.number().int().nonnegative().max(2_147_483_647),
-  limit: z.number().int().min(1).max(100),
+  limit: z.number().int().min(1).max(INFINITE_SCROLL_GRID_MULTIPLE),
   sortBy: z.enum(SORT_BY_OPTIONS.map(({ sortBy }) => sortBy)).optional(),
   sortWithPriority: z.boolean().optional(),
   excludeFromFeeds: z.boolean().optional(),
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const page = await getGridMediaPageCached({ ...options.data, hidden: 'exclude' });
+    const page = await getGridMetadataPageCached({ ...options.data, hidden: 'exclude' });
     return NextResponse.json(page, { headers: privateResponse });
   } catch {
     return NextResponse.json({ error: 'Could not load grid page' }, {

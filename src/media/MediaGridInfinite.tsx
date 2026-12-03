@@ -71,6 +71,7 @@ export default function MediaGridInfinite({
       excludeIds={initialPhotos?.map(photo => photo.id)}
       itemsPerPage={INFINITE_SCROLL_GRID_MULTIPLE}
       coalescePages
+      autoLoadRemaining
       readPublicGridPage
       startImmediately
       sortBy={sortBy}

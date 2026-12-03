@@ -17,7 +17,7 @@ import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
@@ -30,6 +30,114 @@ import { isGeneratedDrivePoster } from './media-poster-delivery';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 
+type VideoCardOptions = {
+  enableVideoPreview?: boolean
+  preloadVideoPreview?: boolean
+  autoPreviewEnabled?: boolean
+  smartPreviewSelected?: boolean
+  mountPreviewOnlyWhenVisible?: boolean
+  previewGroupId?: string
+  sequencePreviewStartup?: boolean
+  previewStartupPriority?: boolean
+};
+
+function VideoCard({
+  photo, cardRef, eager, priority, hovered,
+  enableVideoPreview = true,
+  preloadVideoPreview = false,
+  autoPreviewEnabled = true,
+  smartPreviewSelected = false,
+  mountPreviewOnlyWhenVisible = false,
+  previewGroupId,
+  sequencePreviewStartup = false,
+  previewStartupPriority = false,
+}: VideoCardOptions & {
+  photo: Media
+  cardRef: RefObject<HTMLAnchorElement | null>
+  eager: boolean
+  priority?: boolean
+  hovered: boolean
+}) {
+  const [posterFailure, setPosterFailure] = useState<{
+    mediaId: string
+    directOnly?: boolean
+  }>();
+  const failureForPhoto = posterFailure?.mediaId === photo.id ? posterFailure : undefined;
+  const hasPosterFailed = Boolean(failureForPhoto && !failureForPhoto.directOnly);
+  const posterSrc = getMediaPosterUrl(photo);
+  const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
+  const preferDirectPoster = generatedDrivePoster && !failureForPhoto?.directOnly;
+  const previewSrc = getMediaPreviewUrl(photo);
+  const wantsVideoPreview = autoPreviewEnabled || hovered;
+  const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
+  const { src: playbackPreviewSrc, failed: hasVideoFailed } = previewSource;
+  const shouldRequestPreview = enableVideoPreview && wantsVideoPreview &&
+    Boolean(previewSrc) && !hasVideoFailed;
+  const showSelectionFeedback = smartPreviewSelected && shouldRequestPreview;
+  const {
+    shouldMount, shouldPlay, isActive, isExiting, markPrepared,
+  } = useVideoPreviewLifecycle({
+    ref: cardRef,
+    enabled: shouldRequestPreview,
+    preloadEnabled: Boolean(enableVideoPreview && preloadVideoPreview &&
+      !mountPreviewOnlyWhenVisible && previewSrc && !hasVideoFailed),
+    mountOnlyWhenVisible: mountPreviewOnlyWhenVisible,
+    activeGroupId: previewGroupId,
+    sequenceStartup: sequencePreviewStartup,
+    startupPriority: previewStartupPriority,
+    preloadUrl: playbackPreviewSrc,
+  });
+  const aspectRatio = getMediaAspectRatio(photo);
+
+  return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
+    {posterSrc && !hasPosterFailed
+      ? <ImageMedium
+        key={preferDirectPoster ? 'drive-poster' : 'optimized-poster'}
+        src={posterSrc}
+        unoptimized={preferDirectPoster}
+        fallbackToUnoptimized={!generatedDrivePoster}
+        revealBeforeHydration
+        aspectRatio={aspectRatio}
+        alt={altTextForMedia(photo)}
+        blurDataURL={photo.blurData}
+        className="absolute inset-0 w-full h-full"
+        classNameImage="w-full h-full object-cover"
+        loading={eager ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : 'auto'}
+        onError={() => {
+          if (preferDirectPoster) {
+            setPosterFailure({ mediaId: photo.id, directOnly: true });
+          } else if (!photo.blurData) {
+            setPosterFailure({ mediaId: photo.id });
+          }
+        }}
+        showLoadingIndicator
+      />
+      : <div className="absolute inset-0 bg-dim" />}
+    {(shouldMount || isExiting) && playbackPreviewSrc && !hasVideoFailed &&
+      <InlineVideoPreview
+        src={playbackPreviewSrc}
+        active={isActive}
+        play={shouldPlay}
+        priority={previewStartupPriority}
+        onPrepared={markPrepared}
+        onError={previewSource.onFatalError}
+        onPlaying={previewSource.onPlaying}
+      />}
+    <div
+      data-media-preview-selected={showSelectionFeedback || undefined}
+      className={clsx(
+        'absolute inset-0 pointer-events-none',
+        'transition-opacity duration-200',
+        (showSelectionFeedback || isActive || isExiting) && !hasVideoFailed
+          ? 'opacity-0 group-hover:opacity-20'
+          : 'opacity-100',
+        'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
+      )}
+    />
+  </div>;
+}
+
 function MediaMedium({
   photo,
   sortBy: sortByProp,
@@ -40,16 +148,17 @@ function MediaMedium({
   className,
   onVisible,
   debugColor,
-  enableVideoPreview = true,
+  enableVideoPreview,
   initiallyLoadPreviewImage = false,
   deferOffscreenMedia = false,
-  preloadVideoPreview = false,
-  autoPreviewEnabled = true,
-  smartPreviewSelected = false,
-  mountPreviewOnlyWhenVisible = false,
+  observeMediaPreload = true,
+  preloadVideoPreview,
+  autoPreviewEnabled,
+  smartPreviewSelected,
+  mountPreviewOnlyWhenVisible,
   previewGroupId,
-  sequencePreviewStartup = false,
-  previewStartupPriority = false,
+  sequencePreviewStartup,
+  previewStartupPriority,
   hoverPreviewEnabled = false,
   ...categories
 }: {
@@ -62,18 +171,11 @@ function MediaMedium({
   className?: string
   onVisible?: () => void
   debugColor?: boolean
-  enableVideoPreview?: boolean
   initiallyLoadPreviewImage?: boolean
   deferOffscreenMedia?: boolean
-  preloadVideoPreview?: boolean
-  autoPreviewEnabled?: boolean
-  smartPreviewSelected?: boolean
-  mountPreviewOnlyWhenVisible?: boolean
-  previewGroupId?: string
-  sequencePreviewStartup?: boolean
-  previewStartupPriority?: boolean
+  observeMediaPreload?: boolean
   hoverPreviewEnabled?: boolean
-} & MediaSetCategory) {
+} & VideoCardOptions & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
   const router = useRouter();
   const pathname = usePathname();
@@ -82,64 +184,22 @@ function MediaMedium({
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
-  const [posterFailure, setPosterFailure] = useState<{
-    mediaId: string
-    directOnly?: boolean
-  }>();
-  const failureForPhoto = posterFailure?.mediaId === photo.id
-    ? posterFailure
-    : undefined;
-  const hasPosterFailed = Boolean(failureForPhoto && !failureForPhoto.directOnly);
-  const posterSrc = getMediaPosterUrl(photo);
-  const preferDirectPoster = isGeneratedDrivePoster(posterSrc) && !failureForPhoto?.directOnly;
-  const previewSrc = getMediaPreviewUrl(photo);
-  const wantsVideoPreview = autoPreviewEnabled || (hoverPreviewEnabled && isHovered);
-  const { shouldLoad: shouldLoadMediaImage } = useMediaPreload({
+  const { shouldLoad: shouldLoadMediaImage, isInRange } = useMediaPreload({
     ref,
-    preloadAheadPx: 2400,
-    releaseBehindPx: 800,
+    enabled: observeMediaPreload,
+    preloadAheadPx: 1350,
+    releaseBehindPx: 450,
     deferInitialMeasurement: true,
   });
   // Deep grid cards retain their sized link and scroll anchor. Only nearby
   // cards and a small recently seen set hold image and video elements.
-  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage;
-  const previewSource = usePreviewSourceRecovery(
-    previewSrc,
-    shouldRenderMedia && enableVideoPreview && wantsVideoPreview,
-  );
-  const playbackPreviewSrc = previewSource.src;
-  const hasVideoFailed = previewSource.failed;
-  const shouldRequestPreview = shouldRenderMedia && enableVideoPreview && wantsVideoPreview &&
-    Boolean(previewSrc) && !hasVideoFailed;
-  const showSelectionFeedback = smartPreviewSelected && shouldRequestPreview;
-  const {
-    shouldMount: shouldMountPreview,
-    shouldPlay: shouldPlayPreview,
-    isActive: isPreviewActive,
-    isExiting: isPreviewExiting,
-    markPrepared,
-  } = useVideoPreviewLifecycle({
-    ref,
-    enabled: isVideoMedia(photo) && shouldRequestPreview,
-    preloadEnabled: Boolean(
-      isVideoMedia(photo) &&
-      shouldRenderMedia &&
-      enableVideoPreview &&
-      preloadVideoPreview &&
-      !mountPreviewOnlyWhenVisible &&
-      previewSrc &&
-      !hasVideoFailed,
-    ),
-    mountOnlyWhenVisible: mountPreviewOnlyWhenVisible,
-    activeGroupId: previewGroupId,
-    sequenceStartup: sequencePreviewStartup,
-    startupPriority: previewStartupPriority,
-    preloadUrl: playbackPreviewSrc,
-  });
-  const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
-  const eagerPreviewImage = Boolean(priority) ||
-    initiallyLoadPreviewImage ||
-    shouldLoadMediaImage;
+  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage ||
+    smartPreviewSelected || isHovered;
+  // Let native lazy loading prioritize in-viewport posters. Eagerly requesting
+  // the whole observer margin makes the visible cards wait behind offscreen
+  // storage redirects, especially on a quick mobile scroll.
+  const eagerPreviewImage = Boolean(priority) || initiallyLoadPreviewImage ||
+    Boolean(smartPreviewSelected) || isHovered;
 
   useVisibility({
     ref,
@@ -154,6 +214,7 @@ function MediaMedium({
       aria-label={!shouldRenderMedia ? altTextForMedia(photo) : undefined}
       className={clsx(
         'group',
+        !shouldRenderMedia && 'relative bg-dim',
         'active:brightness-75',
         selected && 'brightness-50',
         className,
@@ -185,7 +246,7 @@ function MediaMedium({
         if (isHovered) { setIsHovered(false); }
       }}
     >
-      {({ isLoading }) =>
+      {({ isLoading }) => (shouldRenderMedia || isLoading) &&
         <div className="relative w-full h-full">
           {isLoading &&
             <div className={clsx(
@@ -207,66 +268,20 @@ function MediaMedium({
                 colorData={photo.colorData}
               />
             </div>}
-          {!shouldRenderMedia
-            ? <div className="absolute inset-0 bg-dim" />
-            : isVideoMedia(photo)
-            ? <div
-              className={clsx(
-                'relative w-full h-full overflow-hidden',
-                'bg-dim',
-              )}
-              style={{ aspectRatio: getMediaAspectRatio(photo) }}
-            >
-              {posterSrc && !hasPosterFailed
-                ? <ImageMedium
-                  key={preferDirectPoster ? 'drive-poster' : 'optimized-poster'}
-                  src={posterSrc}
-                  // Generated Drive JPEGs can use the storage CDN directly.
-                  // A failed direct request still has a same-origin fallback.
-                  unoptimized={preferDirectPoster}
-                  fallbackToUnoptimized={!isGeneratedDrivePoster}
-                  revealBeforeHydration
-                  aspectRatio={getMediaAspectRatio(photo)}
-                  alt={altTextForMedia(photo)}
-                  blurDataURL={photo.blurData}
-                  className="absolute inset-0 w-full h-full"
-                  classNameImage="w-full h-full object-cover"
-                  loading={eagerPreviewImage ? 'eager' : 'lazy'}
-                  fetchPriority={priority ? 'high' : 'auto'}
-                  onError={() => {
-                    if (preferDirectPoster) {
-                      setPosterFailure({ mediaId: photo.id, directOnly: true });
-                    } else if (!photo.blurData) {
-                      setPosterFailure({ mediaId: photo.id });
-                    }
-                  }}
-                  showLoadingIndicator
-                />
-                : <div className="absolute inset-0 bg-dim" />}
-              {shouldRenderPreview && playbackPreviewSrc && !hasVideoFailed && (
-                <InlineVideoPreview
-                  src={playbackPreviewSrc}
-                  active={isPreviewActive}
-                  play={shouldPlayPreview}
-                  priority={previewStartupPriority}
-                  onPrepared={markPrepared}
-                  onError={previewSource.onFatalError}
-                  onPlaying={previewSource.onPlaying}
-                />
-              )}
-              <div
-                data-media-preview-selected={showSelectionFeedback || undefined}
-                className={clsx(
-                  'absolute inset-0 pointer-events-none',
-                  'transition-opacity duration-200',
-                  (showSelectionFeedback || isPreviewActive || isPreviewExiting) &&
-                    !hasVideoFailed
-                    ? 'opacity-0 group-hover:opacity-20'
-                    : 'opacity-100',
-                  'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
-                )}
-              />
-            </div>
+          {shouldRenderMedia && (isVideoMedia(photo)
+            ? <VideoCard
+              photo={photo}
+              cardRef={ref}
+              eager={eagerPreviewImage}
+              priority={priority || previewStartupPriority}
+              hovered={hoverPreviewEnabled && isHovered}
+              {...{
+                enableVideoPreview, autoPreviewEnabled,
+                preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
+                smartPreviewSelected, mountPreviewOnlyWhenVisible, previewGroupId,
+                sequencePreviewStartup, previewStartupPriority,
+              }}
+            />
             : <ImageMedium
                 src={photo.url}
                 aspectRatio={photo.aspectRatio}
@@ -280,7 +295,7 @@ function MediaMedium({
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
                 fetchPriority={priority ? 'high' : 'auto'}
                 showLoadingIndicator
-              />}
+              />)}
         </div>}
     </LinkWithStatus>
   );

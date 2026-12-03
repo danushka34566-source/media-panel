@@ -1,7 +1,7 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import { startTransition, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import useVideoPreviewRecovery from './useVideoPreviewRecovery';
 import { releaseVideoElement } from './release-video-element';
 
@@ -22,8 +22,14 @@ export default function InlineVideoPreview({
   onPrepared?: () => boolean
   onPlaying?: () => void
 }) {
-  const [isReady, setIsReady] = useState(false);
+  const [hasStartedPlaying, setHasStartedPlaying] = useState(false);
   const ref = useRef<HTMLVideoElement>(null);
+  const attachVideo = useCallback((video: HTMLVideoElement | null) => {
+    ref.current = video;
+    if (!video) { return; }
+    video.defaultMuted = true;
+    video.muted = true;
+  }, []);
   const hasReportedPreparedRef = useRef(false);
   const recovery = useVideoPreviewRecovery({
     videoRef: ref,
@@ -34,16 +40,18 @@ export default function InlineVideoPreview({
   });
   useEffect(() => {
     const video = ref.current;
-    return () => releaseVideoElement(video);
+    return () => {
+      // React can replay an effect while keeping the same DOM node. Removing
+      // its source then leaves a mounted preview with no stream to play.
+      if (video?.isConnected) { video.pause(); }
+      else { releaseVideoElement(video); }
+    };
   }, []);
   const revealFrame = () => {
-    if (priority) { setIsReady(true); }
-    else { startTransition(() => setIsReady(true)); }
+    if (priority) { setHasStartedPlaying(true); }
+    else { startTransition(() => setHasStartedPlaying(true)); }
   };
   const reportPreparedFrame = () => {
-    // Several decoder slots commonly report readiness in the same task.
-    // Painting those frames is non-urgent and must not starve user input.
-    revealFrame();
     if (hasReportedPreparedRef.current) {
       recovery.onCanPlay();
       return;
@@ -53,22 +61,24 @@ export default function InlineVideoPreview({
     recovery.onLoadedData(shouldPlayImmediately);
   };
   return <video
-    ref={ref}
+    ref={attachVideo}
     className={clsx(
-      'absolute inset-0 w-full h-full object-cover',
+      'media-card-inline-preview absolute inset-0 w-full h-full object-cover pointer-events-none',
       'transition-opacity duration-150',
-      isReady && active ? 'opacity-100' : 'opacity-0',
+      hasStartedPlaying && active ? 'opacity-100' : 'opacity-0',
     )}
+    aria-hidden="true"
+    tabIndex={-1}
+    controls={false}
     playsInline
     muted
     loop
-    autoPlay={play}
     disablePictureInPicture
     disableRemotePlayback
     preload="auto"
     src={src}
     onLoadStart={() => {
-      setIsReady(false);
+      setHasStartedPlaying(false);
       hasReportedPreparedRef.current = false;
       recovery.onLoadStart();
     }}
@@ -87,6 +97,7 @@ export default function InlineVideoPreview({
       recovery.onPlaying();
       onPlaying?.();
     }}
+    onPause={() => setHasStartedPlaying(false)}
     // Once a frame has decoded, leave it painted while the next segment
     // buffers. Making the video transparent here exposed a blank poster and
     // looked as if a still-playing preview had disappeared.
@@ -95,7 +106,7 @@ export default function InlineVideoPreview({
       recovery.onStalled();
     }}
     onError={() => {
-      setIsReady(false);
+      setHasStartedPlaying(false);
       recovery.onError();
     }}
   />;

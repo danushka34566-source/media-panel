@@ -1,7 +1,26 @@
 import InlineVideoPreview from '@/media/InlineVideoPreview';
 import { act, fireEvent, render } from '@testing-library/react';
+import { StrictMode } from 'react';
 
 describe('inline video preview', () => {
+  it('keeps the source during a React effect replay and releases it on removal', () => {
+    const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    try {
+      const { container, unmount } = render(<StrictMode>
+        <InlineVideoPreview src="/preview.mp4" active={false} onError={jest.fn()} />
+      </StrictMode>);
+      const video = container.querySelector('video')!;
+      expect(video.getAttribute('src')).toBe('/preview.mp4');
+      unmount();
+      expect(video.hasAttribute('src')).toBe(false);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      pause.mockRestore();
+      load.mockRestore();
+    }
+  });
+
   it('keeps a warmed video behind its poster until activation', () => {
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play')
       .mockResolvedValue(undefined);
@@ -20,8 +39,10 @@ describe('inline video preview', () => {
 
       rerender(<InlineVideoPreview src="preview.mp4" active onError={jest.fn()} />);
       expect(container.querySelector('video')).toBe(video);
-      expect(video.classList.contains('opacity-100')).toBe(true);
+      expect(video.classList.contains('opacity-0')).toBe(true);
       expect(play).toHaveBeenCalledTimes(1);
+      fireEvent.playing(video);
+      expect(video.classList.contains('opacity-100')).toBe(true);
     } finally {
       play.mockRestore();
       pause.mockRestore();
@@ -50,14 +71,23 @@ describe('inline video preview', () => {
 
     expect(poster).not.toBeNull();
     expect(video.classList.contains('opacity-0')).toBe(true);
+    expect(video.controls).toBe(false);
+    expect(video.autoplay).toBe(false);
+    expect(video.defaultMuted && video.muted && video.playsInline).toBe(true);
 
     fireEvent.loadedData(video);
+    fireEvent.canPlay(video);
+    expect(video.classList.contains('opacity-0')).toBe(true);
+    fireEvent.playing(video);
     expect(video.classList.contains('opacity-100')).toBe(true);
     expect(poster).not.toBeNull();
 
     fireEvent.waiting(video);
     expect(video.classList.contains('opacity-100')).toBe(true);
     expect(poster).not.toBeNull();
+
+    fireEvent.pause(video);
+    expect(video.classList.contains('opacity-0')).toBe(true);
 
     rerender(<div>
       <img src="poster.jpg" alt="Poster" />
