@@ -238,23 +238,29 @@ export default function MediaGrid({
   const shouldAnimate = animate &&
     !(animateOnFirstLoadOnly && hasLoadedWithAnimations);
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
+  const entranceTargetsRef = useRef(new WeakSet<Element>());
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
     if (!shouldAnimate || !element ||
       element.hasAttribute('data-media-grid-enter') ||
       typeof IntersectionObserver === 'undefined') { return; }
-    const observer = entranceObserverRef.current ??= new IntersectionObserver(entries => {
+    const targets = entranceTargetsRef.current;
+    const observer = entranceObserverRef.current ??= new IntersectionObserver((entries, observer) => {
       let staggerIndex = 0;
       for (const entry of entries) {
-        if (!entry.isIntersecting || !(entry.target instanceof HTMLElement)) { continue; }
+        if (!entry.isIntersecting || !(entry.target instanceof HTMLElement) ||
+          !targets.delete(entry.target)) { continue; }
         const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
           MEDIA_ENTRANCE_STAGGER_DELAY;
         entry.target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
         entry.target.setAttribute('data-media-grid-enter', '');
-        entranceObserverRef.current?.unobserve(entry.target);
+        observer.unobserve(entry.target);
       }
     });
+    targets.add(element);
     observer.observe(element);
-    return () => observer.unobserve(element);
+    return () => {
+      if (targets.delete(element)) { observer.unobserve(element); }
+    };
   }, [shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_RENDER_BATCH_SIZE;
@@ -454,7 +460,7 @@ export default function MediaGrid({
     const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
     return <div
       key={photo.id}
-      ref={observeEntrance}
+      ref={observeMedia ? observeEntrance : undefined}
       data-media-grid-enter={animateTile ? '' : undefined}
       style={animateTile ? {
         '--media-grid-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,

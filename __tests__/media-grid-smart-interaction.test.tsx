@@ -124,15 +124,16 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
   let notify: IntersectionObserverCallback;
   const observe = jest.fn();
   const unobserve = jest.fn();
+  const observer = { observe, unobserve } as unknown as IntersectionObserver;
   globalThis.IntersectionObserver = jest.fn(callback => {
     notify = callback;
-    return { observe, unobserve };
+    return observer;
   }) as unknown as typeof IntersectionObserver;
   try {
-    const photos = Array.from({ length: 120 }, (_, i) => ({ id: String(i) }) as Media);
-    const view = render(<MediaGrid photos={photos.slice(0, 80)} />);
-    const lastVisible = view.getByTestId('75').parentElement!.parentElement!;
-    const offscreen = view.getByTestId('79').parentElement!.parentElement!;
+    const photos = Array.from({ length: 70 }, (_, i) => ({ id: String(i) }) as Media);
+    const view = render(<MediaGrid photos={photos.slice(0, 60)} />);
+    const lastVisible = view.getByTestId('55').parentElement!.parentElement!;
+    const offscreen = view.getByTestId('59').parentElement!.parentElement!;
     const firstVisible = view.getByTestId('13').parentElement!.parentElement!;
     expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
     const visible = Array.from(observe.mock.calls)
@@ -140,7 +141,7 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
         target,
         isIntersecting: target !== offscreen,
       })) as IntersectionObserverEntry[];
-    act(() => notify(visible, {} as IntersectionObserver));
+    act(() => notify(visible, observer));
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
     expect(lastVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0.44s');
     expect(offscreen.hasAttribute('data-media-grid-enter')).toBe(false);
@@ -148,8 +149,8 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
 
     view.rerender(<MediaGrid photos={photos} />);
     expect(view.getByTestId('13').parentElement!.parentElement).toBe(firstVisible);
-    expect(view.getByTestId('75').parentElement!.parentElement).toBe(lastVisible);
-    const appended = view.getByTestId('119').parentElement!.parentElement!;
+    expect(view.getByTestId('55').parentElement!.parentElement).toBe(lastVisible);
+    const appended = view.getByTestId('69').parentElement!.parentElement!;
     expect(appended.hasAttribute('data-media-grid-enter')).toBe(false);
     const bounds = appended.getBoundingClientRect();
     act(() => notify([{
@@ -160,10 +161,65 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
       intersectionRect: bounds,
       rootBounds: null,
       time: performance.now(),
-    }], {} as IntersectionObserver));
+    }], observer));
     expect(appended.hasAttribute('data-media-grid-enter')).toBe(true);
     view.unmount();
   } finally {
     globalThis.IntersectionObserver = originalObserver;
   }
+});
+
+it('observes entrances only in nearby batches and ignores a queued offscreen entry', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const observed = new Set<Element>();
+  const observer = {
+    observe: (element: Element) => { observed.add(element); },
+    unobserve: (element: Element) => { observed.delete(element); },
+  } as IntersectionObserver;
+  let notify!: IntersectionObserverCallback;
+  globalThis.IntersectionObserver = jest.fn(callback => {
+    notify = callback;
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+  jest.useFakeTimers();
+  const photos = Array.from({ length: 720 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  try {
+    let scroll = 0;
+    const tiles = photos.map(({ id }, index) => {
+      const tile = view.getByTestId(id).parentElement!.parentElement!;
+      tile.getBoundingClientRect = () => new DOMRect(0, index * 200 - scroll, 200, 200);
+      return tile;
+    });
+    nextFrame();
+    expect(observed.size).toBe(60);
+    expect(observed.has(tiles[500])).toBe(false);
+
+    scroll = 500 * 200;
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(observed.size).toBeLessThanOrEqual(144);
+    expect(observed.has(tiles[13])).toBe(false);
+    expect(observed.has(tiles[500])).toBe(true);
+    act(() => notify([tiles[13], tiles[500]].map(target => {
+      const bounds = target.getBoundingClientRect();
+      return {
+        target,
+        isIntersecting: true,
+        boundingClientRect: bounds,
+        intersectionRatio: 1,
+        intersectionRect: bounds,
+        rootBounds: null,
+        time: performance.now(),
+      };
+    }), observer));
+    expect(tiles[13].hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(observed.has(tiles[500])).toBe(false);
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+  expect(observed.size).toBe(0);
 });
