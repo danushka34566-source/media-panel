@@ -84,7 +84,10 @@ it('projects background thumbnail metadata without replacing the page window', a
     photos: [first], hasMore: true,
   });
   const [sql, parameters] = select.mock.lastCall!;
-  expect(sql).toContain('jsonb_populate_record');
+  expect(sql).toContain('SELECT p.id, p.url, p.extension, p.media_type');
+  expect(sql).toContain('p.poster_url, p.preview_url');
+  expect(sql).not.toContain('p.*');
+  expect(sql).not.toContain('recipe_data');
   expect(sql).toContain('octet_length(p.blur_data) > 6000');
   expect(parameters).toEqual([2, 144]);
 });

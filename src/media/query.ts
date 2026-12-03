@@ -1126,18 +1126,30 @@ export type MediaPage = {
   hasMore: boolean
 };
 
-const projectMediaCard = (alias: 'p' | 'm', primaryIdParameter?: number) => `
+const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
   CASE WHEN ${alias}.media_type = 'video'
-    ${primaryIdParameter === undefined ? '' : `AND ${alias}.id <> $${primaryIdParameter}`}
+    AND ${alias}.id <> $${primaryIdParameter}
     AND NULLIF(btrim(${alias}.poster_url), '') IS NOT NULL
     AND octet_length(${alias}.blur_data) > 6000
   THEN jsonb_populate_record(${alias}, '{"blur_data":null}'::jsonb)
   ELSE ${alias} END`;
 
+// A background grid card needs its thumbnail, label, dimensions and link.
+// Load the full record on the detail route when the user opens that item.
+const SELECT_GRID_MEDIA = `
+  SELECT p.id, p.url, p.extension, p.media_type, p.aspect_ratio,
+    p.media_width, p.media_height, p.poster_url, p.preview_url,
+    p.title, p.semantic_description, p.color_data, p.color_sort,
+    p.taken_at, p.taken_at_naive, p.updated_at, p.created_at,
+    p.hidden, p.exclude_from_feeds,
+    CASE WHEN p.media_type = 'video' AND NULLIF(btrim(p.poster_url), '') IS NOT NULL
+      AND octet_length(p.blur_data) > 6000 THEN NULL ELSE p.blur_data END AS blur_data
+  FROM media p`;
+
 const getMediaListResult = (
   options: MediaQueryOptions = {},
   includeLookahead = false,
-  omitLargeVideoPlaceholders = false,
+  gridMetadataOnly = false,
 ) =>
   safelyQuery(async () => {
     const shouldMergeVirtualVideos = optionsSupportVirtualStorageVideos(options);
@@ -1145,9 +1157,7 @@ const getMediaListResult = (
     const dbOptions = shouldMergeVirtualVideos
       ? { ...options, limit: 10000, offset: 0 }
       : pageLimit === undefined ? options : { ...options, limit: pageLimit + 1 };
-    const sql = [omitLargeVideoPlaceholders
-      ? `SELECT ${projectMediaCard('p')} AS card FROM media p`
-      : 'SELECT p.* FROM media p'];
+    const sql = [gridMetadataOnly ? SELECT_GRID_MEDIA : 'SELECT p.* FROM media p'];
     const values = [] as Primitive[];
 
     const joins = getJoinsFromOptions(dbOptions);
@@ -1165,7 +1175,7 @@ const getMediaListResult = (
       values.push(...wheresValues);
     }
 
-    sql.push(getOrderByFromOptions(dbOptions));
+    sql.push(getOrderByFromOptions(dbOptions, gridMetadataOnly ? { tableAlias: 'p' } : undefined));
 
     const {
       limitAndOffset,
@@ -1177,11 +1187,7 @@ const getMediaListResult = (
     values.push(...limitAndOffsetValues);
 
     const pageQuery = sql.join(' ');
-    // Keep every typed column and the original window while omitting bulky
-    // inline placeholders before they travel from Postgres to the browser.
-    const { rows } = await query<MediaDb>(omitLargeVideoPlaceholders
-      ? `SELECT (page.card).* FROM (${pageQuery}) page`
-      : pageQuery, values);
+    const { rows } = await query<MediaDb>(pageQuery, values);
     // Parsing and deduplication can remove rows from a full database page.
     // Keep the lookahead outside the displayed page and use it to advance
     // the source offset even if no cards survived in that page.

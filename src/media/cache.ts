@@ -305,7 +305,7 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
 export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) =>
   unstable_cache(
     () => getGridMetadataPage(options),
-    [KEY_MEDIA, 'grid-metadata-page', ...getMediaCacheKeys(options)],
+    [KEY_MEDIA, 'grid-card-metadata-page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
 
