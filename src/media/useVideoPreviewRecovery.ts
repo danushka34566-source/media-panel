@@ -12,6 +12,7 @@ type VideoPreviewRecoveryOptions = {
   videoRef: React.RefObject<HTMLVideoElement | null>
   active: boolean
   recoverWhileInactive?: boolean
+  suspendRecovery?: boolean
   src?: string
   onFatalError?: () => void
 }
@@ -20,6 +21,7 @@ export default function useVideoPreviewRecovery({
   videoRef,
   active,
   recoverWhileInactive = false,
+  suspendRecovery = false,
   src,
   onFatalError,
 }: VideoPreviewRecoveryOptions) {
@@ -29,6 +31,7 @@ export default function useVideoPreviewRecovery({
   const decodeWatchdogRef = useRef<number | undefined>(undefined);
   const sourceRef = useRef(src);
   const activeRef = useRef(active);
+  const suspendRecoveryRef = useRef(suspendRecovery);
   const recoverWhileInactiveRef = useRef(recoverWhileInactive);
   const onFatalErrorRef = useRef(onFatalError);
   const scheduleRetryRef = useRef<(forceReload?: boolean) => void>(
@@ -36,6 +39,7 @@ export default function useVideoPreviewRecovery({
   );
   const armDecodeWatchdogRef = useRef<() => void>(() => undefined);
   activeRef.current = active;
+  suspendRecoveryRef.current = suspendRecovery;
   recoverWhileInactiveRef.current = recoverWhileInactive;
   onFatalErrorRef.current = onFatalError;
 
@@ -54,7 +58,7 @@ export default function useVideoPreviewRecovery({
   }, []);
 
   const canRecover = useCallback(() =>
-    !hasReportedFatalError.current &&
+    !suspendRecoveryRef.current && !hasReportedFatalError.current &&
     (activeRef.current || recoverWhileInactiveRef.current), []);
 
   const resetRetryBudget = useCallback(() => {
@@ -153,6 +157,11 @@ export default function useVideoPreviewRecovery({
   ]);
 
   useEffect(() => {
+    if (suspendRecovery) {
+      clearRetryTimer();
+      clearDecodeWatchdog();
+      return;
+    }
     if (!active) {
       videoRef.current?.pause();
       if (!recoverWhileInactive) {
@@ -192,6 +201,7 @@ export default function useVideoPreviewRecovery({
     playWithRetry,
     recoverWhileInactive,
     resetRetryBudget,
+    suspendRecovery,
     videoRef,
   ]);
 

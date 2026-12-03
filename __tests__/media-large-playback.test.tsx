@@ -57,30 +57,49 @@ it('offers Document PiP and requests its window on the original click', async ()
   }
 });
 
-it('keeps a moving preview under a centered spinner until the full video plays', async () => {
+const renderWithDecodedPreview = () => {
+  const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 320, 180));
+  mockVideoPreviewMode = 'smart';
+  try {
+    const { container } = render(<MediaLarge
+      photo={{ ...photo, previewUrl: '/preview.mp4' }}
+      showTitle={false}
+      preloadFullVideoDownload={false}
+      resolveOptimizedPlaybackUrl={false}
+    />);
+    const preview = container.querySelector<HTMLVideoElement>('video[src="/preview.mp4"]')!;
+    fireEvent.loadedData(preview);
+    return { container, preview };
+  } finally {
+    bounds.mockRestore();
+  }
+};
+
+afterEach(() => { mockVideoPreviewMode = 'off'; });
+
+it('keeps a warm preview moving under the centered spinner until the full video has a frame', async () => {
   const play = jest.mocked(HTMLMediaElement.prototype.play);
+  const pause = jest.mocked(HTMLMediaElement.prototype.pause);
   play.mockClear();
-  const { container } = render(<MediaLarge
-    photo={{ ...photo, previewUrl: '/preview.mp4' }}
-    showTitle={false}
-    preloadFullVideoDownload={false}
-    resolveOptimizedPlaybackUrl={false}
-  />);
+  const { container, preview } = renderWithDecodedPreview();
+  pause.mockClear();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
 
-  const preview = container.querySelector<HTMLVideoElement>('video[src="/preview.mp4"]')!;
   const full = container.querySelector<HTMLVideoElement>('video[controls]')!;
-  expect(preview).not.toBeNull();
+  expect(container.contains(preview)).toBe(true);
   expect(preview.autoplay && preview.muted).toBe(true);
   expect(play.mock.instances).toContain(preview);
+  expect(pause.mock.instances).not.toContain(preview);
   const loading = screen.getByRole('status', { name: 'Loading video' });
   expect(loading.textContent).toBe('');
   expect(loading.querySelector('svg')).not.toBeNull();
   expect(full.classList.contains('opacity-0')).toBe(true);
 
   fireEvent.loadedData(full);
-  expect(full.classList.contains('opacity-0')).toBe(true);
-  expect(container.querySelector('video[src="/preview.mp4"]')).toBe(preview);
+  expect(full.classList.contains('opacity-0')).toBe(false);
+  expect(container.contains(preview)).toBe(false);
+  expect(screen.getByRole('status', { name: 'Loading video' })).toBeTruthy();
 
   Object.defineProperty(full, 'paused', { value: false });
   Object.defineProperty(full, 'readyState', { value: HTMLMediaElement.HAVE_FUTURE_DATA });
@@ -135,6 +154,36 @@ it('ignores an obsolete play rejection after retrying the same URL', async () =>
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('retries a decoder failure without the startup preview before offering Retry video', async () => {
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  const { container } = renderWithDecodedPreview();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+  const main = container.querySelector<HTMLVideoElement>('video[controls]')!;
+  expect(container.querySelector('video[src="/preview.mp4"]')).not.toBeNull();
+
+  play.mockClear();
+  Object.defineProperty(main, 'error', { value: { code: 3 } });
+  await act(async () => { fireEvent.error(main); });
+  expect(container.querySelector('video[src="/preview.mp4"]')).toBeNull();
+  expect(container.querySelector('video[controls]')).toBe(main);
+  expect(main.getAttribute('src')).toBe('/source.mp4');
+  expect(play.mock.instances).toContain(main);
+  expect(screen.queryByRole('button', { name: 'Retry video' })).toBeNull();
+});
+
+it('starts the main video immediately without mounting a cold preview', async () => {
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  play.mockClear();
+  const { container } = render(<MediaLarge
+    photo={{ ...photo, previewUrl: '/preview.mp4' }}
+    showTitle={false}
+    preloadFullVideoDownload={false}
+  />);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+  expect(container.querySelector('video[src="/preview.mp4"]')).toBeNull();
+  expect(play.mock.instances).toContain(container.querySelector('video[controls]'));
 });
 
 it.each([2, 4])('re-signs a Drive video after iPhone media error %i', async errorCode => {

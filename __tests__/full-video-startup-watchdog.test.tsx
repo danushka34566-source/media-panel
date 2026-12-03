@@ -51,6 +51,18 @@ it('allows normal playback to continue after startup', () => {
   expect(onTimeout).not.toHaveBeenCalled();
 });
 
+it('gives an active startup request one bounded grace period', () => {
+  const onTimeout = jest.fn();
+  const { container } = render(<Player onTimeout={onTimeout} />);
+  const video = container.querySelector('video')!;
+  Object.defineProperty(video, 'networkState', { value: HTMLMediaElement.NETWORK_LOADING });
+
+  advance(24_999);
+  expect(onTimeout).not.toHaveBeenCalled();
+  advance(1);
+  expect(onTimeout).toHaveBeenCalledWith(video, 2);
+});
+
 it('recovers a sustained stall after playback has started', () => {
   const onTimeout = jest.fn();
   const onBufferingChange = jest.fn();

@@ -13,11 +13,12 @@ import {
 } from '.';
 import { MediaSetCategory } from '../category';
 import ImageMedium from '@/components/image/ImageMedium';
+import { isImageLoaded } from '@/components/image/image-loading';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
-import { memo, useEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
@@ -29,6 +30,7 @@ import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
+const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
 
 type VideoCardOptions = {
   enableVideoPreview?: boolean
@@ -42,7 +44,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, priority, hovered,
+  photo, cardRef, eager, priority, hovered, visible,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   autoPreviewEnabled = true,
@@ -57,16 +59,51 @@ function VideoCard({
   eager: boolean
   priority?: boolean
   hovered: boolean
+  visible: boolean
 }) {
-  const [posterFailure, setPosterFailure] = useState<{
-    mediaId: string
-    directOnly?: boolean
+  const posterImage = useRef<HTMLImageElement>(null);
+  const [posterRecovery, setPosterRecovery] = useState<{
+    source: string
+    attempt: 'fresh' | 'optimized' | 'failed'
+    freshSrc?: string
   }>();
-  const failureForPhoto = posterFailure?.mediaId === photo.id ? posterFailure : undefined;
-  const hasPosterFailed = Boolean(failureForPhoto && !failureForPhoto.directOnly);
   const posterSrc = getMediaPosterUrl(photo);
+  const recovery = posterRecovery?.source === posterSrc ? posterRecovery : undefined;
   const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
-  const preferDirectPoster = generatedDrivePoster && !failureForPhoto?.directOnly;
+  const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
+  const activePosterSrc = recovery?.freshSrc ?? posterSrc;
+  const posterKey = generatedDrivePoster && recovery
+    ? recovery.attempt === 'fresh' ? 'fresh' : 'optimized'
+    : 'original';
+  const retryPoster = useCallback(() => {
+    if (!posterSrc || recovery?.attempt === 'failed') { return; }
+    if (generatedDrivePoster && !recovery) {
+      const url = new URL(posterSrc);
+      if (!url.search) {
+        url.searchParams.set('posterRetry', String(Date.now()));
+        setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString() });
+        return;
+      }
+    }
+    if (preferDirectPoster) {
+      setPosterRecovery({ source: posterSrc, attempt: 'optimized' });
+    } else {
+      setPosterRecovery({ source: posterSrc, attempt: 'failed' });
+    }
+  }, [generatedDrivePoster, posterSrc, preferDirectPoster, recovery]);
+  useEffect(() => {
+    if (!visible || !generatedDrivePoster || recovery?.attempt === 'failed' ||
+      isImageLoaded(posterImage.current)) { return; }
+    // An eager poster can fail before hydration installs its error handler.
+    if (posterImage.current?.complete && posterImage.current.currentSrc) {
+      retryPoster();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!document.hidden && !isImageLoaded(posterImage.current)) { retryPoster(); }
+    }, VISIBLE_POSTER_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [generatedDrivePoster, recovery, retryPoster, visible]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -90,10 +127,11 @@ function VideoCard({
   const aspectRatio = getMediaAspectRatio(photo);
 
   return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
-    {posterSrc && !hasPosterFailed
+    {activePosterSrc && (recovery?.attempt !== 'failed' || photo.blurData)
       ? <ImageMedium
-        key={preferDirectPoster ? 'drive-poster' : 'optimized-poster'}
-        src={posterSrc}
+        key={posterKey}
+        ref={posterImage}
+        src={activePosterSrc}
         unoptimized={preferDirectPoster}
         fallbackToUnoptimized={!generatedDrivePoster}
         revealBeforeHydration
@@ -104,13 +142,7 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
-        onError={() => {
-          if (preferDirectPoster) {
-            setPosterFailure({ mediaId: photo.id, directOnly: true });
-          } else if (!photo.blurData) {
-            setPosterFailure({ mediaId: photo.id });
-          }
-        }}
+        onError={retryPoster}
         showLoadingIndicator
       />
       : <div className="absolute inset-0 bg-dim" />}
@@ -184,22 +216,22 @@ function MediaMedium({
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
-  const { shouldLoad: shouldLoadMediaImage, isInRange } = useMediaPreload({
+  const { shouldLoad: shouldLoadMediaImage, isInRange, isVisible } = useMediaPreload({
     ref,
     enabled: observeMediaPreload,
-    preloadAheadPx: 1350,
-    releaseBehindPx: 450,
+    preloadAheadPx: 2400,
+    releaseBehindPx: 800,
     deferInitialMeasurement: true,
+    trackViewport: true,
   });
   // Deep grid cards retain their sized link and scroll anchor. Only nearby
   // cards and a small recently seen set hold image and video elements.
-  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage ||
+  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage || isVisible ||
     smartPreviewSelected || isHovered;
-  // Let native lazy loading prioritize in-viewport posters. Eagerly requesting
-  // the whole observer margin makes the visible cards wait behind offscreen
-  // storage redirects, especially on a quick mobile scroll.
+  // The grid limits which batches have observers. Start nearby posters here
+  // rather than asking the browser to defer them again after they mount.
   const eagerPreviewImage = Boolean(priority) || initiallyLoadPreviewImage ||
-    Boolean(smartPreviewSelected) || isHovered;
+    shouldLoadMediaImage || isVisible || Boolean(smartPreviewSelected) || isHovered;
 
   useVisibility({
     ref,
@@ -273,8 +305,9 @@ function MediaMedium({
               photo={photo}
               cardRef={ref}
               eager={eagerPreviewImage}
-              priority={priority || previewStartupPriority}
+              priority={priority || isVisible || previewStartupPriority}
               hovered={hoverPreviewEnabled && isHovered}
+              visible={Boolean(isVisible)}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
@@ -293,7 +326,7 @@ function MediaMedium({
                 alt={altTextForMedia(photo)}
                 priority={priority}
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
-                fetchPriority={priority ? 'high' : 'auto'}
+                fetchPriority={priority || isVisible ? 'high' : 'auto'}
                 showLoadingIndicator
               />)}
         </div>}

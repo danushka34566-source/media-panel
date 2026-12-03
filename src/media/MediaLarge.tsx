@@ -388,6 +388,7 @@ export default function MediaLarge({
   const [hasFullVideoPlaybackError, setHasFullVideoPlaybackError] = useState(false);
   const [hasStartedMainVideoPlayback, setHasStartedMainVideoPlayback] =
     useState(false);
+  const [startupPreviewSuppressed, setStartupPreviewSuppressed] = useState(false);
   const isStartingFullVideo = isFullVideoPlaying && !hasStartedMainVideoPlayback &&
     !needsManualFullVideoPlay;
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
@@ -449,6 +450,7 @@ export default function MediaLarge({
     setIsMainVideoActuallyPlaying(false);
     setIsFullVideoFrameReady(false);
     setHasFullVideoPlaybackError(false);
+    setStartupPreviewSuppressed(false);
     setNeedsManualFullVideoPlay(false);
     setNeedsManualPiP(false);
     setIsFullVideoBuffering(false);
@@ -631,13 +633,20 @@ export default function MediaLarge({
       (unavailableFullVideoWarmups.current.get(compatibilityPlaybackUrl) ?? 0) <= Date.now()
       ? fullVideoCompatibilityUrl
       : undefined;
-    const retryUrl = selectRetryVideoPlaybackUrl({
-      sourceUrl: original,
-      compatibilityUrl: compatibility,
-      wasUsingCompatibility: shouldUseCompatibilityPlayback,
-      errorCode,
-      retriedUrls: usedUrls,
-    });
+    const previewWasRunning = !hasStartedMainVideoPlayback && !startupPreviewSuppressed &&
+      Boolean(previewVideoRef.current);
+    // Do one decoder-only retry when the original failed while its preview
+    // was using another decoder. The usual format fallback still follows.
+    const retryWithoutPreview = previewWasRunning && errorCode === 3;
+    const retryUrl = retryWithoutPreview
+      ? (shouldUseCompatibilityPlayback && fullVideoCompatibilityUrl) || original
+      : selectRetryVideoPlaybackUrl({
+        sourceUrl: original,
+        compatibilityUrl: compatibility,
+        wasUsingCompatibility: shouldUseCompatibilityPlayback,
+        errorCode,
+        retriedUrls: usedUrls,
+      });
     const attempt = ++fullVideoAttemptRef.current;
     if (!retryUrl) {
       pipRequested.current = false;
@@ -647,35 +656,41 @@ export default function MediaLarge({
       setHasFullVideoPlaybackError(true);
       return;
     }
-    usedUrls.add(retryUrl);
+    if (!retryWithoutPreview) { usedUrls.add(retryUrl); }
     const deliveryUrl = getFreshFullVideoBridgeUrl(retryUrl, attempt);
     const resumeTime = video.currentTime;
     if (Number.isFinite(resumeTime) && resumeTime > 0) {
       fullVideoResumeTime.current = resumeTime;
     }
     flushSync(() => {
+      if (previewWasRunning) { setStartupPreviewSuppressed(true); }
       setFullVideoRetryCount(count => count + 1);
       setNeedsManualFullVideoPlay(false);
       setIsFullVideoFrameReady(false);
       setIsMainVideoActuallyPlaying(false);
       setHasStartedMainVideoPlayback(false);
-      setShouldUseCompatibilityPlayback(retryUrl === compatibility);
+      setShouldUseCompatibilityPlayback(retryUrl === fullVideoCompatibilityUrl);
       setFullVideoDeliveryUrl(deliveryUrl);
       setFullVideoDeliveryExpiresAt(Date.now() + FULL_VIDEO_URL_TTL_MS);
     });
-    // React has committed a changed src. Calling load() a second time would
-    // cancel that request, along with any concurrent play() promise.
-    if (deliveryUrl === currentUrl) { video.load(); }
-    void video.play().catch((error: unknown) => {
-      handleFullVideoPlayFailure(
-        video,
-        attempt,
-        error instanceof Error && error.name === 'NotAllowedError',
-      );
-    });
+    const restart = () => {
+      if (fullVideoRef.current !== video || fullVideoAttemptRef.current !== attempt) { return; }
+      // React has already requested a changed src. Only restart unchanged URLs.
+      if (deliveryUrl === currentUrl) { video.load(); }
+      void video.play().catch((error: unknown) => {
+        handleFullVideoPlayFailure(
+          video,
+          attempt,
+          error instanceof Error && error.name === 'NotAllowedError',
+        );
+      });
+    };
+    // Let the detached preview release its decoder before retrying playback.
+    if (previewWasRunning) { queueMicrotask(restart); }
+    else { restart(); }
   }, [
     compatibilityPlaybackUrl, fullVideoCompatibilityUrl, handleFullVideoPlayFailure,
-    photo.url, shouldUseCompatibilityPlayback,
+    hasStartedMainVideoPlayback, photo.url, shouldUseCompatibilityPlayback, startupPreviewSuppressed,
   ]);
 
   const showManualFullVideoPlay = useCallback(() => {
@@ -849,6 +864,7 @@ export default function MediaLarge({
       setNeedsManualFullVideoPlay(false);
       setNeedsManualPiP(false);
       setHasStartedMainVideoPlayback(false);
+      setStartupPreviewSuppressed(false);
       setIsFullVideoFrameReady(false);
       setShouldUseCompatibilityPlayback(source.useCompatibility);
       setFullVideoDeliveryUrl(source.url);
@@ -931,7 +947,11 @@ export default function MediaLarge({
   });
   const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isAutomaticPreviewActive = !isVideoZoomOpen && isPreviewActive;
-  const shouldPlayStartupPreview = Boolean(automaticPreviewSrc && isStartingFullVideo && !isVideoZoomOpen);
+  // Keep an existing moving preview while the main video fetches its first frame.
+  // A cold or failed preview must not start another download on the Play click.
+  const shouldPlayStartupPreview = Boolean(automaticPreviewSrc && isStartingFullVideo &&
+    hasDecodedPreviewFrame && readyPreviewSrc === automaticPreviewSrc &&
+    !isFullVideoFrameReady && !isVideoZoomOpen && !startupPreviewSuppressed);
   const shouldPlayAutomaticPreview = !isVideoZoomOpen && (shouldPlayPreview || shouldPlayStartupPreview);
   const shouldKeepPreviewVideo = Boolean(
     automaticPreviewSrc &&
@@ -1003,6 +1023,7 @@ export default function MediaLarge({
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,
     active: isVideo && shouldPlayAutomaticPreview,
+    suspendRecovery: isFullVideoPlaying,
     recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
       !isFullVideoPlaying,
     src: automaticPreviewSrc,
@@ -1682,7 +1703,7 @@ export default function MediaLarge({
                         !(isAutomaticPreviewReady ||
                           (shouldPlayStartupPreview && hasDecodedPreviewFrame)) &&
                         'opacity-0',
-                      isFullVideoElement && (!isFullVideoFrameReady || isStartingFullVideo) &&
+                      isFullVideoElement && !isFullVideoFrameReady &&
                         !needsManualFullVideoPlay && 'opacity-0 pointer-events-none',
                     )}
                     key={[

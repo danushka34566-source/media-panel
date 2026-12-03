@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 const FULL_VIDEO_STALL_MS = 15_000;
+const ACTIVE_STARTUP_REQUEST_GRACE_MS = 10_000;
 const MEDIA_ERR_NETWORK = 2;
 
 export const useFullVideoPlaybackWatchdog = ({
@@ -27,21 +28,29 @@ export const useFullVideoPlaybackWatchdog = ({
     let started = !video.paused &&
       video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
     let waitingAt: number | undefined;
+    let usedStartupGrace = false;
     const clear = () => window.clearTimeout(timer);
+    const checkTimeout = () => {
+      if (document.hidden || video.ended) { return; }
+      if (!started && !usedStartupGrace && !video.error &&
+        video.networkState === HTMLMediaElement.NETWORK_LOADING &&
+        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+        // An original MP4 may need another byte range to read its metadata.
+        // Give an active request one bounded grace period before replacing it.
+        usedStartupGrace = true;
+        timer = window.setTimeout(checkTimeout, ACTIVE_STARTUP_REQUEST_GRACE_MS);
+        return;
+      }
+      if (!video.paused || (!started && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)) {
+        onTimeout(video, MEDIA_ERR_NETWORK);
+      } else if (!started) {
+        onDecodedPause?.();
+      }
+    };
     const arm = () => {
       clear();
       if (document.hidden || (started && waitingAt === undefined)) { return; }
-      timer = window.setTimeout(() => {
-        if (document.hidden || video.ended) { return; }
-        if (!video.paused || (
-          !started && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
-        )) {
-          onTimeout(video, MEDIA_ERR_NETWORK);
-        } else if (!started) {
-          // The element can already be paused when a new attempt attaches.
-          onDecodedPause?.();
-        }
-      }, FULL_VIDEO_STALL_MS);
+      timer = window.setTimeout(checkTimeout, FULL_VIDEO_STALL_MS);
     };
     const stopWaiting = () => {
       clear();

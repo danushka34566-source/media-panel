@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import type { ReactNode, Ref } from 'react';
 import MediaMedium from '@/media/MediaMedium';
 import type { Media } from '@/media';
@@ -12,11 +12,24 @@ jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefi
 jest.mock('../src/media', () => ({
   altTextForMedia: () => 'Video poster',
   getMediaAspectRatio: () => 1,
-  getMediaPosterUrl: () => '/poster.jpg',
+  getMediaPosterUrl: (photo: Media) => photo.posterUrl ?? '/poster.jpg',
   getMediaPreviewUrl: () => '/preview.mp4',
   isVideoMedia: () => true,
 }));
-jest.mock('../src/components/image/ImageMedium', () => () => <span>Poster</span>);
+jest.mock('../src/media/media-poster-delivery', () => ({
+  isGeneratedDrivePoster: (src: string) => src.startsWith('https://drive.example/'),
+}));
+jest.mock('../src/components/image/ImageMedium', () => ({
+  ref, src, loading, fetchPriority, unoptimized, onError,
+}: {
+  ref: Ref<HTMLImageElement>
+  src: string
+  loading: 'lazy' | 'eager'
+  fetchPriority: 'auto' | 'high'
+  unoptimized: boolean
+  onError: () => void
+}) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
+  data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
   default: ({ children, ref }: {
@@ -24,7 +37,7 @@ jest.mock('../src/components/LinkWithStatus', () => ({
     ref: Ref<HTMLAnchorElement>
   }) => <a href="/video" ref={ref}>{children({ isLoading: false })}</a>,
 }));
-const mockPreload = jest.fn(() => ({ shouldLoad: true, isInRange: true }));
+const mockPreload = jest.fn(() => ({ shouldLoad: true, isInRange: true, isVisible: false }));
 jest.mock('../src/media/useMediaPreload', () => () => mockPreload());
 jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
 jest.mock('../src/media/color/MediaColors', () => () => null);
@@ -66,7 +79,7 @@ it('shows row feedback and starts muted playback before the first frame', () => 
 });
 
 it('keeps a deep card lightweight and can start a newly selected preview immediately', () => {
-  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false });
+  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockReturnValue({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 } as DOMRect);
   const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
@@ -84,8 +97,39 @@ it('keeps a deep card lightweight and can start a newly selected preview immedia
     expect(container.querySelector('video')).not.toBeNull();
     expect(play).toHaveBeenCalled();
   } finally {
-    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true });
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
     bounds.mockRestore();
     play.mockRestore();
+  }
+});
+
+it('promotes visible posters and retries a stalled Drive image with a fresh redirect', () => {
+  jest.useFakeTimers();
+  const posterUrl = 'https://drive.example/storage/media/video-poster.jpg';
+  const photo = { id: 'visible-video', posterUrl } as Media;
+  const props = { photo, enableVideoPreview: false };
+  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
+  try {
+    const view = render(<MediaMedium {...props} />);
+    const image = () => view.container.querySelector('img')!;
+    expect(image().getAttribute('loading')).toBe('lazy');
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    view.rerender(<MediaMedium {...props} selected />);
+    expect(image().getAttribute('loading')).toBe('eager');
+    expect(image().getAttribute('fetchpriority')).toBe('auto');
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    view.rerender(<MediaMedium {...props} />);
+    expect(image().getAttribute('loading')).toBe('eager');
+    expect(image().getAttribute('fetchpriority')).toBe('high');
+
+    act(() => { jest.advanceTimersByTime(15_000); });
+    expect(image().getAttribute('src')).toContain('posterRetry=');
+    expect(image().dataset.unoptimized).toBe('true');
+    fireEvent.error(image());
+    expect(image().getAttribute('src')).toBe(posterUrl);
+    expect(image().dataset.unoptimized).toBe('false');
+  } finally {
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    jest.useRealTimers();
   }
 });

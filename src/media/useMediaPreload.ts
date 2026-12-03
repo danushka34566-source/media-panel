@@ -16,6 +16,7 @@ type Entry = {
   isInRange: boolean
   setInRange: (inRange: boolean) => void
   setRetained: (retained: boolean) => void
+  setVisible?: (visible: boolean) => void
   preloadAheadPx: number
   releaseBehindPx: number
 }
@@ -23,6 +24,7 @@ type Entry = {
 const entries = new Map<string, Entry>();
 const idsByElement = new WeakMap<Element, string>();
 const observers = new Map<string, IntersectionObserver>();
+let viewportObserver: IntersectionObserver | undefined;
 const retainedEntries = new Map<string, number>();
 let retentionSequence = 0;
 let rangeUpdateFrame: number | undefined;
@@ -106,6 +108,17 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   return observer;
 };
 
+const getViewportObserver = () => {
+  if (typeof IntersectionObserver === 'undefined') { return undefined; }
+  viewportObserver ??= new IntersectionObserver(changes => {
+    for (const change of changes) {
+      const id = idsByElement.get(change.target);
+      if (id) { entries.get(id)?.setVisible?.(change.isIntersecting); }
+    }
+  });
+  return viewportObserver;
+};
+
 const onPageHide = () => {
   // Discard observer decisions queued before the document was suspended.
   // Applying them after this point would immediately re-promote hidden cards.
@@ -155,6 +168,8 @@ const detachPageListeners = () => {
   pendingRangeEntries.clear();
   observers.forEach(observer => observer.disconnect());
   observers.clear();
+  viewportObserver?.disconnect();
+  viewportObserver = undefined;
   retainedEntries.clear();
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('pageshow', onPageShow);
@@ -167,22 +182,26 @@ export default function useMediaPreload({
   preloadAheadPx = PRELOAD_AHEAD_PX,
   releaseBehindPx = RELEASE_BEHIND_PX,
   deferInitialMeasurement = false,
+  trackViewport = false,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled?: boolean
   preloadAheadPx?: number
   releaseBehindPx?: number
   deferInitialMeasurement?: boolean
+  trackViewport?: boolean
 }) {
   const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
   const [hasBeenInRange, setHasBeenInRange] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
     const element = ref.current;
     if (!enabled || !element) {
       setIsInRange(false);
       setHasBeenInRange(false);
+      setIsVisible(false);
       return;
     }
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
@@ -192,6 +211,7 @@ export default function useMediaPreload({
       isInRange: false,
       setInRange: setIsInRange,
       setRetained: setHasBeenInRange,
+      setVisible: trackViewport ? setIsVisible : undefined,
       preloadAheadPx,
       releaseBehindPx,
     };
@@ -205,18 +225,23 @@ export default function useMediaPreload({
       setEntryRange(entry, isInPreloadRange(element, preloadAheadPx, releaseBehindPx));
     }
     observer?.observe(element);
+    const viewport = trackViewport ? getViewportObserver() : undefined;
+    if (viewport) { viewport.observe(element); }
+    else if (trackViewport) { setIsVisible(isInPreloadRange(element, 0, 0)); }
 
     return () => {
       observer?.unobserve(element);
+      viewport?.unobserve(element);
       idsByElement.delete(element);
       entries.delete(id);
       retainedEntries.delete(id);
       detachPageListeners();
     };
-  }, [deferInitialMeasurement, enabled, preloadAheadPx, reactId, ref, releaseBehindPx]);
+  }, [deferInitialMeasurement, enabled, preloadAheadPx, reactId, ref, releaseBehindPx, trackViewport]);
 
   return {
     isInRange: enabled && isInRange,
+    isVisible: enabled && isVisible,
     shouldLoad: enabled && (isInRange || hasBeenInRange),
   };
 }
