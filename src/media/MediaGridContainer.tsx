@@ -14,6 +14,15 @@ import { GRID_SPACE_CLASSNAME } from '@/components';
 import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
 
+function MediaGridScrollRestoration({ cacheKey, feedComplete, query }: {
+  cacheKey: string
+  feedComplete: boolean
+  query?: string
+}) {
+  useMediaScrollRestoration(cacheKey, false, feedComplete, query);
+  return null;
+}
+
 export default function MediaGridContainer({
   cacheKey,
   photos,
@@ -40,12 +49,6 @@ export default function MediaGridContainer({
   className?: string
 } & ComponentProps<typeof MediaGrid>) {
   const hasMore = initialHasMore ?? count > photos.length;
-  useMediaScrollRestoration(
-    cacheKey,
-    false,
-    !hasMore,
-    query,
-  );
 
   return (
     <AppGrid
@@ -81,6 +84,7 @@ export default function MediaGridContainer({
               animate: categories.animate !== false,
             }} />}
         </div>
+        <MediaGridScrollRestoration cacheKey={cacheKey} feedComplete={!hasMore} query={query} />
       </div>}
       contentSide={sidebar}
     />

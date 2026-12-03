@@ -35,10 +35,13 @@ jest.mock('../src/components/AppGrid', () => ({
   default: ({ contentMain }: { contentMain: React.ReactNode }) => contentMain,
 }));
 jest.mock('../src/components/Spinner', () => ({ __esModule: true, default: () => null }));
+const mockGridRender = jest.fn();
 jest.mock('../src/media/MediaGrid', () => ({
   __esModule: true,
-  default: ({ animate }: { animate: boolean }) =>
-    <div data-testid="grid" data-animate={animate} />,
+  default: ({ animate }: { animate: boolean }) => {
+    mockGridRender();
+    return <div data-testid="grid" data-animate={animate} />;
+  },
 }));
 
 const media = (id: string, url = `/${id}`) => ({ id, url }) as Media;
@@ -370,8 +373,10 @@ describe('infinite media scroll restoration', () => {
     const key = scrollStorageKey();
     window.sessionStorage.setItem(key, JSON.stringify({ top: 300 }));
     try {
+      mockGridRender.mockClear();
       const restored = render(grid);
       expect(screen.getByTestId('grid').dataset.animate).toBe('true');
+      expect(mockGridRender).toHaveBeenCalledTimes(1);
       restored.rerender(
         <MediaGridContainer cacheKey="grid-entrance" photos={[media('a'), media('b')]} count={2} />,
       );
