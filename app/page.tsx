@@ -43,16 +43,14 @@ export default async function HomePage({ searchParams }: PageProps<'/'>) {
   if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
     redirect(getPathForSortBy('/', sortOptions.sortBy, await searchParams));
   }
-  const gridData = GRID_HOMEPAGE_ENABLED
-    ? Promise.all([
-      getMediaMetaCached().then(({ count }) => count),
-      getDataForCategoriesCached(),
-    ])
-    : [0, NULL_CATEGORY_DATA] as const;
-  const [{ photos, hasMore }, [photosCountWithExcludes, categories]] =
+  const feedPage = getFeedPageCached(sortOptions.sortBy, sortOptions.sortWithPriority);
+  const photosCountWithExcludes = GRID_HOMEPAGE_ENABLED
+    ? getMediaMetaCached().then(({ count }) => count, () => 0)
+    : 0;
+  const [{ photos, hasMore }, categories] =
     await Promise.all([
-      getFeedPageCached(sortOptions.sortBy, sortOptions.sortWithPriority),
-      gridData,
+      feedPage,
+      GRID_HOMEPAGE_ENABLED ? getDataForCategoriesCached() : NULL_CATEGORY_DATA,
     ]);
   const photosCount = hasMore ? photos.length + 1 : photos.length;
 

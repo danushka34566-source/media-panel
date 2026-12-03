@@ -25,14 +25,11 @@ export async function generateMetadata({
 
 export default async function GridPage({ params }: SortProps) {
   const sortOptions = await getSortOptionsFromParams(params);
-  const [
-    { photos, hasMore },
-    photosCountWithExcludes,
-    categories,
-  ] = await Promise.all([
-    getMediaPage(sortOptions.sortBy, sortOptions.sortWithPriority),
-    getMediaMetaCached()
-      .then(({ count }) => count),
+  const feedPage = getMediaPage(sortOptions.sortBy, sortOptions.sortWithPriority);
+  const photosCountWithExcludes = getMediaMetaCached()
+    .then(({ count }) => count, () => 0);
+  const [{ photos, hasMore }, categories] = await Promise.all([
+    feedPage,
     getDataForCategoriesCached(),
   ]);
 

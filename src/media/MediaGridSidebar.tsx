@@ -13,7 +13,7 @@ import {
 import MediaFilm from '@/film/MediaFilm';
 import MediaFavs from '../tag/MediaFavs';
 import { useAppState } from '@/app/AppState';
-import { useMemo, useRef } from 'react';
+import { Suspense, use, useMemo, useRef } from 'react';
 import MediaPrivate from '@/tag/MediaPrivate';
 import {
   CATEGORY_VISIBILITY,
@@ -45,6 +45,14 @@ import MediaAlbum from '@/album/MediaAlbum';
 const APPROXIMATE_ITEM_HEIGHT = 40;
 const ABOUT_HEIGHT_OFFSET = 24;
 
+function SidebarMediaCount({ count }: { count: number | Promise<number> }) {
+  const appText = useAppText();
+  const photoCount = typeof count === 'number' ? count : use(count);
+  return photoCount > 0
+    ? <HeaderList items={[photoQuantityText(photoCount, appText, false)]} />
+    : null;
+}
+
 export default function MediaGridSidebar({
   photosCount,
   containerHeight,
@@ -53,7 +61,7 @@ export default function MediaGridSidebar({
   className,
   ..._categories
 }: MediaSetCategories & {
-  photosCount: number
+  photosCount: number | Promise<number>
   containerHeight?: number
   aboutTextSafelyParsedHtml?: string
   aboutTextHasBrParagraphBreaks?: boolean
@@ -320,13 +328,6 @@ export default function MediaGridSidebar({
     />
     : null;
 
-  const photoStatsContent = photosCount > 0
-    ? <HeaderList
-      key="photo-stats"
-      items={[photoQuantityText(photosCount, appText, false)]}
-    />
-    : null;
-
   return (
     <div className={clsx('space-y-4', className)}>
       {aboutTextSafelyParsedHtml && <HeaderList
@@ -355,7 +356,9 @@ export default function MediaGridSidebar({
           case 'focal-lengths': return focalLengthsContent;
         }
       })}
-      {photoStatsContent}
+      <Suspense fallback={null}>
+        <SidebarMediaCount count={photosCount} />
+      </Suspense>
     </div>
   );
 }

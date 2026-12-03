@@ -33,14 +33,11 @@ export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
   if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
     redirect(getPathForSortBy('/grid', sortOptions.sortBy, await searchParams));
   }
-  const [
-    { photos, hasMore },
-    photosCountWithExcludes,
-    categories,
-  ] = await Promise.all([
-    getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority),
-    getMediaMetaCached()
-      .then(({ count }) => count),
+  const feedPage = getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);
+  const photosCountWithExcludes = getMediaMetaCached()
+    .then(({ count }) => count, () => 0);
+  const [{ photos, hasMore }, categories] = await Promise.all([
+    feedPage,
     getDataForCategoriesCached(),
   ]);
 

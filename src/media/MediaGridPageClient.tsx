@@ -25,7 +25,7 @@ export default function MediaGridPageClient({
 }: ComponentProps<typeof MediaGridSidebar> & {
   photos: Media[]
   photosCount: number
-  photosCountWithExcludes: number
+  photosCountWithExcludes: number | Promise<number>
   initialHasMore?: boolean
   sortBy: SortBy
   sortWithPriority: boolean

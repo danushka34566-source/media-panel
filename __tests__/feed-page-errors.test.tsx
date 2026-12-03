@@ -130,6 +130,25 @@ it.each([GridPage, SortedGridPage])(
   },
 );
 
+it.each([HomePage, GridPage, SortedGridPage])(
+  'can render grid cards while the sidebar total is still pending',
+  async page => {
+    let resolveCount!: (count: { count: number; dateRange: undefined }) => void;
+    jest.mocked(getMediaMetaCached).mockReturnValueOnce(new Promise(resolve => {
+      resolveCount = resolve;
+    }));
+    jest.mocked(getGridMediaPageCached).mockResolvedValueOnce({
+      photos: [{ id: 'one' } as Media],
+      hasMore: true,
+    });
+
+    const result = await page(serverProps);
+    expect(result.props.photos).toEqual([{ id: 'one' }]);
+    resolveCount({ count: 42, dateRange: undefined });
+    await expect(result.props.photosCountWithExcludes).resolves.toBe(42);
+  },
+);
+
 it('still generates home metadata when the feed is unavailable', async () => {
   const failure = new Error('Feed unavailable');
   jest.mocked(getGridMediaPageCached).mockRejectedValueOnce(failure);
