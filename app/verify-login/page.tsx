@@ -3,7 +3,7 @@ import CompleteSignInVerificationForm from '@/auth/CompleteSignInVerificationFor
 import { PATH_ADMIN, PATH_ROOT, PATH_SIGN_IN } from '@/app/path';
 import { redirect } from 'next/navigation';
 import AuthPageShell from '@/auth/AuthPageShell';
-import { findUserById } from '@/auth/users';
+import { getUserLoginVerificationOptions } from '@/auth/users';
 import { KEY_CALLBACK_URL, type TwoFactorMethod } from '@/auth';
 import { getAuthCallbackPath, pathForAuthCallback } from '@/auth/redirects';
 
@@ -26,15 +26,13 @@ export default async function VerifyLoginPage({
     redirect(callbackUrl ?? fallback);
   }
 
-  const user = session.user.id
-    ? await findUserById(session.user.id)
-    : undefined;
+  const { authenticator, sms } = await getUserLoginVerificationOptions(session.user.id);
   const availableMethods: TwoFactorMethod[] = [
-    ...(user?.totpEnabled ? ['authenticator' as const] : []),
+    ...(authenticator ? ['authenticator' as const] : []),
     'email',
-    ...(user?.mobileVerified && user.mobileNumber ? ['sms' as const] : []),
+    ...(sms ? ['sms' as const] : []),
   ];
-  const defaultMethod: TwoFactorMethod = user?.totpEnabled
+  const defaultMethod: TwoFactorMethod = authenticator
     ? 'authenticator'
     : 'email';
 

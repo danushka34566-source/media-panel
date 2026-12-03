@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import NextAuth, { type NextAuthConfig, type Session } from 'next-auth';
 import { NextRequest } from 'next/server';
 import SignInPage from '../app/sign-in/page';
+import SignUpPage from '../app/sign-up/page';
 import VerifyLoginPage from '../app/verify-login/page';
 import { VerifyEmailForm } from '@/auth/AuthFlowForms';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/auth/actions';
 import { isSessionAuthorized } from '@/auth/api';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
+import { getPageAccessForAuthorization } from '@/auth/site-access';
 import { VerificationCodeCooldownError } from '@/auth/login-verification';
 import { clearGoogleAccountLink, getGoogleAccountLink } from '@/auth/google-link';
 import {
@@ -22,6 +24,8 @@ import {
   completeProfileEmailChange,
   findUserByEmail,
   findUserById,
+  getGoogleSignInState,
+  getUserLoginVerificationOptions,
   sendSmsVerificationCode,
   sendVerificationEmail,
   updateUser,
@@ -86,6 +90,7 @@ jest.mock('../src/auth/AuthPageShell', () => () => null);
 jest.mock('../src/i18n/state/server', () => ({}));
 jest.mock('../src/utility/usePrefersReducedMotion', () => () => true);
 jest.mock('../src/auth/site-access', () => ({
+  getPageAccessForAuthorization: jest.fn(),
   getSiteAccessSettingsForAuthorization: async () => ({
     siteVisibility: 'public',
     newRegistrationsEnabled: true,
@@ -98,6 +103,8 @@ jest.mock('../src/auth/users', () => ({
   completeProfileEmailChange: jest.fn(),
   findUserByEmail: jest.fn(),
   findUserById: jest.fn(),
+  getGoogleSignInState: jest.fn(),
+  getUserLoginVerificationOptions: jest.fn(async () => ({ authenticator: false, sms: false })),
   hasActiveSuperAdmin: async () => true,
   isEmail: (value: string) => value.includes('@'),
   sendVerificationEmail: jest.fn(),
@@ -120,6 +127,13 @@ const verifiedSession: Session = {
   ...pendingSession,
   user: { ...pendingSession.user, twoFactorPending: false },
 };
+const openPageAccess = {
+  hasActiveSuperAdmin: true,
+  siteAccess: {
+    siteVisibility: 'public', newRegistrationsEnabled: true,
+    loginVerificationRequired: false,
+  },
+} as const;
 const destination = '/admin/media?page=2';
 const routeAuthorization = (
   jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig
@@ -159,6 +173,10 @@ beforeEach(() => {
   jest.mocked(verifyCode).mockReset();
   jest.mocked(completeProfileEmailChange).mockReset();
   jest.mocked(getGoogleAccountLink).mockReset();
+  jest.mocked(getGoogleSignInState).mockReset();
+  jest.mocked(getPageAccessForAuthorization).mockReset().mockResolvedValue(openPageAccess);
+  jest.mocked(getUserLoginVerificationOptions).mockReset()
+    .mockResolvedValue({ authenticator: false, sms: false });
   jest.mocked(clearGoogleAccountLink).mockClear();
 });
 
@@ -446,4 +464,43 @@ it('accepts the matched verified Google email for the initiating session', async
     profile: { email: profileEmail, email_verified: true, sub: 'google-id' },
   })).resolves.toBe(true);
   expect(clearGoogleAccountLink).not.toHaveBeenCalled();
+});
+
+it.each(['active', 'disabled'] as const)('checks the matching %s Google account', async status => {
+  const lookup = jest.mocked(getGoogleSignInState).mockResolvedValue({
+    installed: true,
+    account: {
+      id: 'account', email: profileEmail, google_sub: 'google-id',
+      status, email_verified: true,
+    },
+  });
+  await expect(googleCallback({
+    user: {},
+    account: { provider: 'google', type: 'oidc', providerAccountId: 'google-id' },
+    profile: { email: profileEmail, email_verified: true, sub: 'google-id' },
+  })).resolves.toBe(status === 'active');
+  expect(lookup).toHaveBeenCalledWith('google-id', profileEmail);
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it('keeps public sign-up disabled when registrations are closed', async () => {
+  jest.mocked(getPageAccessForAuthorization).mockResolvedValueOnce({
+    ...openPageAccess,
+    siteAccess: { ...openPageAccess.siteAccess, newRegistrationsEnabled: false },
+  });
+  await expect(SignUpPage()).rejects.toMatchObject({
+    digest: expect.stringContaining('/sign-in'),
+  });
+  expect(mockAuth).not.toHaveBeenCalled();
+});
+
+it('offers the same verification methods from the account flags', async () => {
+  mockAuth.mockResolvedValue(pendingSession);
+  jest.mocked(getUserLoginVerificationOptions)
+    .mockResolvedValueOnce({ authenticator: true, sms: true });
+  const page = await VerifyLoginPage({ searchParams: Promise.resolve({}) });
+  expect(page.props.children.props).toMatchObject({
+    defaultMethod: 'authenticator', availableMethods: ['authenticator', 'email', 'sms'],
+  });
+  expect(getUserLoginVerificationOptions).toHaveBeenCalledWith('account');
 });

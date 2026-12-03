@@ -20,11 +20,8 @@ import {
   AppUser,
   clearLoginVerificationChallenge,
   createLoginVerificationChallenge,
-  ensureAuthTables,
-  findUserByEmail,
-  findUserByGoogleSub,
   findUserSessionStateById,
-  hasActiveSuperAdmin,
+  getGoogleSignInState,
   markTotpCounterUsed,
   upsertGoogleUser,
   verifyPassword,
@@ -47,7 +44,10 @@ import {
 } from './google-setup';
 import { isGoogleAuthConfigured } from './config';
 import { clearGoogleAccountLink, getGoogleAccountLink } from './google-link';
-import { getSiteAccessSettingsForAuthorization } from './site-access';
+import {
+  getPageAccessForAuthorization,
+  getSiteAccessSettingsForAuthorization,
+} from './site-access';
 import { isPathAllowedWithoutSessionInPrivateMode } from './site-access-routes';
 import {
   createLocalAuditSession,
@@ -84,8 +84,6 @@ const nextAuth = NextAuth({
         twoFactorMethod: { label: '2FA method', type: 'text' },
       },
       async authorize({ email, password, twoFactorCode, twoFactorMethod }) {
-        await ensureAuthTables().catch(() => undefined);
-
         if (typeof email === 'string' && typeof password === 'string') {
           const user = await verifyPassword(email, password).catch(() => undefined);
           if (user) {
@@ -153,11 +151,10 @@ const nextAuth = NextAuth({
         return `${PATH_PROFILE}?googleLink=unmatched`;
       }
       if (!email || !googleSub || profile?.email_verified !== true) { return false; }
-      if (!(await hasActiveSuperAdmin())) {
+      const { installed, account: existing } = await getGoogleSignInState(googleSub, email);
+      if (!installed) {
         return isGoogleSuperAdminSetup();
       }
-      const existing = await findUserByGoogleSub(googleSub) ??
-        await findUserByEmail(email);
       if (existing) { return existing.status !== 'disabled'; }
       const { newRegistrationsEnabled } =
         await getSiteAccessSettingsForAuthorization();
@@ -317,11 +314,15 @@ const nextAuth = NextAuth({
         return true;
       }
 
-      if (pathname !== PATH_SETUP && !(await hasActiveSuperAdmin())) {
+      const pageAccess = pathname === PATH_SETUP
+        ? undefined
+        : await getPageAccessForAuthorization();
+      if (pageAccess && !pageAccess.hasActiveSuperAdmin) {
         return Response.redirect(new URL(PATH_SETUP, request.nextUrl));
       }
 
-      const siteAccess = await getSiteAccessSettingsForAuthorization();
+      const siteAccess = pageAccess?.siteAccess ??
+        await getSiteAccessSettingsForAuthorization();
       const authorizationPath = photoAliasDestination ??
         tagAliasDestination ?? pathname;
       const isPrivateModePublicPath =

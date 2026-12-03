@@ -93,7 +93,10 @@ import {
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
 import { isGoogleAuthConfigured } from './config';
-import { getSiteAccessSettingsForAuthorization } from './site-access';
+import {
+  getPageAccessForAuthorization,
+  getSiteAccessSettingsForAuthorization,
+} from './site-access';
 import { getAuthCallbackPath } from './redirects';
 import { isVerifiedSession } from './session';
 import { VerificationCodeCooldownError } from './login-verification';
@@ -341,10 +344,9 @@ export const signUpAction = async (
   formData: FormData,
 ) => {
   try {
-    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
-    const { newRegistrationsEnabled } =
-      await getSiteAccessSettingsForAuthorization();
-    if (!newRegistrationsEnabled) {
+    const pageAccess = await getPageAccessForAuthorization();
+    if (!pageAccess.hasActiveSuperAdmin) { redirect(PATH_SETUP); }
+    if (!pageAccess.siteAccess.newRegistrationsEnabled) {
       return 'New account registrations are disabled';
     }
     const name = formValue(formData, 'name');

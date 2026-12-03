@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { query } from '@/platforms/postgres';
+import { ACTIVE_SUPERADMIN_EXISTS_SQL, hasActiveSuperAdmin } from './users';
 import {
   SITE_ACCESS_SETTINGS_DEFAULTS,
   SITE_ACCESS_SETTINGS_SECURE_FALLBACK,
@@ -9,11 +10,28 @@ import {
 } from './site-access-schema';
 
 const SETTINGS_CACHE_MS = 5_000;
-let settingsCache: {
+type CachedSiteAccessSettings = {
   settings: SiteAccessSettings
   expiresAt: number
-} | undefined;
+};
+type PageAccess = {
+  hasActiveSuperAdmin: boolean
+  siteAccess: SiteAccessSettings
+};
+type SettingsValues = Partial<Record<keyof SiteAccessSettings, string>>;
+let settingsCache: CachedSiteAccessSettings | undefined;
 let settingsRequest: Promise<SiteAccessSettings> | undefined;
+let pageAccessRequest: Promise<PageAccess> | undefined;
+
+const cacheSiteAccessSettings = (
+  settings: SiteAccessSettings,
+  previousCache: CachedSiteAccessSettings | undefined,
+) => {
+  // A settings form save may finish while an older read is in flight.
+  if (settingsCache && settingsCache !== previousCache) { return settingsCache.settings; }
+  settingsCache = { settings, expiresAt: Date.now() + SETTINGS_CACHE_MS };
+  return settings;
+};
 
 const ensureSiteAccessSettingsTable = () => query(`
   CREATE TABLE IF NOT EXISTS site_access_configuration (
@@ -34,7 +52,7 @@ const loadSiteAccessSettings = async () => {
   });
   return parseSiteAccessSettings(Object.fromEntries(
     rows.map(({ key, value }) => [key, value]),
-  ) as Partial<Record<keyof SiteAccessSettings, string>>);
+  ) as SettingsValues);
 };
 
 export const getSiteAccessSettings = async () => {
@@ -42,14 +60,9 @@ export const getSiteAccessSettings = async () => {
     return settingsCache.settings;
   }
   if (!settingsRequest) {
+    const previousCache = settingsCache;
     settingsRequest = loadSiteAccessSettings()
-      .then(settings => {
-        settingsCache = {
-          settings,
-          expiresAt: Date.now() + SETTINGS_CACHE_MS,
-        };
-        return settings;
-      })
+      .then(settings => cacheSiteAccessSettings(settings, previousCache))
       .finally(() => { settingsRequest = undefined; });
   }
   return settingsRequest;
@@ -85,3 +98,36 @@ export const getSiteAccessSettingsSafe = () => getSiteAccessSettings()
 export const getSiteAccessSettingsForAuthorization = () =>
   getSiteAccessSettings()
     .catch(() => ({ ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK }));
+
+const readPageAccessSeparately = async (): Promise<PageAccess> => {
+  const installed = await hasActiveSuperAdmin();
+  return {
+    hasActiveSuperAdmin: installed,
+    siteAccess: installed
+      ? await getSiteAccessSettingsForAuthorization()
+      : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
+  };
+};
+
+export const getPageAccessForAuthorization = (): Promise<PageAccess> => {
+  if (pageAccessRequest) { return pageAccessRequest; }
+  if ((settingsCache && settingsCache.expiresAt > Date.now()) || settingsRequest) {
+    return readPageAccessSeparately();
+  }
+
+  const previousCache = settingsCache;
+  pageAccessRequest = query<{ installed: boolean; settings: SettingsValues | null }>(`
+    SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS installed,
+      (SELECT jsonb_object_agg(key, value) FROM site_access_configuration) AS settings
+  `).then(({ rows: [row] }) => ({
+    hasActiveSuperAdmin: row.installed,
+    siteAccess: row.installed
+      ? cacheSiteAccessSettings(parseSiteAccessSettings(row.settings ?? {}), previousCache)
+      : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
+  }))
+    // Keep the existing schema bootstrap and secure defaults if the combined
+    // read cannot run, including when either table is absent during setup.
+    .catch(readPageAccessSeparately)
+    .finally(() => { pageAccessRequest = undefined; });
+  return pageAccessRequest;
+};

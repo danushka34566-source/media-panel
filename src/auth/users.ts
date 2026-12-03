@@ -383,13 +383,14 @@ export const getUsersCount = async (roles?: UserRole[]) => {
   return Number(rows[0]?.count ?? 0);
 };
 
+export const ACTIVE_SUPERADMIN_EXISTS_SQL = `EXISTS (
+  SELECT 1 FROM ${AUTH_USERS_TABLE} WHERE role='superadmin' AND status='active'
+)`;
+
 export const hasActiveSuperAdmin = async () => {
-  const check = () => query<{ exists: boolean }>(`
-    SELECT EXISTS (
-      SELECT 1 FROM ${AUTH_USERS_TABLE}
-      WHERE role='superadmin' AND status='active'
-    ) AS exists
-  `);
+  const check = () => query<{ exists: boolean }>(
+    `SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS exists`,
+  );
   const { rows } = await check().catch(async error => {
     if (error?.code !== '42P01') { throw error; }
     await ensureAuthTables();
@@ -583,18 +584,19 @@ export const findUserById = async (id: string) => {
   return rows[0] ? mapUser(rows[0]) : undefined;
 };
 
-const readUserPreferences = async <
-  K extends 'media_sort_by' | 'wide_grid_enabled' | 'video_preview_mode',
->(id: string, ...columns: K[]) => {
-  const read = () => query<Pick<UserRow, K>>(`
-    SELECT ${columns.join(', ')} FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
-  `, [id]);
-  const { rows } = await read().catch(async error => {
+const readWithAuthSchema = <T>(read: () => Promise<T>) =>
+  read().catch(async error => {
     if (error?.code !== '42P01' && error?.code !== '42703') { throw error; }
-    // Older installations can reach a feed before the preference column exists.
     await ensureAuthTables();
     return read();
   });
+
+const readUserPreferences = async <
+  K extends 'media_sort_by' | 'wide_grid_enabled' | 'video_preview_mode',
+>(id: string, ...columns: K[]) => {
+  const { rows } = await readWithAuthSchema(() => query<Pick<UserRow, K>>(`
+    SELECT ${columns.join(', ')} FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
+  `, [id]));
   return rows[0];
 };
 
@@ -606,6 +608,20 @@ export const getUserMediaDisplayPreferences = async (id: string) => {
   return {
     wideGridEnabled: row?.wide_grid_enabled ?? null,
     videoPreviewMode: row?.video_preview_mode ?? 'smart',
+  };
+};
+
+export const getUserLoginVerificationOptions = async (id: string) => {
+  const { rows } = await readWithAuthSchema(() => query<{
+    totp_enabled: boolean
+    can_receive_sms: boolean | null
+  }>(`
+    SELECT totp_enabled, mobile_verified AND mobile_number <> '' AS can_receive_sms
+    FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
+  `, [id]));
+  return {
+    authenticator: Boolean(rows[0]?.totp_enabled),
+    sms: Boolean(rows[0]?.can_receive_sms),
   };
 };
 
@@ -677,12 +693,28 @@ export const findUserByIdentifier = async (identifier: string) => {
   return rows[0];
 };
 
-export const findUserByGoogleSub = async (googleSub: string) => {
-  await ensureAuthTables();
-  const { rows } = await query<UserRow>(`
-    SELECT * FROM ${AUTH_USERS_TABLE} WHERE google_sub=$1 LIMIT 1
-  `, [googleSub]);
-  return rows[0] ? mapUser(rows[0]) : undefined;
+type GoogleSignInState = {
+  installed: boolean
+  account: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'status' | 'email_verified'> | null
+};
+
+const GOOGLE_SIGN_IN_STATE_SQL = `
+  SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS installed, (
+    SELECT row_to_json(account) FROM (
+      SELECT id, email, google_sub, status, email_verified
+      FROM ${AUTH_USERS_TABLE}
+      WHERE google_sub=$1 OR email=$2
+      ORDER BY (google_sub IS NOT DISTINCT FROM $1) DESC
+      LIMIT 1
+    ) account
+  ) AS account
+`;
+
+export const getGoogleSignInState = async (googleSub: string, email: string) => {
+  const { rows } = await readWithAuthSchema(() => query<GoogleSignInState>(
+    GOOGLE_SIGN_IN_STATE_SQL, [googleSub, normalizeEmail(email)],
+  ));
+  return rows[0];
 };
 
 export const createUser = async ({
@@ -765,32 +797,24 @@ export const upsertGoogleUser = async ({
     // Serializes first-run password and Google setup across app instances.
     // Exactly one request can claim the initial super-admin role.
     await client.query(`LOCK TABLE ${AUTH_USERS_TABLE} IN EXCLUSIVE MODE`);
-    const superAdmin = await client.query<{ exists: boolean }>(`
-      SELECT EXISTS (
-        SELECT 1 FROM ${AUTH_USERS_TABLE}
-        WHERE role='superadmin' AND status='active'
-      ) AS exists
-    `);
-    const hasSuperAdmin = Boolean(superAdmin.rows[0]?.exists);
+    const normalizedEmail = normalizeEmail(email);
+    // Read again under the setup lock. The preliminary OAuth check took place
+    // before this transaction and cannot authorize an account update.
+    const { rows: [{ installed, account: existing }] } = await client.query<GoogleSignInState>(
+      GOOGLE_SIGN_IN_STATE_SQL, [googleSub, normalizedEmail],
+    );
     const initialGoogleRole = roleForNewGoogleUser(
       allowInitialSuperAdmin,
-      hasSuperAdmin,
+      installed,
     );
     const isInitialSuperAdmin = initialGoogleRole === 'superadmin';
-    const normalizedEmail = normalizeEmail(email);
-    const assertLinkAccount = (row: UserRow | undefined) => {
-      if (expectedLinkUserId && (
-        row?.id !== expectedLinkUserId || row.email !== normalizedEmail ||
-        !row.email_verified || row.status !== 'active'
-      )) {
-        throw new Error('This Google account does not match your profile email');
-      }
-    };
-    const existingByGoogle = await client.query<UserRow>(`
-      SELECT * FROM ${AUTH_USERS_TABLE} WHERE google_sub=$1 LIMIT 1
-    `, [googleSub]);
-    if (existingByGoogle.rows[0]) {
-      assertLinkAccount(existingByGoogle.rows[0]);
+    if (expectedLinkUserId && (
+      existing?.id !== expectedLinkUserId || existing.email !== normalizedEmail ||
+      !existing.email_verified || existing.status !== 'active'
+    )) {
+      throw new Error('This Google account does not match your profile email');
+    }
+    if (existing?.google_sub === googleSub) {
       const { rows } = await client.query<UserRow>(`
         UPDATE ${AUTH_USERS_TABLE}
         SET email=$2,
@@ -807,7 +831,7 @@ export const upsertGoogleUser = async ({
         WHERE id=$1
         RETURNING ${publicFields}
       `, [
-        existingByGoogle.rows[0].id,
+        existing.id,
         normalizedEmail,
         name.trim(),
         profileImageUrl ?? null,
@@ -816,13 +840,8 @@ export const upsertGoogleUser = async ({
       return mapUser(rows[0]);
     }
 
-    const existingByEmail = await client.query<UserRow>(`
-      SELECT * FROM ${AUTH_USERS_TABLE} WHERE email=$1 LIMIT 1
-    `, [normalizedEmail]);
-    assertLinkAccount(existingByEmail.rows[0]);
-    if (existingByEmail.rows[0]) {
-      if (existingByEmail.rows[0].google_sub &&
-          existingByEmail.rows[0].google_sub !== googleSub) {
+    if (existing) {
+      if (existing.google_sub && existing.google_sub !== googleSub) {
         throw new Error('This email is already linked to a different Google account');
       }
       const { rows } = await client.query<UserRow>(`
@@ -838,11 +857,11 @@ export const upsertGoogleUser = async ({
         WHERE id=$1
         RETURNING ${publicFields}
       `, [
-        existingByEmail.rows[0].id,
+        existing.id,
         googleSub,
         profileImageUrl ?? null,
         isInitialSuperAdmin,
-        !existingByEmail.rows[0].email_verified,
+        !existing.email_verified,
       ]);
       return mapUser(rows[0]);
     }

@@ -7,9 +7,8 @@ import BackLink from '@/components/BackLink';
 import { IoArrowBack } from 'react-icons/io5';
 import { getAppText } from '@/i18n/state/server';
 import AuthPageShell from '@/auth/AuthPageShell';
-import { hasActiveSuperAdmin } from '@/auth/users';
 import { isGoogleAuthConfigured } from '@/auth/config';
-import { getSiteAccessSettingsForAuthorization } from '@/auth/site-access';
+import { getPageAccessForAuthorization } from '@/auth/site-access';
 import { KEY_CALLBACK_URL } from '@/auth';
 import { getAuthCallbackPath, pathForAuthCallback } from '@/auth/redirects';
 import { isLocalAuthBypassRequested } from '@/auth/local-audit-bypass';
@@ -20,7 +19,8 @@ export default async function SignInPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   if (isLocalAuthBypassRequested()) { redirect(PATH_ROOT); }
-  if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+  const pageAccess = await getPageAccessForAuthorization();
+  if (!pageAccess.hasActiveSuperAdmin) { redirect(PATH_SETUP); }
   const session = await auth();
 
   const activeUser = session?.user?.status === 'active' ? session.user : undefined;
@@ -36,10 +36,8 @@ export default async function SignInPage({ searchParams }: {
     redirect(callback ?? fallback);
   }
 
-  const [appText, siteAccessSettings] = await Promise.all([
-    getAppText(),
-    getSiteAccessSettingsForAuthorization(),
-  ]);
+  const appText = await getAppText();
+  const siteAccessSettings = pageAccess.siteAccess;
   
   return (
     <AuthPageShell>
