@@ -1,21 +1,17 @@
 import { NextRequest } from 'next/server';
 import { HEAD, GET } from '../app/api/media/full-video/route';
 import { isSessionAuthorized } from '@/auth/api';
-import {
-  driveCreatePresignedDownload,
-  driveObjectExists,
-} from '@/platforms/storage/drive-gateway';
+import { driveCreatePresignedDownload } from '@/platforms/storage/drive-gateway';
 
 jest.mock('../src/auth/api', () => ({ isSessionAuthorized: jest.fn() }));
 jest.mock('../src/platforms/storage/drive-gateway', () => ({
   isUrlFromDrive: (url: string) => url.startsWith('https://drive.test/storage/b/'),
   driveKeyFromUrl: (url: string) => new URL(url).pathname.slice('/storage/b/'.length),
   driveCreatePresignedDownload: jest.fn(),
-  driveObjectExists: jest.fn(),
 }));
 
 const sign = jest.mocked(driveCreatePresignedDownload);
-const exists = jest.mocked(driveObjectExists);
+const storageFetch = jest.spyOn(global, 'fetch');
 const request = (name: string, verify = false) => {
   const url = new URL('https://panel.test/api/media/full-video');
   url.searchParams.set('url', 'https://drive.test/storage/b/' + name);
@@ -28,6 +24,7 @@ beforeEach(() => {
   jest.mocked(isSessionAuthorized).mockResolvedValue(true);
 });
 afterEach(() => { jest.useRealTimers(); });
+afterAll(() => { storageFetch.mockRestore(); });
 
 it('issues a fresh delivery URL when the player renews five minutes before expiry', async () => {
   jest.useFakeTimers();
@@ -57,31 +54,44 @@ it('re-signs a failed delivery immediately when playback requests a refresh', as
 });
 
 it('reuses the playback signature after warmup verifies the file', async () => {
-  let finish!: (present: boolean) => void;
+  let finish!: (response: Response) => void;
   let started!: () => void;
   const checking = new Promise<void>(resolve => { started = resolve; });
-  exists.mockImplementation(() => {
+  storageFetch.mockImplementation(() => {
     started();
-    return new Promise<boolean>(resolve => { finish = resolve; });
+    return new Promise<Response>(resolve => { finish = resolve; });
   });
   sign.mockResolvedValue({ url: 'https://delivery.test/stream' });
   const warming = HEAD(request('verified.mp4', true));
   await checking;
-  expect(sign).not.toHaveBeenCalled();
+  expect(sign).toHaveBeenCalledTimes(1);
+  expect(storageFetch).toHaveBeenCalledWith('https://delivery.test/stream', expect.objectContaining({
+    headers: { range: 'bytes=0-0' }, cache: 'no-store', signal: expect.any(AbortSignal),
+  }));
   const play = await GET(request('verified.mp4'));
   expect(play.headers.get('location')).toBe('https://delivery.test/stream');
-  finish(true);
+  const cancel = jest.fn().mockResolvedValue(undefined);
+  finish({ status: 206, headers: new Headers({ 'content-range': 'bytes 0-0/1000' }),
+    body: { cancel } } as unknown as Response);
   expect((await warming).status).toBe(204);
+  expect((await HEAD(request('verified.mp4', true))).status).toBe(204);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(storageFetch).toHaveBeenCalledTimes(1);
   expect(sign).toHaveBeenCalledTimes(1);
 });
 
-it('returns no signed URL for a missing compatibility stream or an unauthorized request', async () => {
-  sign.mockResolvedValue({ url: 'https://delivery.test/missing' });
-  exists.mockResolvedValue(false);
-  const missing = await HEAD(request('missing.mp4', true));
-  expect(missing.status).toBe(404);
-  expect(missing.headers.get('x-media-signed-download')).toBeNull();
+it.each([[404, 404], [200, 502], [206, 502], [403, 502]])(
+  'returns no signed URL when storage returns %i without a valid playback range', async (status, expected) => {
+    sign.mockResolvedValue({ url: 'https://delivery.test/missing' });
+    storageFetch.mockResolvedValue(new Response(null, { status }));
+    const missing = await HEAD(request(`unplayable-${status}.mp4`, true));
+    expect(missing.status).toBe(expected);
+    expect(missing.headers.get('x-media-signed-download')).toBeNull();
+  });
+
+it('keeps unauthorized requests away from signing and storage', async () => {
   jest.mocked(isSessionAuthorized).mockResolvedValue(false);
-  expect((await HEAD(request('missing.mp4'))).status).toBe(401);
+  expect((await HEAD(request('unauthorized.mp4', true))).status).toBe(401);
   expect(sign).not.toHaveBeenCalled();
+  expect(storageFetch).not.toHaveBeenCalled();
 });

@@ -4,7 +4,6 @@ import {
   DRIVE_STORAGE_BASE_URL,
   driveCreatePresignedDownload,
   driveKeyFromUrl,
-  driveObjectExists,
   isUrlFromDrive,
 } from '@/platforms/storage/drive-gateway';
 import {
@@ -23,10 +22,15 @@ const SIGNED_URL_TTL_MS = 5 * 60 * 60 * 1000;
 // clock differences so that a renewal receives a fresh delivery URL.
 const SIGNED_URL_REUSE_MARGIN_MS = 6 * 60 * 1000;
 const MAX_SIGNED_DOWNLOADS = 512;
-const signedDownloads = new Map<string, {
+const PLAYBACK_RANGE_TIMEOUT_MS = 8_000;
+const PLAYBACK_RANGE_REUSE_MS = 30_000;
+type SignedDownload = {
   expiresAt: number
   value: Promise<{ url: string }>
-}>();
+  verifiedUntil?: number
+  checkingRange?: Promise<number>
+};
+const signedDownloads = new Map<string, SignedDownload>();
 
 const getSignedDownload = (key: string, downloadName?: string, refresh = false) => {
   const cacheKey = downloadName ? `${key}\u0000${downloadName}` : key;
@@ -35,7 +39,7 @@ const getSignedDownload = (key: string, downloadName?: string, refresh = false) 
     return cached;
   }
   const value = driveCreatePresignedDownload(key, { downloadName });
-  const signedDownload = {
+  const signedDownload: SignedDownload = {
     value,
     expiresAt: Date.now() + SIGNED_URL_TTL_MS,
   };
@@ -50,6 +54,28 @@ const getSignedDownload = (key: string, downloadName?: string, refresh = false) 
     }
   });
   return signedDownload;
+};
+
+const verifyPlaybackRange = (download: SignedDownload, url: string): Promise<number> => {
+  if ((download.verifiedUntil ?? 0) > Date.now()) { return Promise.resolve(206); }
+  // Verify the same signed GET the browser will use. Some Drive proxies
+  // reject object HEAD requests, which otherwise trigger a storage list.
+  download.checkingRange ??= (async () => {
+    const response = await fetch(url, {
+      headers: { range: 'bytes=0-0' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(PLAYBACK_RANGE_TIMEOUT_MS),
+    });
+    // Cancel immediately, including if the upstream ignored the range.
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 206 &&
+      /^bytes 0-0\/[1-9]\d*$/.test(response.headers.get('content-range') ?? '')) {
+      download.verifiedUntil = Date.now() + PLAYBACK_RANGE_REUSE_MS;
+      return 206;
+    }
+    return response.status === 404 ? 404 : 502;
+  })().finally(() => { download.checkingRange = undefined; });
+  return download.checkingRange;
 };
 
 const requestedDownloadName = (request: NextRequest) => {
@@ -140,16 +166,18 @@ export async function HEAD(request: NextRequest) {
   }
   try {
     const key = driveKeyFromUrl(sourceUrl.toString());
-    if (request.nextUrl.searchParams.get('verify') === '1' &&
-      !await driveObjectExists(key)) {
-      return new NextResponse(null, { status: 404, headers: NO_STORE_HEADERS });
-    }
     const signedDownload = getSignedDownload(
       key,
       requestedDownloadName(request),
       request.nextUrl.searchParams.has('refresh'),
     );
     const signed = await signedDownload.value;
+    if (request.nextUrl.searchParams.get('verify') === '1') {
+      const status = await verifyPlaybackRange(signedDownload, signed.url);
+      if (status !== 206) {
+        return new NextResponse(null, { status, headers: NO_STORE_HEADERS });
+      }
+    }
     return new NextResponse(null, {
       status: 204,
       headers: {

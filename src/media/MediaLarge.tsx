@@ -52,7 +52,7 @@ import {
   TouchEvent,
   type ReactNode,
 } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal, flushSync, preconnect } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
@@ -802,6 +802,11 @@ export default function MediaLarge({
       if (!response.ok || !signedUrl || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
         return;
       }
+      if (priority) {
+        // Establish the storage connection before the user starts the video.
+        const storage = new URL(signedUrl);
+        if (storage.protocol === 'https:') { preconnect(storage.origin); }
+      }
       setPreparedFullVideoDownloads(current => {
         const previous = current[sourceUrl];
         if (previous?.url === signedUrl && previous.expiresAt === expiresAt) {
@@ -812,7 +817,7 @@ export default function MediaLarge({
     }).catch(() => undefined).finally(() => {
       pendingFullVideoWarmups.current.delete(sourceUrl);
     });
-  }, [isVideo, photo.url, preparedFullVideoDownloads]);
+  }, [isVideo, photo.url, preparedFullVideoDownloads, priority]);
   const getPreferredFullVideoUrl = useCallback(() => {
     const preparedCompatibility = compatibilityPlaybackUrl &&
       preparedFullVideoDownloads[compatibilityPlaybackUrl];
