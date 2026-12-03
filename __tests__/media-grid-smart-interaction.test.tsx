@@ -195,9 +195,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     let scroll = 0;
     const tiles = photos.map(({ id }, index) => {
       const tile = view.getByTestId(id).parentElement!.parentElement!;
-      tile.getBoundingClientRect = () => new DOMRect(0, index * 200 - scroll, 200, 200);
+      tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
       return tile;
     });
+    tiles[0].parentElement!.getBoundingClientRect = () => new DOMRect(0, -scroll, 200, 144000);
     nextFrame();
     expect(observed.size).toBe(60);
     expect(observed.has(tiles[500])).toBe(false);
@@ -213,6 +214,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(view.getByTestId('0').dataset.deferMedia).toBe('true');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('false');
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
+    expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(1);
     act(() => notify([tiles[13], tiles[500]].map(target => {
       const bounds = target.getBoundingClientRect();
       return {
@@ -234,6 +236,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
+
+    fireEvent.resize(window);
+    nextFrame();
+    expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(2);
   } finally {
     view.unmount();
     jest.useRealTimers();

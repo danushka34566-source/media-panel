@@ -139,17 +139,35 @@ const GridTileBatch = memo(function GridTileBatch({
 
 // The fixed-size outer tiles keep their DOM geometry and links. Only the
 // batches near the viewport need to observe individual posters/decoders.
-function useNearbyGridBatches(tileCount: number, enabled: boolean) {
+function useNearbyGridBatches(
+  tileCount: number,
+  aspectRatio: number | undefined,
+  columnsClass: string,
+) {
   const ref = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(INITIAL_MEDIA_BAND);
 
   useEffect(() => {
     const grid = ref.current;
-    if (!enabled || !grid) { return; }
+    if (!aspectRatio || tileCount <= GRID_RENDER_BATCH_SIZE || !grid) { return; }
     const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
     let frame: number | undefined;
+    let bounds: { top: number, bottom: number }[] | undefined;
+    let lastRange: typeof range | undefined;
     const update = () => {
       frame = undefined;
+      const gridTop = grid.getBoundingClientRect().top;
+      // Scrolling moves the grid as a whole. Reuse the positions of its
+      // fixed-size tiles until the grid's dimensions or tile count changes.
+      bounds ??= Array.from({ length: batchCount }, (_, batch) => {
+        const start = batch * GRID_RENDER_BATCH_SIZE;
+        const end = Math.min(tileCount, start + GRID_RENDER_BATCH_SIZE) - 1;
+        return {
+          top: grid.children[start].getBoundingClientRect().top - gridTop,
+          bottom: grid.children[end].getBoundingClientRect().bottom - gridTop,
+        };
+      });
+      const batchBounds = bounds;
       const findBoundary = (predicate: (batch: number) => boolean) => {
         let low = 0;
         let high = batchCount;
@@ -160,31 +178,34 @@ function useNearbyGridBatches(tileCount: number, enabled: boolean) {
         }
         return low;
       };
-      const first = findBoundary(batch => {
-        const end = Math.min(tileCount, (batch + 1) * GRID_RENDER_BATCH_SIZE) - 1;
-        return (grid.children[end]?.getBoundingClientRect().bottom ?? 0) >= -GRID_MEDIA_BAND_MARGIN;
-      });
+      const first = findBoundary(batch =>
+        batchBounds[batch].bottom + gridTop >= -GRID_MEDIA_BAND_MARGIN,
+      );
       const last = findBoundary(batch => (
-        (grid.children[batch * GRID_RENDER_BATCH_SIZE]?.getBoundingClientRect().top ?? 0) >
-        window.innerHeight + GRID_MEDIA_BAND_MARGIN
+        batchBounds[batch].top + gridTop > window.innerHeight + GRID_MEDIA_BAND_MARGIN
       )) - 1;
-      setRange(current => current.first === first && current.last === last
-        ? current
-        : { first, last });
+      if (lastRange?.first !== first || lastRange.last !== last) {
+        lastRange = { first, last };
+        setRange(lastRange);
+      }
     };
     const schedule = () => { frame ??= window.requestAnimationFrame(update); };
+    const onResize = () => {
+      bounds = undefined;
+      schedule();
+    };
     schedule();
     window.addEventListener('scroll', schedule, { passive: true, capture: true });
-    window.addEventListener('resize', schedule, { passive: true });
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    window.addEventListener('resize', onResize, { passive: true });
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onResize);
     resize?.observe(grid);
     return () => {
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       window.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
+      window.removeEventListener('resize', onResize);
       resize?.disconnect();
     };
-  }, [enabled, tileCount]);
+  }, [aspectRatio, columnsClass, tileCount]);
 
   return { ref, range };
 }
@@ -263,8 +284,17 @@ export default function MediaGrid({
     };
   }, [shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+  const columnsClass = small
+    ? 'grid-cols-3 xs:grid-cols-6'
+    : isWideGrid
+      ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
+      : isGridHighDensity
+        ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
+        : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_RENDER_BATCH_SIZE;
-  const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(photos.length, windowMedia);
+  const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
+    photos.length, tileAspectRatio, columnsClass,
+  );
   // Only warm the configured Drive origin when the eager image set uses it.
   const eagerImageCount = prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT;
   const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
@@ -577,13 +607,7 @@ export default function MediaGrid({
         className={clsx(
           'grid grid-flow-row-dense',
           GRID_GAP_CLASSNAME,
-          small
-            ? 'grid-cols-3 xs:grid-cols-6'
-            : isWideGrid
-              ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
-              : isGridHighDensity
-                ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
-                : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+          columnsClass,
           'items-center',
         )}
       >
