@@ -8,6 +8,7 @@ import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { preconnect } from 'react-dom';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -25,6 +26,7 @@ import { GridFavoriteIndicator } from './PersonalFavoriteButton';
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
+import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
@@ -196,6 +198,12 @@ export default function MediaGrid({
     return () => observer.unobserve(element);
   }, [shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+  // Only warm the configured Drive origin when the eager image set uses it.
+  const eagerImageCount = prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT;
+  const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
+    photo.mediaType === 'video' && isGeneratedDrivePoster(photo.posterUrl),
+  ), [eagerImageCount, photos]);
+  if (drivePosterOrigin && hasEagerDrivePoster) { preconnect(drivePosterOrigin); }
   const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
   const favorites = useMemo(() => new Set(isUserSignedIn ? favoriteIds : undefined), [
     favoriteIds, isUserSignedIn,
@@ -424,10 +432,7 @@ export default function MediaGrid({
             // requests stay normal priority so they cannot delay the
             // hero poster or the first frame during navigation.
             priority: undefined,
-            initiallyLoadPreviewImage:
-              index < (prioritizeInitialMedia
-                ? INITIAL_FEED_IMAGE_COUNT
-                : INITIAL_GRID_IMAGE_COUNT),
+            initiallyLoadPreviewImage: index < eagerImageCount,
             deferOffscreenMedia: Boolean(tileAspectRatio) &&
               index >= FIRST_GRID_BATCH_SIZE,
             preloadVideoPreview: !areSmartPreviewsSuspended &&
@@ -466,7 +471,7 @@ export default function MediaGrid({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks,
-    previewGroupId, prioritizeInitialMedia, query, selectedMedia?.id,
+    eagerImageCount, previewGroupId, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode,
   ]);

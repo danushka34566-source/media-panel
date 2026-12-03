@@ -26,9 +26,9 @@ import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+import { isGeneratedDrivePoster } from './media-poster-delivery';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
-const driveStorageBase = process.env.DRIVE_STORAGE_BASE_URL?.replace(/\/+$/, '');
 
 function MediaMedium({
   photo,
@@ -91,11 +91,7 @@ function MediaMedium({
     : undefined;
   const hasPosterFailed = Boolean(failureForPhoto && !failureForPhoto.directOnly);
   const posterSrc = getMediaPosterUrl(photo);
-  const isGeneratedDrivePoster = Boolean(
-    driveStorageBase && posterSrc?.startsWith(`${driveStorageBase}/`) &&
-    /-poster\.jpe?g(?:[?#]|$)/i.test(posterSrc),
-  );
-  const preferDirectPoster = isGeneratedDrivePoster && !failureForPhoto?.directOnly;
+  const preferDirectPoster = isGeneratedDrivePoster(posterSrc) && !failureForPhoto?.directOnly;
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || (hoverPreviewEnabled && isHovered);
   const { shouldLoad: shouldLoadMediaImage } = useMediaPreload({
