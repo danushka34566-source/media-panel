@@ -44,7 +44,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, priority, hovered, visible,
+  photo, cardRef, eager, fetchPriority, hovered, visible,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   autoPreviewEnabled = true,
@@ -57,7 +57,7 @@ function VideoCard({
   photo: Media
   cardRef: RefObject<HTMLAnchorElement | null>
   eager: boolean
-  priority?: boolean
+  fetchPriority: 'high' | 'auto' | 'low'
   hovered: boolean
   visible: boolean
 }) {
@@ -141,7 +141,7 @@ function VideoCard({
         className="absolute inset-0 w-full h-full"
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
-        fetchPriority={priority ? 'high' : 'auto'}
+        fetchPriority={fetchPriority}
         onError={retryPoster}
         showLoadingIndicator
       />
@@ -232,6 +232,11 @@ function MediaMedium({
   // rather than asking the browser to defer them again after they mount.
   const eagerPreviewImage = Boolean(priority) || initiallyLoadPreviewImage ||
     shouldLoadMediaImage || isVisible || Boolean(smartPreviewSelected) || isHovered;
+  // Keep preparing upcoming rows, but let the browser service the visible
+  // cards first when a scroll jump or Back exposes a new set of posters.
+  const fetchPriority = priority || isVisible || previewStartupPriority
+    ? 'high'
+    : initiallyLoadPreviewImage ? 'auto' : 'low';
 
   useVisibility({
     ref,
@@ -305,7 +310,7 @@ function MediaMedium({
               photo={photo}
               cardRef={ref}
               eager={eagerPreviewImage}
-              priority={priority || isVisible || previewStartupPriority}
+              fetchPriority={fetchPriority}
               hovered={hoverPreviewEnabled && isHovered}
               visible={Boolean(isVisible)}
               {...{
@@ -326,7 +331,7 @@ function MediaMedium({
                 alt={altTextForMedia(photo)}
                 priority={priority}
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
-                fetchPriority={priority || isVisible ? 'high' : 'auto'}
+                fetchPriority={fetchPriority}
                 showLoadingIndicator
               />)}
         </div>}

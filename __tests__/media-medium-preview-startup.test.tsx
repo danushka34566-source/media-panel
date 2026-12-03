@@ -25,7 +25,7 @@ jest.mock('../src/components/image/ImageMedium', () => ({
   ref: Ref<HTMLImageElement>
   src: string
   loading: 'lazy' | 'eager'
-  fetchPriority: 'auto' | 'high'
+  fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
   onError: () => void
 }) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
@@ -112,15 +112,17 @@ it('promotes visible posters and retries a stalled Drive image with a fresh redi
   try {
     const view = render(<MediaMedium {...props} />);
     const image = () => view.container.querySelector('img')!;
+    const originalImage = image();
     expect(image().getAttribute('loading')).toBe('lazy');
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
     view.rerender(<MediaMedium {...props} selected />);
     expect(image().getAttribute('loading')).toBe('eager');
-    expect(image().getAttribute('fetchpriority')).toBe('auto');
+    expect(image().getAttribute('fetchpriority')).toBe('low');
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
     view.rerender(<MediaMedium {...props} />);
     expect(image().getAttribute('loading')).toBe('eager');
     expect(image().getAttribute('fetchpriority')).toBe('high');
+    expect(image()).toBe(originalImage);
 
     act(() => { jest.advanceTimersByTime(15_000); });
     expect(image().getAttribute('src')).toContain('posterRetry=');
