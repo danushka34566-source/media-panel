@@ -10,8 +10,17 @@ const SUPABASE_LOCK_LEASE_MS = 10 * 60 * 1000;
 const SUPABASE_LOCK_RENEW_MS = 60 * 1000;
 const SUPABASE_LOCK_WAIT_MS = 100;
 const SUPABASE_LOCK_MAX_WAIT_MS = 10 * 60 * 1000;
+const SUPABASE_TRANSACTION_POOL_IDLE_MS = 60_000;
+
+const usesSupabaseTransactionPool = POSTGRES_PROVIDER === 'supabase' &&
+  new URL(ACTIVE_POSTGRES_URL).port === '6543';
 
 const pool = new Pool({
+  // Keep the app-to-pooler socket warm between page visits. Supavisor returns
+  // the database connection to its own pool after each transaction.
+  ...(usesSupabaseTransactionPool && {
+    idleTimeoutMillis: SUPABASE_TRANSACTION_POOL_IDLE_MS,
+  }),
   ...ACTIVE_POSTGRES_URL && {
     connectionString: removeParamsFromUrl(
       ACTIVE_POSTGRES_URL,
@@ -26,6 +35,12 @@ const pool = new Pool({
       ? { rejectUnauthorized: false }
       : true,
   },
+});
+
+pool.on('error', (error: Error & { code?: string }) => {
+  // pg has already removed the failed idle client. Keep serving requests so
+  // the pool can establish a fresh connection on the next read.
+  console.warn('Idle Postgres connection closed', error.code ?? error.name);
 });
 
 export type Primitive =
