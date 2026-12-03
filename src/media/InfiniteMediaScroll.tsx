@@ -26,23 +26,36 @@ const GRID_PAGE_TIMEOUT_MS = 25_000;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
-async function fetchPublicGridPage(options: MediaQueryOptions): Promise<MediaPage> {
+class TransientGridResponseError extends Error {}
+
+async function fetchPublicGridPage(
+  options: MediaQueryOptions,
+  priority: RequestPriority,
+): Promise<MediaPage> {
   const search = new URLSearchParams({ page: JSON.stringify(options) });
   const url = `/api/media/grid-page?${search}`;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
-  try {
-    let response = await fetch(url, { signal: controller.signal });
-    if ([502, 503, 504].includes(response.status)) {
-      // Retry the current page once inside the original request deadline.
+  const request = async (allowRetry: boolean): Promise<MediaPage> => {
+    const response = await fetch(url, { signal: controller.signal, priority });
+    if (allowRetry && [502, 503, 504].includes(response.status)) {
       await response.body?.cancel().catch(() => undefined);
-      if (!controller.signal.aborted) {
-        response = await fetch(url, { signal: controller.signal });
-      }
+      throw new TransientGridResponseError(`Temporary grid page failure (${response.status})`);
     }
     if (!response.ok) { throw new Error(`Grid page request failed (${response.status})`); }
-    const { photos, hasMore }: MediaPage = await response.json();
+    return response.json();
+  };
+  try {
+    const { photos, hasMore } = await request(true).catch(error => {
+      // A connection can drop before headers arrive or while the body is
+      // streaming. Retry the same offset once within its original deadline.
+      if ((error instanceof TypeError || error instanceof TransientGridResponseError) &&
+        !controller.signal.aborted && navigator.onLine) {
+        return request(false);
+      }
+      throw error;
+    });
     return { photos: parseCachedMediaItemsDates(photos), hasMore };
   } finally {
     window.clearTimeout(timeout);
@@ -161,6 +174,9 @@ export default function InfiniteMediaScroll({
   const [hasStartedLoading, setHasStartedLoading] = useState(
     startImmediately || Boolean(rememberedPages?.length),
   );
+  const backgroundPageKey = useRef<string | undefined>(undefined);
+  const usesPublicGridPages = readPublicGridPage && useCachedMedia &&
+    !includeHiddenMedia && !includeMissingStorageStatus;
   
   const { utility } = useAppText();
 
@@ -191,9 +207,10 @@ export default function InfiniteMediaScroll({
         film,
         focal,
       };
-      const page = readPublicGridPage && useCachedMedia &&
-        !includeHiddenMedia && !includeMissingStorageStatus
-        ? await fetchPublicGridPage(options)
+      const page = usesPublicGridPages
+        ? await fetchPublicGridPage(
+          options, backgroundPageKey.current === keyWithSize ? 'low' : 'auto',
+        )
         : await getMediaPageAction(options, useCachedMedia);
       failedPageKeysRef.current.delete(keyWithSize);
       return page;
@@ -202,7 +219,7 @@ export default function InfiniteMediaScroll({
       throw error;
     }
   }, [
-    readPublicGridPage,
+    usesPublicGridPages,
     useCachedMedia,
     sortBy,
     sortWithPriority,
@@ -315,7 +332,7 @@ export default function InfiniteMediaScroll({
     });
   }, []);
 
-  const advance = useCallback(() => {
+  const advancePage = useCallback((background: boolean) => {
     if (!hasStartedLoading || !pages.length || error || isFinished) { return; }
     // A fast gesture can cross the sentinel while the previous page is still
     // in flight. Keep one bounded request queued instead of dropping the
@@ -324,8 +341,13 @@ export default function InfiniteMediaScroll({
       queuedAdvanceRef.current = true;
       return;
     }
+    backgroundPageKey.current = background ? getFeedPageKey(feedKey, pages.length) : undefined;
     runPageRequest(() => setSize(pages.length + 1));
-  }, [error, hasStartedLoading, isFinished, isLoadingOrValidating, setSize, pages.length, runPageRequest]);
+  }, [
+    error, feedKey, hasStartedLoading, isFinished, isLoadingOrValidating,
+    setSize, pages.length, runPageRequest,
+  ]);
+  const advance = useCallback(() => advancePage(false), [advancePage]);
 
   useEffect(() => {
     if (isLoadingOrValidating) { return; }
@@ -344,7 +366,7 @@ export default function InfiniteMediaScroll({
       timer = idle = undefined;
     };
     const load = () => {
-      if (!document.hidden && !loadingPageRef.current) { advance(); }
+      if (!document.hidden && !loadingPageRef.current) { advancePage(true); }
     };
     const schedule = () => {
       cancel();
@@ -365,16 +387,25 @@ export default function InfiniteMediaScroll({
       cancel();
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [advance, autoLoadRemaining, error, isFinished, isLoadingOrValidating, pages.length]);
+  }, [advancePage, autoLoadRemaining, error, isFinished, isLoadingOrValidating, pages.length]);
 
   const retryFailedPage = useCallback(() => {
     if (loadingPageRef.current) { return; }
+    backgroundPageKey.current = undefined;
     runPageRequest(() => mutate(undefined, {
       populateCache: false,
       revalidate: (_page, key) =>
         failedPageKeysRef.current.has(String(key)),
     }));
   }, [mutate, runPageRequest]);
+
+  useEffect(() => {
+    if (!usesPublicGridPages || !(error instanceof TypeError || error?.name === 'AbortError')) {
+      return;
+    }
+    window.addEventListener('online', retryFailedPage, { once: true });
+    return () => window.removeEventListener('online', retryFailedPage);
+  }, [error, retryFailedPage, usesPublicGridPages]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,

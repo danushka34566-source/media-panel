@@ -165,9 +165,52 @@ describe('infinite media scroll restoration', () => {
       expect(screen.getByText('grid-before-retry')).toBeTruthy();
       expect(fetchGrid).toHaveBeenCalledTimes(3);
       expect(fetchGrid.mock.calls[1]).toEqual(fetchGrid.mock.calls[2]);
+      expect(fetchGrid.mock.calls[1][1]).toMatchObject({ priority: 'auto' });
       expect(JSON.parse(new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1])
         .get('page')!)).toMatchObject({ offset: 2, limit: 2 });
     } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it.each([false, true])('recovers a background grid page after a connection loss (offline: %s)', async (offline) => {
+    const originalFetch = globalThis.fetch;
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(!offline);
+    const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce(succeeded(page(['grid-before-disconnect'], true)))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(succeeded(page(['grid-after-disconnect'], true)))
+      .mockResolvedValueOnce(succeeded(page(['grid-after-resume'])));
+    globalThis.fetch = fetchGrid;
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll
+          cacheKey={`grid-background-connection-${offline}`}
+          initialOffset={0}
+          itemsPerPage={2}
+          startImmediately
+          autoLoadRemaining
+          readPublicGridPage
+        >
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      await screen.findByText('grid-before-disconnect');
+      if (offline) {
+        await screen.findByRole('button', { name: 'Try again' });
+        expect(fetchGrid).toHaveBeenCalledTimes(2);
+        online.mockReturnValue(true);
+        fireEvent(window, new Event('online'));
+      }
+      await screen.findByText('grid-after-resume');
+      expect(screen.getByText('grid-after-disconnect')).toBeTruthy();
+      expect(fetchGrid.mock.calls.map(([url, options]) => [
+        JSON.parse(new URLSearchParams(url.split('?')[1]).get('page')!).offset,
+        options.priority,
+      ])).toEqual([[0, 'auto'], [2, 'low'], [2, offline ? 'auto' : 'low'], [4, 'low']]);
+    } finally {
+      online.mockRestore();
       globalThis.fetch = originalFetch;
     }
   });
