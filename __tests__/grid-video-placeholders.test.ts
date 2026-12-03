@@ -34,19 +34,26 @@ it('reduces a large grid placeholder and preserves the media sources', async () 
     .toBuffer();
   const blurData = webpPrefix + inlinePoster.toString('base64');
   const primary = { ...video, id: 'primary', blurData };
-  const [result, unchangedPrimary] = await compactGridVideoPlaceholders(
-    [{ ...video, blurData }, primary],
-    primary.id,
-  );
-
-  expect(result).toMatchObject(video);
-  expect(unchangedPrimary).toBe(primary);
-  expect(result.blurData!.length).toBeLessThan(blurData.length);
-  const bytes = Buffer.from(result.blurData!.slice(webpPrefix.length), 'base64');
-  await expect(sharp(bytes).metadata()).resolves.toMatchObject({
-    width: 192,
-    height: 108,
-  });
+  const second = { ...video, id: 'same-loading-image', blurData };
+  const encode = jest.spyOn(sharp.prototype, 'toBuffer');
+  try {
+    const [[result, unchangedPrimary], [duplicate]] = await Promise.all([
+      compactGridVideoPlaceholders([{ ...video, blurData }, primary], primary.id),
+      compactGridVideoPlaceholders([second]),
+    ]);
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject(video);
+    expect(duplicate).toMatchObject({ ...second, blurData: result.blurData });
+    expect(unchangedPrimary).toBe(primary);
+    expect(result.blurData!.length).toBeLessThan(blurData.length);
+    const bytes = Buffer.from(result.blurData!.slice(webpPrefix.length), 'base64');
+    await expect(sharp(bytes).metadata()).resolves.toMatchObject({
+      width: 192,
+      height: 108,
+    });
+  } finally {
+    encode.mockRestore();
+  }
 });
 
 it('keeps the original fallback when the poster is unavailable or invalid', async () => {
