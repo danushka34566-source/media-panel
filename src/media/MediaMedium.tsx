@@ -219,8 +219,10 @@ function MediaMedium({
   const { shouldLoad: shouldLoadMediaImage, isInRange, isVisible } = useMediaPreload({
     ref,
     enabled: observeMediaPreload,
-    preloadAheadPx: 2400,
-    releaseBehindPx: 800,
+    // A large eager request window can leave dozens of posters queued after
+    // a fast jump. The deep grid keeps roughly one to two screens ahead.
+    preloadAheadPx: deferOffscreenMedia ? 1200 : 2400,
+    releaseBehindPx: deferOffscreenMedia ? 400 : 800,
     deferInitialMeasurement: true,
     trackViewport: true,
   });
