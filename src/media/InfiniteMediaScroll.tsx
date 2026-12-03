@@ -103,6 +103,7 @@ export default function InfiniteMediaScroll({
   cacheKey,
   initialOffset,
   itemsPerPage,
+  initialItemsPerPage = itemsPerPage,
   sortBy,
   sortWithPriority,
   excludeFromFeeds,
@@ -135,6 +136,7 @@ export default function InfiniteMediaScroll({
 }: {
   initialOffset: number
   itemsPerPage: number
+  initialItemsPerPage?: number
   sortBy?: SortBy
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
@@ -160,7 +162,7 @@ export default function InfiniteMediaScroll({
 } & MediaSetCategory) {
   const excludedIdsKey = excludeIds?.join(',') ?? 'none';
   const snapshotKey = JSON.stringify({
-    cacheKey, initialOffset, itemsPerPage, sortBy, sortWithPriority,
+    cacheKey, initialOffset, itemsPerPage, initialItemsPerPage, sortBy, sortWithPriority,
     excludeFromFeeds, query, camera, lens, tag, recipe, film, focal,
     album, category, contentType, performer, recent, studio, year,
     includeHiddenMedia, includeMissingStorageStatus, readPublicGridPage, useCachedMedia,
@@ -190,13 +192,15 @@ export default function InfiniteMediaScroll({
     const pageIndex = getSizeFromKey(keyWithSize);
     try {
       const options = {
-        offset: initialOffset + pageIndex * itemsPerPage,
+        offset: initialOffset + (pageIndex === 0
+          ? 0
+          : initialItemsPerPage + (pageIndex - 1) * itemsPerPage),
         sortBy,
         sortWithPriority,
         excludeFromFeeds,
         query,
         excludeIds,
-        limit: itemsPerPage,
+        limit: pageIndex === 0 ? initialItemsPerPage : itemsPerPage,
         hidden: includeHiddenMedia ? 'include' as const : 'exclude' as const,
         includeMissingStorageStatus,
         album, category, contentType, performer, recent, studio, year,
@@ -227,6 +231,7 @@ export default function InfiniteMediaScroll({
     query,
     excludeIds,
     initialOffset,
+    initialItemsPerPage,
     itemsPerPage,
     includeHiddenMedia,
     includeMissingStorageStatus,

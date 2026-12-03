@@ -122,7 +122,8 @@ describe('infinite media scroll restoration', () => {
       <InfiniteMediaScroll
         cacheKey="automatic-grid-through-the-end"
         initialOffset={0}
-        itemsPerPage={144}
+        itemsPerPage={864}
+        initialItemsPerPage={288}
         startImmediately
         autoLoadRemaining
         useCachedMedia={false}
@@ -134,7 +135,7 @@ describe('infinite media scroll restoration', () => {
     expect(screen.getByText('automatic-first')).toBeTruthy();
     expect(screen.getByText('automatic-next')).toBeTruthy();
     expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
-      .toEqual([[0, 144], [144, 144], [288, 144]]);
+      .toEqual([[0, 288], [288, 864], [1152, 864]]);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 

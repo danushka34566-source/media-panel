@@ -1,6 +1,6 @@
 'use client';
 
-import { GRID_METADATA_PAGE_SIZE, Media } from '.';
+import { GRID_METADATA_FIRST_PAGE_SIZE, GRID_METADATA_PAGE_SIZE, Media } from '.';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaGrid from './MediaGrid';
 import { ComponentProps, memo, useMemo } from 'react';
@@ -70,6 +70,7 @@ export default function MediaGridInfinite({
       initialOffset={initialPhotos?.length ? 0 : initialOffset}
       excludeIds={initialPhotos?.map(photo => photo.id)}
       itemsPerPage={GRID_METADATA_PAGE_SIZE}
+      initialItemsPerPage={GRID_METADATA_FIRST_PAGE_SIZE}
       coalescePages
       autoLoadRemaining
       readPublicGridPage
