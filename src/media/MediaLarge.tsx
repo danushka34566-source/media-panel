@@ -54,7 +54,7 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
-import useDelay from '@/utility/useDelay';
+import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
 import { useAppState } from '@/app/AppState';
 import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
@@ -204,12 +204,14 @@ const formatVideoLibraryLabel = (value?: string) =>
   value?.replaceAll('-', ' ');
 
 function FullVideoLoadingStatus({ buffering }: { buffering: boolean }) {
-  const showStatus = useDelay(350);
-  if (!showStatus) { return null; }
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 bottom-14 z-30 flex justify-center">
-      <span className="rounded bg-black/75 px-3 py-1 text-sm text-white">
-        {buffering ? 'Buffering video…' : 'Loading video…'}
+    <div
+      role="status"
+      aria-label={buffering ? 'Buffering video' : 'Loading video'}
+      className="pointer-events-none absolute inset-0 z-30 grid place-items-center"
+    >
+      <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-full bg-black/60 text-white">
+        <Spinner size={32} color="text" />
       </span>
     </div>
   );
@@ -331,19 +333,29 @@ export default function MediaLarge({
   const [hasDecodedPreviewFrame, setHasDecodedPreviewFrame] = useState(false);
   const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
   const setPreviewVideoElementRef = useCallback((video: HTMLVideoElement | null) => {
-    if (!video && previewVideoRef.current) {
-      releaseVideoElement(previewVideoRef.current);
+    const previous = previewVideoRef.current;
+    if (!video && previous) {
+      queueMicrotask(() => {
+        if (previewVideoRef.current !== previous) { releaseVideoElement(previous); }
+      });
     }
-    if (video && video !== previewVideoRef.current) {
-      setHasDecodedPreviewFrame(false);
-      setReadyPreviewSrc(undefined);
+    if (video) {
+      video.defaultMuted = true;
+      video.muted = true;
+      if (video !== previous && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        setHasDecodedPreviewFrame(false);
+        setReadyPreviewSrc(undefined);
+      }
     }
     previewVideoRef.current = video;
     if (!fullVideoRef.current) { videoRef.current = video; }
   }, []);
   const setFullVideoElementRef = useCallback((video: HTMLVideoElement | null) => {
-    if (!video && fullVideoRef.current) {
-      releaseVideoElement(fullVideoRef.current);
+    const previous = fullVideoRef.current;
+    if (!video && previous) {
+      queueMicrotask(() => {
+        if (fullVideoRef.current !== previous) { releaseVideoElement(previous); }
+      });
     }
     fullVideoRef.current = video;
     videoRef.current = video ?? previewVideoRef.current;
@@ -376,6 +388,8 @@ export default function MediaLarge({
   const [hasFullVideoPlaybackError, setHasFullVideoPlaybackError] = useState(false);
   const [hasStartedMainVideoPlayback, setHasStartedMainVideoPlayback] =
     useState(false);
+  const isStartingFullVideo = isFullVideoPlaying && !hasStartedMainVideoPlayback &&
+    !needsManualFullVideoPlay;
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
@@ -550,7 +564,9 @@ export default function MediaLarge({
     (!(broadcastDetailVideoPlayback || priority) || priorityPreviewAllowed);
   const previewSource = usePreviewSourceRecovery(
     previewSrc,
-    isVideo && previewsEnabled && !isFullVideoPlaying && !isVideoZoomOpen,
+    isVideo && !isVideoZoomOpen && (
+      isStartingFullVideo || (previewsEnabled && !isFullVideoPlaying)
+    ),
     ref,
   );
   const automaticPreviewSrc = previewSource.failed ? undefined : previewSource.src;
@@ -662,8 +678,6 @@ export default function MediaLarge({
     photo.url, shouldUseCompatibilityPlayback,
   ]);
 
-  const isStartingFullVideo = isFullVideoPlaying && !hasStartedMainVideoPlayback &&
-    !needsManualFullVideoPlay;
   const showManualFullVideoPlay = useCallback(() => {
     setNeedsManualFullVideoPlay(true);
   }, []);
@@ -917,13 +931,11 @@ export default function MediaLarge({
   });
   const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isAutomaticPreviewActive = !isVideoZoomOpen && isPreviewActive;
-  const shouldPlayAutomaticPreview = !isVideoZoomOpen && shouldPlayPreview;
+  const shouldPlayStartupPreview = Boolean(automaticPreviewSrc && isStartingFullVideo && !isVideoZoomOpen);
+  const shouldPlayAutomaticPreview = !isVideoZoomOpen && (shouldPlayPreview || shouldPlayStartupPreview);
   const shouldKeepPreviewVideo = Boolean(
     automaticPreviewSrc &&
-    previewsEnabled &&
-    (isFullVideoPlaying
-      ? hasDecodedPreviewFrame && !isFullVideoFrameReady
-      : shouldRenderPreview),
+    (shouldPlayStartupPreview || (previewsEnabled && !isFullVideoPlaying && shouldRenderPreview)),
   );
   useEffect(() => {
     if (!broadcastDetailVideoPlayback || isPreviewActive || !ref.current) {
@@ -990,7 +1002,7 @@ export default function MediaLarge({
 
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,
-    active: isVideo && !isFullVideoPlaying && shouldPlayAutomaticPreview,
+    active: isVideo && shouldPlayAutomaticPreview,
     recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
       !isFullVideoPlaying,
     src: automaticPreviewSrc,
@@ -1668,9 +1680,9 @@ export default function MediaLarge({
                       !isFullVideoElement &&
                         !broadcastDetailVideoPlayback &&
                         !(isAutomaticPreviewReady ||
-                          (isFullVideoPlaying && hasDecodedPreviewFrame)) &&
+                          (shouldPlayStartupPreview && hasDecodedPreviewFrame)) &&
                         'opacity-0',
-                      isFullVideoElement && !isFullVideoFrameReady &&
+                      isFullVideoElement && (!isFullVideoFrameReady || isStartingFullVideo) &&
                         !needsManualFullVideoPlay && 'opacity-0 pointer-events-none',
                     )}
                     key={[
@@ -1685,8 +1697,7 @@ export default function MediaLarge({
                         : automaticPreviewSrc}
                     style={{ aspectRatio: mediaAspectRatio }}
                     playsInline
-                    autoPlay={!isFullVideoElement && shouldPlayAutomaticPreview &&
-                      !isFullVideoPlaying}
+                    autoPlay={!isFullVideoElement && shouldPlayAutomaticPreview}
                     muted={!isFullVideoElement}
                     loop={!isFullVideoElement}
                     controls={isFullVideoElement}
@@ -1851,7 +1862,7 @@ export default function MediaLarge({
               preload="metadata"
             />
           )}
-          {isVideo && (isStartingFullVideo || isFullVideoBuffering) &&
+          {isVideo && (isStartingFullVideo || isFullVideoBuffering) && !isVideoZoomOpen &&
             <FullVideoLoadingStatus buffering={isFullVideoBuffering} />}
           {isVideo && needsManualFullVideoPlay && isFullVideoPlaying &&
             !hasStartedMainVideoPlayback &&
@@ -1893,8 +1904,6 @@ export default function MediaLarge({
                   const video = startFullVideo();
                   if (!video) { return; }
                   const attempt = fullVideoAttemptRef.current;
-                  // Keep the preview frame visible while freeing its decoder.
-                  previewVideoRef.current?.pause();
                   const result = await VideoPlaybackManager.requestPlay(video, {
                     preferPiP: VideoPlaybackManager.isPiPActive(),
                     preserveVideoUntilPlaying: previewVideoRef.current,

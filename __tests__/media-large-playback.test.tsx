@@ -57,6 +57,44 @@ it('offers Document PiP and requests its window on the original click', async ()
   }
 });
 
+it('keeps a moving preview under a centered spinner until the full video plays', async () => {
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  play.mockClear();
+  const { container } = render(<MediaLarge
+    photo={{ ...photo, previewUrl: '/preview.mp4' }}
+    showTitle={false}
+    preloadFullVideoDownload={false}
+    resolveOptimizedPlaybackUrl={false}
+  />);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+
+  const preview = container.querySelector<HTMLVideoElement>('video[src="/preview.mp4"]')!;
+  const full = container.querySelector<HTMLVideoElement>('video[controls]')!;
+  expect(preview).not.toBeNull();
+  expect(preview.autoplay && preview.muted).toBe(true);
+  expect(play.mock.instances).toContain(preview);
+  const loading = screen.getByRole('status', { name: 'Loading video' });
+  expect(loading.textContent).toBe('');
+  expect(loading.querySelector('svg')).not.toBeNull();
+  expect(full.classList.contains('opacity-0')).toBe(true);
+
+  fireEvent.loadedData(full);
+  expect(full.classList.contains('opacity-0')).toBe(true);
+  expect(container.querySelector('video[src="/preview.mp4"]')).toBe(preview);
+
+  Object.defineProperty(full, 'paused', { value: false });
+  Object.defineProperty(full, 'readyState', { value: HTMLMediaElement.HAVE_FUTURE_DATA });
+  fireEvent.playing(full);
+  expect(screen.queryByRole('status', { name: 'Loading video' })).toBeNull();
+  expect(container.contains(preview)).toBe(false);
+  expect(full.classList.contains('opacity-0')).toBe(false);
+
+  fireEvent.waiting(full);
+  expect(screen.getByRole('status', { name: 'Buffering video' }).textContent).toBe('');
+  fireEvent.playing(full);
+  expect(screen.queryByRole('status', { name: 'Buffering video' })).toBeNull();
+});
+
 it('ignores an obsolete play rejection after retrying the same URL', async () => {
   jest.useFakeTimers();
   let rejectInitialPlay!: (error: Error) => void;
