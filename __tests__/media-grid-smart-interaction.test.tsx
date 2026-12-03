@@ -41,11 +41,13 @@ describe('grid Smart preview input', () => {
     jest.useRealTimers();
   });
 
-  const setup = () => {
-    const view = render(<MediaGrid photos={media} />);
-    const cards = media.map(({ id }, index) => {
+  const setup = (photos = media, columns = 1) => {
+    const view = render(<MediaGrid photos={photos} />);
+    const cards = photos.map(({ id }, index) => {
       const tile = view.getByTestId(id);
-      Object.defineProperty(tile.parentElement!.parentElement, 'offsetTop', { value: index * 100 });
+      Object.defineProperty(tile.parentElement!.parentElement, 'offsetTop', {
+        value: Math.floor(index / columns) * 100,
+      });
       return tile;
     });
     const playing = () => cards.filter(card => card.dataset.playing === 'true')
@@ -98,6 +100,22 @@ describe('grid Smart preview input', () => {
     fireEvent.touchStart(cards[3], { touches: [{ clientX: 10, clientY: 300 }] });
     nextFrame();
     expect(playing()).toEqual(['c', 'd', 'e']);
+  });
+
+  it('keeps adjacent touch rows selected across a render batch boundary', () => {
+    const photos = Array.from({ length: 80 }, (_, index) => ({ id: String(index) }) as Media);
+    const { cards, playing } = setup(photos, 2);
+    hitTest.mockReturnValue(cards[71]);
+    fireEvent.touchStart(cards[71], { touches: [{ clientX: 10, clientY: 100 }] });
+    nextFrame();
+    expect(playing()).toEqual(['68', '69', '70', '71', '72', '73']);
+
+    hitTest.mockReturnValue(cards[72]);
+    fireEvent.touchMove(cards[71], { touches: [{ clientX: 10, clientY: 200 }] });
+    nextFrame();
+    expect(playing()).toEqual(['70', '71', '72', '73', '74', '75']);
+    expect(cards[71].dataset.focused).toBe('false');
+    expect(cards[72].dataset.focused).toBe('true');
   });
 });
 

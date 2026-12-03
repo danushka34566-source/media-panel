@@ -32,6 +32,7 @@ const INITIAL_FEED_IMAGE_COUNT = 12;
 const FIRST_GRID_BATCH_SIZE = 48;
 const GRID_RENDER_BATCH_SIZE = 72;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
+const EMPTY_PREVIEW_IDS = new Set<string>();
 type PreviewPoint = { x: number, y: number };
 
 const findPreviewCardAtPoint = (x: number, y: number) => {
@@ -113,17 +114,18 @@ const GridTileBatch = memo(function GridTileBatch({
   });
 }, (previous, next) => {
   if (previous.renderTile !== next.renderTile || previous.offset !== next.offset ||
-      previous.photos.length !== next.photos.length) { return false; }
+      previous.photos.length !== next.photos.length ||
+      previous.focusedPreviewId !== next.focusedPreviewId ||
+      previous.smartPreviewIds.size !== next.smartPreviewIds.size ||
+      (previous.smartPreviewIds.size > 0 &&
+        previous.isTouchSelection !== next.isTouchSelection)) { return false; }
   const categories = Object.keys(previous.categories) as (keyof MediaSetCategory)[];
   return categories.length === Object.keys(next.categories).length &&
     categories.every(key => previous.categories[key] === next.categories[key]) &&
-    previous.photos.every((photo, index) => {
-      if (photo !== next.photos[index]) { return false; }
-      const wasSelected = previous.smartPreviewIds.has(photo.id);
-      return wasSelected === next.smartPreviewIds.has(photo.id) &&
-        (!wasSelected || previous.isTouchSelection === next.isTouchSelection) &&
-        (previous.focusedPreviewId === photo.id) === (next.focusedPreviewId === photo.id);
-    });
+    (previous.photos === next.photos ||
+      previous.photos.every((photo, index) => photo === next.photos[index])) &&
+    (previous.smartPreviewIds === next.smartPreviewIds ||
+      [...previous.smartPreviewIds].every(id => next.smartPreviewIds.has(id)));
 });
 
 export default function MediaGrid({
@@ -214,7 +216,23 @@ export default function MediaGrid({
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
   const mousePreviewPointRef = useRef<PreviewPoint | undefined>(undefined);
-  const gridMediaIds = useMemo(() => new Set(photos.map(photo => photo.id)), [photos]);
+  const batchByMediaId = useMemo(() => new Map(photos.map((photo, index) => [
+    photo.id, Math.floor(index / GRID_RENDER_BATCH_SIZE),
+  ])), [photos]);
+  const smartPreviewIdsByBatch = useMemo(() => {
+    const selections = new Map<number, Set<string>>();
+    for (const id of smartPreviewIds) {
+      const batch = batchByMediaId.get(id);
+      if (batch === undefined) { continue; }
+      const ids = selections.get(batch) ?? new Set<string>();
+      ids.add(id);
+      selections.set(batch, ids);
+    }
+    return selections;
+  }, [batchByMediaId, smartPreviewIds]);
+  const focusedBatch = focusedPreviewId === undefined
+    ? undefined
+    : batchByMediaId.get(focusedPreviewId);
   const smartActivationFrameRef = useRef<number | undefined>(undefined);
   const pendingSmartCardRef = useRef<{
     getCard: () => HTMLElement | null | undefined
@@ -252,7 +270,7 @@ export default function MediaGrid({
         event as CustomEvent<SmartPreviewActivationDetail>
       ).detail;
       if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
-      const nextIds = new Set(activeIds.filter(id => gridMediaIds.has(id)));
+      const nextIds = new Set(activeIds.filter(id => batchByMediaId.has(id)));
       setSmartSelection(current => (
         current.isTouchSelection === isTouchSelection &&
         current.ids.size === nextIds.size &&
@@ -264,7 +282,7 @@ export default function MediaGrid({
       SMART_PREVIEW_ACTIVATION_EVENT,
       syncActivePreviews,
     );
-  }, [gridMediaIds]);
+  }, [batchByMediaId]);
   const queueSmartRows = useCallback((
     getCard: () => HTMLElement | null | undefined,
     includeAdjacentRows: boolean,
@@ -501,9 +519,9 @@ export default function MediaGrid({
             offset={index * GRID_RENDER_BATCH_SIZE}
             categories={categories}
             renderTile={renderTile}
-            smartPreviewIds={smartPreviewIds}
+            smartPreviewIds={smartPreviewIdsByBatch.get(index) ?? EMPTY_PREVIEW_IDS}
             isTouchSelection={isTouchSelection}
-            focusedPreviewId={focusedPreviewId}
+            focusedPreviewId={focusedBatch === index ? focusedPreviewId : undefined}
           />
         ))}
         {additionalTile && <div key="more">{additionalTile}</div>}
