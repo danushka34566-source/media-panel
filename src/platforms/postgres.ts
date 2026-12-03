@@ -4,7 +4,7 @@ import {
   POSTGRES_SSL_ENABLED,
 } from '@/app/config';
 import { removeParamsFromUrl } from '@/utility/url';
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
 
 const SUPABASE_LOCK_LEASE_MS = 10 * 60 * 1000;
 const SUPABASE_LOCK_RENEW_MS = 60 * 1000;
@@ -15,7 +15,7 @@ const SUPABASE_TRANSACTION_POOL_IDLE_MS = 60_000;
 const usesSupabaseTransactionPool = POSTGRES_PROVIDER === 'supabase' &&
   new URL(ACTIVE_POSTGRES_URL).port === '6543';
 
-const pool = new Pool({
+const poolOptions: PoolConfig = {
   // Keep the app-to-pooler socket warm between page visits. Supavisor returns
   // the database connection to its own pool after each transaction.
   ...(usesSupabaseTransactionPool && {
@@ -35,13 +35,27 @@ const pool = new Pool({
       ? { rejectUnauthorized: false }
       : true,
   },
-});
+};
 
-pool.on('error', (error: Error & { code?: string }) => {
-  // pg has already removed the failed idle client. Keep serving requests so
-  // the pool can establish a fresh connection on the next read.
-  console.warn('Idle Postgres connection closed', error.code ?? error.name);
-});
+const createPool = () => {
+  const pool = new Pool(poolOptions);
+  pool.on('error', (error: Error & { code?: string }) => {
+    // pg removes failed idle clients and reconnects on demand.
+    console.warn('Idle Postgres connection closed', error.code ?? error.name);
+  });
+  return pool;
+};
+
+// A self-hosted Next.js process can load separate copies of this module for
+// Proxy and route rendering. Share sockets, while each bundle still runs its
+// own authorization and queries. Separate Node processes retain their own pool.
+const registry = globalThis as typeof globalThis & {
+  __mediaPanelPostgresPools?: Map<string, Pool>
+};
+const pools: Map<string, Pool> = registry.__mediaPanelPostgresPools ??= new Map();
+const poolKey = JSON.stringify(poolOptions);
+const pool = pools.get(poolKey) ?? createPool();
+pools.set(poolKey, pool);
 
 export type Primitive =
   | string
