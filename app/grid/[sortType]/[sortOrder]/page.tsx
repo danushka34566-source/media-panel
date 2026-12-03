@@ -4,7 +4,7 @@ import { Metadata } from 'next/types';
 import { cache } from 'react';
 import MediaGridPage from '@/media/MediaGridPage';
 import { getDataForCategoriesCached } from '@/category/cache';
-import { getMediaPageCached, getMediaMetaCached } from '@/media/cache';
+import { getGridMediaPageCached, getMediaMetaCached } from '@/media/cache';
 import type { SortBy, SortProps } from '@/media/sort';
 import { getSortOptionsFromParams } from '@/media/sort/path';
 import { getFeedQueryOptions } from '@/feed';
@@ -12,7 +12,7 @@ import { getFeedQueryOptions } from '@/feed';
 export const maxDuration = 60;
 
 const getMediaPage = cache((sortBy: SortBy, sortWithPriority: boolean) =>
-  getMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy, sortWithPriority })));
+  getGridMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy, sortWithPriority })));
 
 export async function generateMetadata({
   params,

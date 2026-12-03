@@ -45,6 +45,16 @@ type NavigatorWithCapabilities = Navigator & {
 }
 
 const entries = new Map<string, PreviewEntry>();
+const nearbyEntries = new Set<PreviewEntry>();
+const mountedEntries = new Set<PreviewEntry>();
+
+const syncNearbyEntry = (entry: PreviewEntry) => {
+  if (entry.intersectionRatio > 0 || (entry.preloadEnabled && entry.isInPreloadRange)) {
+    nearbyEntries.add(entry);
+  } else {
+    nearbyEntries.delete(entry);
+  }
+};
 const idsByElement = new WeakMap<Element, string>();
 let observer: IntersectionObserver | undefined;
 let preloadObserver: IntersectionObserver | undefined;
@@ -185,6 +195,8 @@ const isInPreviewPreloadRange = (
 const setPreviewMounted = (entry: PreviewEntry, mounted: boolean) => {
   if (entry.isMounted === mounted) { return; }
   entry.isMounted = mounted;
+  if (mounted) { mountedEntries.add(entry); }
+  else { mountedEntries.delete(entry); }
   entry.setMounted(mounted);
 };
 
@@ -211,7 +223,7 @@ const updateActivePreviews = (
     document.hidden ||
     !allowGeneratedVideoPreview
   ) {
-    entries.forEach(entry => {
+    mountedEntries.forEach(entry => {
       entry.isPrepared = false;
       requestPreviewPlayback(entry, false);
       setPreviewMounted(entry, false);
@@ -227,7 +239,7 @@ const updateActivePreviews = (
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
-  const warmCandidates = [...entries.values()]
+  const warmCandidates = [...nearbyEntries]
     .filter(entry => entry.preloadEnabled &&
       !entry.mountOnlyWhenVisible &&
       Boolean(entry.preloadUrl) &&
@@ -254,7 +266,7 @@ const updateActivePreviews = (
   const sequenceActiveEntries = new Set<PreviewEntry>();
   const sequencePreparationCandidates: PreviewEntry[] = [];
   const sequenceGroups = new Map<string, PreviewEntry[]>();
-  entries.forEach(entry => {
+  nearbyEntries.forEach(entry => {
     if (!entry.sequenceStartup || !entry.activeGroupId || !canActivate(entry)) {
       return;
     }
@@ -305,7 +317,9 @@ const updateActivePreviews = (
   warmCandidates.filter(entry => entry.sequenceStartup)
     .slice(0, gridWarmSlots)
     .forEach(entry => warmEntries.add(entry));
-  entries.forEach(entry => {
+  // Reconcile nearby cards plus the previous decoder owners so a card
+  // leaving the viewport releases its slot on the same update.
+  new Set([...nearbyEntries, ...mountedEntries]).forEach(entry => {
     const isSequenced = entry.sequenceStartup && Boolean(entry.activeGroupId);
     const shouldBeActive = canActivate(entry) && (
       !isSequenced || sequenceActiveEntries.has(entry)
@@ -351,6 +365,7 @@ const getObserver = () => {
         entry.intersectionRatio = observerEntry.isIntersecting
           ? observerEntry.intersectionRatio
           : 0;
+        syncNearbyEntry(entry);
       }
     });
     updateActivePreviews();
@@ -370,7 +385,10 @@ const getPreloadObserver = () => {
     observerEntries.forEach(observerEntry => {
       const id = idsByElement.get(observerEntry.target);
       const entry = id ? entries.get(id) : undefined;
-      if (entry) { entry.isInPreloadRange = observerEntry.isIntersecting; }
+      if (entry) {
+        entry.isInPreloadRange = observerEntry.isIntersecting;
+        syncNearbyEntry(entry);
+      }
     });
     scheduleActivePreviewUpdate();
   }, {
@@ -426,6 +444,7 @@ const refreshViewportIntersections = () => {
       entry.element,
       geometryCache,
     );
+    syncNearbyEntry(entry);
   });
   updateActivePreviews(geometryCache);
 };
@@ -450,7 +469,7 @@ const onPageHide = () => {
     window.cancelAnimationFrame(activePreviewUpdateFrame);
     activePreviewUpdateFrame = undefined;
   }
-  entries.forEach(entry => {
+  mountedEntries.forEach(entry => {
     entry.isPrepared = false;
     requestPreviewPlayback(entry, false);
     setPreviewMounted(entry, false);
@@ -526,6 +545,7 @@ const attachGlobalListeners = () => {
 const detachGlobalListeners = () => {
   if (!areGlobalListenersAttached || entries.size > 0) { return; }
   areGlobalListenersAttached = false;
+  cancelScheduledViewportRefresh();
   if (activePreviewUpdateFrame !== undefined) {
     window.cancelAnimationFrame(activePreviewUpdateFrame);
     activePreviewUpdateFrame = undefined;
@@ -663,26 +683,24 @@ export default function useVideoPreviewLifecycle({
     entries.set(id, entry);
     idsByElement.set(element, id);
     attachGlobalListeners();
-    // IntersectionObserver callbacks are asynchronous. Set the initial state
-    // synchronously so visible full-list cards can mount their previews on the
-    // first paint instead of waiting for a later scroll or observer callback.
-    releaseStaleFullVideoPlayback();
-    const geometryCache: PreviewGeometryCache = new Map();
-    entry.intersectionRatio = isInViewport(element, geometryCache) ? 1 : 0;
-    entry.isInPreloadRange = isInPreviewPreloadRange(element, geometryCache);
-    // Small lists benefit from immediate activation (and avoid a blank first
-    // frame). Once a detail/full page has many cards, defer repeated geometry
-    // scans to one frame instead of doing O(n²) work during mount.
-    if (entries.size <= 20) {
+    const viewportObserver = getObserver();
+    // Keep first-viewport startup immediate. Deep batches use the browser's
+    // observer geometry instead of forcing layout once per newly added card.
+    if (entries.size <= 20 || !viewportObserver) {
+      releaseStaleFullVideoPlayback();
+      const geometryCache: PreviewGeometryCache = new Map();
+      entry.intersectionRatio = isInViewport(element, geometryCache) ? 1 : 0;
+      entry.isInPreloadRange = preloadEnabled &&
+        isInPreviewPreloadRange(element, geometryCache);
+      syncNearbyEntry(entry);
       updateActivePreviews(geometryCache);
-    } else {
-      scheduleActivePreviewUpdate();
     }
-    getObserver()?.observe(element);
-    getPreloadObserver()?.observe(element);
+    viewportObserver?.observe(element);
+    if (preloadEnabled) { getPreloadObserver()?.observe(element); }
     return () => {
       if (exitFrame.current !== undefined) {
         cancelAnimationFrame(exitFrame.current);
+        exitFrame.current = undefined;
       }
       setPreviewMounted(entry, false);
       requestPreviewPlayback(entry, false);
@@ -691,9 +709,10 @@ export default function useVideoPreviewLifecycle({
       preloadObserver?.unobserve(element);
       idsByElement.delete(element);
       entries.delete(id);
+      nearbyEntries.delete(entry);
       if (entryRef.current === entry) { entryRef.current = undefined; }
       detachGlobalListeners();
-      scheduleActivePreviewUpdate();
+      if (entries.size > 0) { scheduleActivePreviewUpdate(); }
     };
   }, [
     activationKey,
@@ -719,6 +738,7 @@ export default function useVideoPreviewLifecycle({
       // delivers its update. Check just this card so it can start this frame.
       const geometryCache: PreviewGeometryCache = new Map();
       entry.intersectionRatio = isInViewport(entry.element, geometryCache) ? 1 : 0;
+      syncNearbyEntry(entry);
       if (entry.intersectionRatio > 0 && entry.isMounted) {
         // A warm mount may still be waiting in a React transition.
         entry.setMounted(true);
@@ -737,7 +757,7 @@ export default function useVideoPreviewLifecycle({
     activationId: previewState.activationId,
     markPrepared: () => {
       const entry = entryRef.current;
-      if (!entry) { return false; }
+      if (!entry?.isMounted) { return false; }
       if (entry.isPrepared) { return entry.isActive; }
       entry.isPrepared = true;
       const capabilities = getCurrentDeviceCapabilities();

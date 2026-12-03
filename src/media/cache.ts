@@ -7,6 +7,7 @@ import {
 import {
   getMedia,
   getMediaPage,
+  type MediaPage,
   getUniqueCategories,
   getUniqueCameras,
   getUniquePerformers,
@@ -57,7 +58,7 @@ import {
   PREFIX_ALBUM,
 } from '@/app/path';
 import { createLensKey } from '@/lens';
-import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
+import { BLUR_ENABLED, USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { getDisplayTranscodeStatus } from './processing-status';
 import { getRelatedMediaWindow } from './related-media-window';
 
@@ -270,15 +271,31 @@ export function getMediaCached(
   )().then(parseCachedMediaItemsDates);
 }
 
+const parseCachedMediaPage = ({ photos, hasMore }: MediaPage) => ({
+  photos: parseCachedMediaItemsDates(photos),
+  hasMore,
+});
+
 export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
   unstable_cache(
     () => getMediaPage(options),
     [KEY_MEDIA, 'page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
-  )().then(({ photos, hasMore }) => ({
-    photos: parseCachedMediaItemsDates(photos),
-    hasMore,
-  }));
+  )().then(parseCachedMediaPage);
+
+export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
+  unstable_cache(
+    async () => {
+      const page = await getMediaPage(options);
+      if (!BLUR_ENABLED) { return page; }
+      const photos = await import('./grid-video-placeholders')
+        .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(page.photos))
+        .catch(() => page.photos);
+      return { ...page, photos };
+    },
+    [KEY_MEDIA, 'grid-page', ...getMediaCacheKeys(options)],
+    getCacheOptions(getMediaCacheTags(options)),
+  )().then(parseCachedMediaPage);
 
 export const getMediaNearIdCached = (
   photoId: string,
@@ -323,11 +340,12 @@ export const getMediaNearIdCached = (
         },
       );
       const { photo, photos: currentPhotos } = resolved;
+      const parsedPhotos = parseCachedMediaItemsDates(currentPhotos);
       return {
         photo: photo ? parseCachedMediaDates(photo) : undefined,
-        photos: parseCachedMediaItemsDates(currentPhotos),
+        photos: parsedPhotos,
         photosGrid: getRelatedMediaWindow(
-          currentPhotos,
+          parsedPhotos,
           photoId,
           RELATED_GRID_MEDIA_TO_SHOW,
         ),

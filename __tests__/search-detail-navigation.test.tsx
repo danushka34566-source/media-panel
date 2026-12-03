@@ -4,7 +4,7 @@ import MediaPage, { generateMetadata } from '../app/[photoId]/page';
 import SearchPage from '../app/search/page';
 import { pathForMedia } from '@/app/path';
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
-import type { Media } from '@/media';
+import { formattedDateRangeForMedia, type Media } from '@/media';
 import { getMediaNearIdCached } from '@/media/cache';
 import { getMedia, getMediaMeta } from '@/media/query';
 import type { SortBy } from '@/media/sort';
@@ -20,7 +20,7 @@ jest.mock('../src/media', () => ({
   RELATED_GRID_MEDIA_TO_SHOW: 3,
   descriptionForMedia: () => 'Media description',
   downloadFileNameForMedia: () => '',
-  formattedDateRangeForMedia: () => ({}),
+  formattedDateRangeForMedia: jest.fn(() => ({})),
   getDisplayTranscodeStatus: () => undefined,
   getMediaPreviewUrl: () => undefined,
   getNextMedia: (current: Media, photos: Media[]) =>
@@ -192,6 +192,7 @@ it('renders the detail before neighbours and adds navigation without replacing i
   expectSearchLink('Swipe previous', previous.id);
   expectSearchLink('Swipe next', next.id);
   expectSearchLink('next', next.id);
+  expect(formattedDateRangeForMedia).toHaveBeenLastCalledWith([selected], undefined);
 });
 
 it('keeps normal detail navigation for a blank search query', async () => {

@@ -22,6 +22,7 @@ export const isLocalAuditReadApiPath = (pathname: string) =>
   pathname === '/api/auth/session' ||
   pathname === '/api/site-info' ||
   pathname === '/api/media/full-video' ||
+  pathname === '/api/media/grid-page' ||
   /^\/api\/subtitles\/[a-zA-Z0-9_-]+$/.test(pathname);
 
 export const createLocalAuditSession = (): Session => ({

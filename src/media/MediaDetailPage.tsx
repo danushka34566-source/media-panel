@@ -190,23 +190,27 @@ export default function MediaDetailPage({
     recipe,
     focal,
   };
+  const getAdjacentMedia = (photos: Media[]) => ({
+    previous: getPreviousMedia(photo, photos),
+    next: getNextMedia(photo, photos),
+  });
   const getSwipePaths = ({ photos, sortBy, query }: DetailNavigation) => {
-    const previousMedia = getPreviousMedia(photo, photos);
-    const nextMedia = getNextMedia(photo, photos);
+    const { previous, next } = getAdjacentMedia(photos);
     const pathOptions = { sortBy, query, ...categoryPathParams };
     return {
-      swipePreviousPath: previousMedia
-        ? pathForMedia({ photo: previousMedia, ...pathOptions })
+      swipePreviousPath: previous
+        ? pathForMedia({ photo: previous, ...pathOptions })
         : undefined,
-      swipeNextPath: nextMedia
-        ? pathForMedia({ photo: nextMedia, ...pathOptions })
+      swipeNextPath: next
+        ? pathForMedia({ photo: next, ...pathOptions })
         : undefined,
     };
   };
   const renderTitleHeader = ({ photos, sortBy, query }: DetailNavigation) =>
     <MediaHeader
       selectedMedia={photo}
-      photos={photos}
+      photos={[photo]}
+      adjacentMedia={getAdjacentMedia(photos)}
       sortBy={sortBy}
       query={query}
       recipe={recipe}

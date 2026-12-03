@@ -3,7 +3,7 @@
 import { INFINITE_SCROLL_GRID_MULTIPLE, Media } from '.';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaGrid from './MediaGrid';
-import { ComponentProps, useMemo } from 'react';
+import { ComponentProps, memo, useMemo } from 'react';
 import { SortBy } from './sort';
 
 const combineUniqueMedia = (initial: Media[], loaded: Media[]) => {
@@ -15,21 +15,19 @@ const combineUniqueMedia = (initial: Media[], loaded: Media[]) => {
   });
 };
 
-function InfiniteMediaGridResults({
+const EMPTY_INITIAL_MEDIA: Media[] = [];
+
+const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   initialPhotos,
   photos,
   sortBy,
   query,
-  canStart,
-  onLastMediaVisible,
   ...categories
 }: {
   initialPhotos: Media[]
   photos: Media[]
   sortBy?: SortBy
   query?: string
-  canStart?: boolean
-  onLastMediaVisible?: () => void
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
   const combinedPhotos = useMemo(
     () => combineUniqueMedia(initialPhotos, photos),
@@ -40,10 +38,8 @@ function InfiniteMediaGridResults({
     ...categories,
     sortBy,
     query,
-    canStart,
-    onLastMediaVisible,
   }} />;
-}
+});
 
 export default function MediaGridInfinite({
   cacheKey,
@@ -53,7 +49,6 @@ export default function MediaGridInfinite({
   sortWithPriority,
   excludeFromFeeds,
   query,
-  canStart,
   ...categories
 }: {
   cacheKey: string
@@ -76,6 +71,7 @@ export default function MediaGridInfinite({
       excludeIds={initialPhotos?.map(photo => photo.id)}
       itemsPerPage={INFINITE_SCROLL_GRID_MULTIPLE}
       coalescePages
+      readPublicGridPage
       startImmediately
       sortBy={sortBy}
       sortWithPriority={sortWithPriority}
@@ -89,15 +85,13 @@ export default function MediaGridInfinite({
       restoreCachedPagesOnRemount
       {...categories}
     >
-      {({ key, photos, onLastMediaVisible }) => <InfiniteMediaGridResults
+      {({ key, photos }) => <InfiniteMediaGridResults
         key={key}
-        initialPhotos={initialPhotos ?? []}
+        initialPhotos={initialPhotos ?? EMPTY_INITIAL_MEDIA}
         photos={photos}
         {...categories}
         sortBy={sortBy}
         query={query}
-        canStart={canStart}
-        onLastMediaVisible={onLastMediaVisible}
       />}
     </InfiniteMediaScroll>
   );

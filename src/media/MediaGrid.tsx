@@ -4,11 +4,10 @@ import { Media } from '.';
 import { MediaSetCategory } from '../category';
 import MediaMedium from './MediaMedium';
 import { clsx } from 'clsx/lite';
-import AnimateItems from '@/components/AnimateItems';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { Fragment, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -22,13 +21,16 @@ import {
   DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
   type DetailMainVideoPlayback,
 } from './detail-video-playback';
-import PersonalFavoriteButton from './PersonalFavoriteButton';
+import { GridFavoriteIndicator } from './PersonalFavoriteButton';
+import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
 const INITIAL_FEED_IMAGE_COUNT = 12;
+const FIRST_GRID_BATCH_SIZE = 48;
+const GRID_RENDER_BATCH_SIZE = 72;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 type PreviewPoint = { x: number, y: number };
 
@@ -76,6 +78,54 @@ const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
   return cards;
 };
 
+type GridTileRenderer = (
+  photo: Media,
+  index: number,
+  categories: MediaSetCategory,
+  isSmartSelected: boolean,
+  isTouchSelected: boolean,
+  isFocused: boolean,
+) => ReactNode;
+
+const GridTileBatch = memo(function GridTileBatch({
+  photos,
+  offset,
+  categories,
+  renderTile,
+  smartPreviewIds,
+  isTouchSelection,
+  focusedPreviewId,
+}: {
+  photos: Media[]
+  offset: number
+  categories: MediaSetCategory
+  renderTile: GridTileRenderer
+  smartPreviewIds: Set<string>
+  isTouchSelection: boolean
+  focusedPreviewId?: string
+}) {
+  return photos.map((photo, index) => {
+    const isSelected = smartPreviewIds.has(photo.id);
+    return renderTile(
+      photo, offset + index, categories, isSelected,
+      isTouchSelection && isSelected, focusedPreviewId === photo.id,
+    );
+  });
+}, (previous, next) => {
+  if (previous.renderTile !== next.renderTile || previous.offset !== next.offset ||
+      previous.photos.length !== next.photos.length) { return false; }
+  const categories = Object.keys(previous.categories) as (keyof MediaSetCategory)[];
+  return categories.length === Object.keys(next.categories).length &&
+    categories.every(key => previous.categories[key] === next.categories[key]) &&
+    previous.photos.every((photo, index) => {
+      if (photo !== next.photos[index]) { return false; }
+      const wasSelected = previous.smartPreviewIds.has(photo.id);
+      return wasSelected === next.smartPreviewIds.has(photo.id) &&
+        (!wasSelected || previous.isTouchSelection === next.isTouchSelection) &&
+        (previous.focusedPreviewId === photo.id) === (next.focusedPreviewId === photo.id);
+    });
+});
+
 export default function MediaGrid({
   photos,
   selectedMedia,
@@ -85,7 +135,6 @@ export default function MediaGrid({
   className,
   classNameMedia,
   animate = true,
-  canStart,
   additionalTile,
   small,
   selectable = true,
@@ -96,8 +145,6 @@ export default function MediaGrid({
   sequenceVideoPreviewStartup = true,
   enableVideoPreviews = true,
   animateOnFirstLoadOnly,
-  onLastMediaVisible,
-  onAnimationComplete,
   ...categories
 }: {
   photos: Media[]
@@ -108,7 +155,6 @@ export default function MediaGrid({
   className?: string
   classNameMedia?: string
   animate?: boolean
-  canStart?: boolean
   additionalTile?: ReactNode
   small?: boolean
   selectable?: boolean
@@ -119,14 +165,45 @@ export default function MediaGrid({
   sequenceVideoPreviewStartup?: boolean
   enableVideoPreviews?: boolean
   animateOnFirstLoadOnly?: boolean
-  onLastMediaVisible?: () => void
-  onAnimationComplete?: () => void
 } & MediaSetCategory) {
   const {
+    hasLoadedWithAnimations,
     isGridHighDensity,
     isWideGrid,
     videoPreviewMode = 'smart',
   } = useAppState();
+  const shouldAnimate = animate &&
+    !(animateOnFirstLoadOnly && hasLoadedWithAnimations);
+  const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
+  const observeEntrance = useCallback((element: HTMLDivElement | null) => {
+    if (!shouldAnimate || !element ||
+      element.hasAttribute('data-media-grid-enter') ||
+      typeof IntersectionObserver === 'undefined') { return; }
+    const observer = entranceObserverRef.current ??= new IntersectionObserver(entries => {
+      let staggerIndex = 0;
+      for (const entry of entries) {
+        if (!entry.isIntersecting || !(entry.target instanceof HTMLElement)) { continue; }
+        const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
+          MEDIA_ENTRANCE_STAGGER_DELAY;
+        entry.target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
+        entry.target.setAttribute('data-media-grid-enter', '');
+        entranceObserverRef.current?.unobserve(entry.target);
+      }
+    });
+    observer.observe(element);
+    return () => observer.unobserve(element);
+  }, [shouldAnimate]);
+  const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+  const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
+  const favorites = useMemo(() => new Set(isUserSignedIn ? favoriteIds : undefined), [
+    favoriteIds, isUserSignedIn,
+  ]);
+  const tileBatches = useMemo(() => Array.from(
+    { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
+    (_, index) => photos.slice(
+      index * GRID_RENDER_BATCH_SIZE, (index + 1) * GRID_RENDER_BATCH_SIZE,
+    ),
+  ), [photos]);
   const [smartSelection, setSmartSelection] = useState({
     ids: new Set<string>(),
     isTouchSelection: false,
@@ -217,7 +294,7 @@ export default function MediaGrid({
         : Array.from(grid.querySelectorAll<HTMLElement>(
           '[data-media-smart-preview-card]',
         ));
-      // Framer Motion transforms each wrapper during entrance animations, so
+      // Entrance animations transform wrappers temporarily, so
       // viewport coordinates can temporarily split one visual row. offsetTop
       // on the direct grid child is stable because transforms do not affect
       // layout. Scope the scan to this grid to avoid remeasuring every loaded
@@ -283,6 +360,98 @@ export default function MediaGrid({
     const target = event.target;
     queueSmartRows(() => (target as Element).closest<HTMLElement>('[data-preview-id]') ?? undefined, false);
   };
+  const renderTile = useCallback<GridTileRenderer>((
+    photo, index, categories, isSmartSelected, isTouchSelected, isFocused,
+  ) => {
+    // Keep the entrance stagger bounded when restoring or appending pages.
+    const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
+    const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
+    return <div
+      key={photo.id}
+      ref={observeEntrance}
+      data-media-grid-enter={animateTile ? '' : undefined}
+      style={animateTile ? {
+        '--media-grid-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,
+      } as CSSProperties : undefined}
+    >
+      <div
+        data-preview-id={photo.id}
+        data-media-smart-preview-card
+        className={clsx(
+          'flex relative overflow-hidden',
+          'group',
+        )}
+        style={tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined}
+      >
+        <MediaMedium
+          className={clsx(
+            'flex w-full h-full',
+            tileAspectRatio && 'media-grid-fixed-card',
+            // Prevent photo navigation when selecting
+            isSelectingMedia && 'pointer-events-none',
+            classNameMedia,
+          )}
+          {...{
+            photo,
+            sortBy,
+            query,
+            ...categories,
+            enableVideoPreview: enableVideoPreviews,
+            // Limit route prefetching to the first viewport. Prefetching
+            // every detail route in a large grid saturates the connection.
+            prefetch: prefetchInitialMediaLinks && index < 6,
+            selected: photo.id === selectedMedia?.id,
+            // The detail hero owns the browser's high-priority image
+            // slot. Related cards still mount immediately, but their
+            // requests stay normal priority so they cannot delay the
+            // hero poster or the first frame during navigation.
+            priority: undefined,
+            initiallyLoadPreviewImage:
+              index < (prioritizeInitialMedia
+                ? INITIAL_FEED_IMAGE_COUNT
+                : INITIAL_GRID_IMAGE_COUNT),
+            deferOffscreenMedia: Boolean(tileAspectRatio) &&
+              index >= FIRST_GRID_BATCH_SIZE,
+            preloadVideoPreview: !areSmartPreviewsSuspended &&
+              !mountPreviewsOnlyWhenVisible &&
+              !(followsSmartInput && isTouchSelected) &&
+              shouldPreloadGridPreview(videoPreviewMode),
+            autoPreviewEnabled: !areSmartPreviewsSuspended &&
+              shouldAutoplayGridPreview(
+                videoPreviewMode,
+                autoplaySmartPreviews,
+                isSmartSelected,
+              ),
+            smartPreviewSelected: followsSmartInput && isSmartSelected,
+            mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
+            previewGroupId,
+            sequencePreviewStartup: sequenceVideoPreviewStartup,
+            previewStartupPriority: isFocused,
+            // Smart mode uses the hovered row on desktop and three rows
+            // on touch. The targeted video gets first startup priority.
+            hoverPreviewEnabled: videoPreviewMode === 'off',
+          }}
+        />
+        {!isSelectingMedia && favorites.has(photo.id) && <GridFavoriteIndicator />}
+        {isSelectingMedia &&
+          <SelectTileOverlay
+            isSelected={isSelected}
+            onSelectChange={() => setSelectedMediaIds?.(isSelected
+              ? (selectedMediaIds ?? []).filter(id => id !== photo.id)
+              : (selectedMediaIds ?? []).concat(photo.id),
+            )}
+          />}
+      </div>
+    </div>;
+  }, [
+    areSmartPreviewsSuspended, autoplaySmartPreviews,
+    classNameMedia, enableVideoPreviews, favorites,
+    followsSmartInput, isSelectingMedia,
+    mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks,
+    previewGroupId, prioritizeInitialMedia, query, selectedMedia?.id,
+    selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
+    shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode,
+  ]);
   return (
     <div
       ref={gridRef}
@@ -290,10 +459,7 @@ export default function MediaGrid({
       onTouchMove={trackTouch}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
-      <AnimateItems
-        // Preserve the actual card/image/video nodes while grid contents grow.
-        // The mode switch animates only visible surfaces, outside Framer's
-        // all-item projection, so long feeds remain cheap to scroll.
+      <div
         onPointerDown={event => {
           if (isSelectingMedia) { return; }
           const card = (event.target as HTMLElement | null)
@@ -327,107 +493,21 @@ export default function MediaGrid({
                 : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
           'items-center',
         )}
-        type={animate === false ? 'none' : undefined}
-        fade={false}
-        canStart={canStart}
-        duration={0.7}
-        staggerDelay={MEDIA_ENTRANCE_STAGGER_DELAY}
-        distanceOffset={0}
-        removeTransformAfterAnimation
-        animateOnFirstLoadOnly={animateOnFirstLoadOnly}
-        staggerOnFirstLoadOnly={false}
-        onAnimationComplete={onAnimationComplete}
-        items={photos.map((photo, index) => {
-          const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
-          return <div
-            key={photo.id}
-            data-preview-id={photo.id}
-            data-media-smart-preview-card
-            className={clsx(
-              'flex relative overflow-hidden',
-              'group',
-            )}
-            style={{
-              ...(
-                (isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO) !== 0
-              ) && {
-                aspectRatio: isWideGrid
-                  ? WIDE_GRID_ASPECT_RATIO
-                  : GRID_ASPECT_RATIO,
-                },
-            }}
-          >
-            <MediaMedium
-              className={clsx(
-                'flex w-full h-full',
-                // Prevent photo navigation when selecting
-                isSelectingMedia && 'pointer-events-none',
-                classNameMedia,
-              )}
-              {...{
-                photo,
-                sortBy,
-                query,
-                ...categories,
-                enableVideoPreview: enableVideoPreviews,
-                // Limit route prefetching to the first viewport. Prefetching
-                // every detail route in a large grid saturates the connection.
-                prefetch: prefetchInitialMediaLinks && index < 6,
-                selected: photo.id === selectedMedia?.id,
-                // The detail hero owns the browser's high-priority image
-                // slot. Related cards still mount immediately, but their
-                // requests stay normal priority so they cannot delay the
-                // hero poster or the first frame during navigation.
-                priority: undefined,
-                initiallyLoadPreviewImage:
-                  index < (prioritizeInitialMedia
-                    ? INITIAL_FEED_IMAGE_COUNT
-                    : INITIAL_GRID_IMAGE_COUNT),
-                preloadVideoPreview: !areSmartPreviewsSuspended &&
-                  !mountPreviewsOnlyWhenVisible &&
-                  !(followsSmartInput && isTouchSelection &&
-                    smartPreviewIds.has(photo.id)) &&
-                  shouldPreloadGridPreview(videoPreviewMode),
-                onVisible: index === Math.max(0, photos.length - 48)
-                  ? onLastMediaVisible
-                  : undefined,
-                autoPreviewEnabled: !areSmartPreviewsSuspended &&
-                  shouldAutoplayGridPreview(
-                    videoPreviewMode,
-                    autoplaySmartPreviews,
-                    smartPreviewIds.has(photo.id),
-                  ),
-                smartPreviewSelected: followsSmartInput && smartPreviewIds.has(photo.id),
-                mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
-                previewGroupId,
-                sequencePreviewStartup: sequenceVideoPreviewStartup,
-                previewStartupPriority: focusedPreviewId === photo.id,
-                // Smart mode uses the hovered row on desktop and three rows
-                // on touch. The targeted video gets first startup priority.
-                hoverPreviewEnabled: videoPreviewMode === 'off',
-              }}
-            />
-            {!isSelectingMedia &&
-              <PersonalFavoriteButton
-                mediaId={photo.id}
-                readOnly
-                className="pointer-events-none right-2 top-2"
-              />}
-            {isSelectingMedia &&
-              <SelectTileOverlay
-                isSelected={isSelected}
-                onSelectChange={() => setSelectedMediaIds?.(isSelected
-                  ? (selectedMediaIds ?? []).filter(id => id !== photo.id)
-                  : (selectedMediaIds ?? []).concat(photo.id),
-                )}
-              />}
-          </div>;
-        }).concat(additionalTile
-          ? <Fragment key="more">{additionalTile}</Fragment>
-          : [])}
-        itemKeys={photos.map(photo => photo.id)
-          .concat(additionalTile ? ['more'] : [])}
-      />
+      >
+        {tileBatches.map((batch, index) => (
+          <GridTileBatch
+            key={index}
+            photos={batch}
+            offset={index * GRID_RENDER_BATCH_SIZE}
+            categories={categories}
+            renderTile={renderTile}
+            smartPreviewIds={smartPreviewIds}
+            isTouchSelection={isTouchSelection}
+            focusedPreviewId={focusedPreviewId}
+          />
+        ))}
+        {additionalTile && <div key="more">{additionalTile}</div>}
+      </div>
     </div>
   );
-};
+}

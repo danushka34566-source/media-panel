@@ -44,7 +44,16 @@ it('allows only the intended read API in local-audit mode', () => {
   env.MEDIA_PANEL_LOCAL_AUTH_BYPASS = '1';
 
   expect(runProxy('http://localhost/api/site-info').status).toBe(200);
+  expect(runProxy('http://localhost/api/media/grid-page').status).toBe(200);
   expect(runProxy('http://localhost/api/site-info', 'POST').status).toBe(403);
+});
+
+it('uses the site authorization middleware for grid pagination', () => {
+  env.NODE_ENV = 'production';
+  delete env.MEDIA_PANEL_LOCAL_AUTH_BYPASS;
+
+  runProxy('https://media.example/api/media/grid-page');
+  expect(auth).toHaveBeenCalledTimes(1);
 });
 
 it('keeps normal API requests outside NextAuth middleware', () => {

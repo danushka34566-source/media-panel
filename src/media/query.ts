@@ -1274,14 +1274,21 @@ export const getMediaNearId = async (
           OVER (${getOrderByFromOptions(options)}) as row_number
           FROM deduped
         ),
-        current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++})
-        SELECT p.*, twi.row_number
-        FROM twi
-        CROSS JOIN current
-        JOIN media p ON p.id = twi.id
-        WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
-                                 AND (current.row_number + $${valuesIndex++})
-        ORDER BY twi.row_number
+        current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++}),
+        nearby AS MATERIALIZED (
+          SELECT twi.id, twi.row_number
+          FROM twi
+          CROSS JOIN current
+          WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
+                                   AND (current.row_number + $${valuesIndex++})
+        )
+        SELECT p.*, nearby.row_number
+        FROM nearby
+        CROSS JOIN LATERAL (
+          -- Keep full-row reads scoped to the selected primary keys.
+          SELECT * FROM media WHERE id = nearby.id OFFSET 0
+        ) p
+        ORDER BY nearby.row_number
       `,
       [...wheresValues, photoId, beforeCount, afterCount],
       )
@@ -1289,7 +1296,7 @@ export const getMediaNearId = async (
           const photo = rows.find(({ id }) => id === photoId);
           const indexNumber = photo ? parseInt(photo.row_number) : undefined;
           return {
-          photos: parseMediaRowsSafely(rows as MediaDb[], 'getMediaNearId'),
+            photos: parseMediaRowsSafely(rows as MediaDb[], 'getMediaNearId'),
             indexNumber,
           };
         });

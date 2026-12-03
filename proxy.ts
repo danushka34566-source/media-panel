@@ -37,8 +37,11 @@ export function proxy(req: NextRequest, res:NextResponse) {
     }
     if (isApiRequest) { return NextResponse.next(); }
   }
-  // Preserve the previous API behavior when the local audit mode is off.
-  if (isApiRequest) { return NextResponse.next(); }
+  // Grid pagination follows the same site visibility and session rules as
+  // the grid page. Other API routes enforce their own authorization.
+  if (isApiRequest && req.nextUrl.pathname !== '/api/media/grid-page') {
+    return NextResponse.next();
+  }
   // The crawler policy is public and handles site visibility separately.
   if (req.nextUrl.pathname === '/robots.txt') { return NextResponse.next(); }
   return auth(

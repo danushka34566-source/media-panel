@@ -8,17 +8,25 @@ import useMediaScrollRestoration, {
 import type { Media } from '@/media';
 import { getMediaPageAction } from '../src/media/actions';
 import type { MediaPage } from '@/media/query';
+import type useVisibility from '@/utility/useVisibility';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
 } from '../src/utility/back-navigation';
 
-jest.mock('../src/media', () => ({ INFINITE_SCROLL_GRID_MULTIPLE: 36 }));
+jest.mock('../src/media', () => ({
+  INFINITE_SCROLL_GRID_MULTIPLE: 36,
+  parseCachedMediaItemsDates: (photos: Media[]) => photos,
+}));
 jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/media/actions', () => ({
   getMediaPageAction: jest.fn(),
 }));
-jest.mock('../src/utility/useVisibility', () => ({ __esModule: true, default: () => undefined }));
+const mockVisibility = jest.fn<void, [Parameters<typeof useVisibility>[0]]>();
+jest.mock('../src/utility/useVisibility', () => ({
+  __esModule: true,
+  default: (options: Parameters<typeof useVisibility>[0]) => mockVisibility(options),
+}));
 jest.mock('../src/i18n/state/client', () => ({
   useAppText: () => ({ utility: { tryAgain: 'Try again', loadMore: 'Load more' } }),
 }));
@@ -101,6 +109,40 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it('automatically retries the same grid batch after a temporary gateway error', async () => {
+    const originalFetch = globalThis.fetch;
+    const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce(succeeded(page(['grid-before-retry'], true)))
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce(succeeded(page(['grid-after-retry'])));
+    globalThis.fetch = fetchGrid;
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll
+          cacheKey="grid-gateway-retry"
+          initialOffset={0}
+          itemsPerPage={2}
+          startImmediately
+          readPublicGridPage
+        >
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      await screen.findByText('grid-before-retry');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText('grid-after-retry');
+
+      expect(screen.getByText('grid-before-retry')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(3);
+      expect(fetchGrid.mock.calls[1]).toEqual(fetchGrid.mock.calls[2]);
+      expect(JSON.parse(new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1])
+        .get('page')!)).toMatchObject({ offset: 2, limit: 2 });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('loads the first page from the button before the observer signals', async () => {
     jest.mocked(getMediaPageAction).mockResolvedValueOnce(page(['manual-card']));
     render(<SWRConfig value={{ provider: () => new Map() }}>
@@ -117,6 +159,32 @@ describe('infinite media scroll restoration', () => {
     </SWRConfig>);
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('manual-card')).toBeTruthy();
+  });
+
+  it('continues when the sentinel moves into range without a new observer event', async () => {
+    const fetchMedia = jest.mocked(getMediaPageAction);
+    fetchMedia.mockClear()
+      .mockResolvedValueOnce(page(['first'], true))
+      .mockResolvedValueOnce(page(['after-scroll']));
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      {feed('sentinel-scroll-between-observer-events')}
+    </SWRConfig>);
+    await screen.findByText('first');
+
+    const { ref, onVisible } = mockVisibility.mock.lastCall![0];
+    const rect = ref.current!.getBoundingClientRect();
+    const bounds = jest.spyOn(ref.current!, 'getBoundingClientRect')
+      .mockReturnValue({ ...rect, top: 20_000 });
+    try {
+      act(() => onVisible?.());
+      expect(fetchMedia).toHaveBeenCalledTimes(1);
+      bounds.mockReturnValue({ ...rect, top: 0 });
+      fireEvent.scroll(window);
+      expect(await screen.findByText('after-scroll')).toBeTruthy();
+      expect(fetchMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      bounds.mockRestore();
+    }
   });
 
   it('retries a failed first page', async () => {
@@ -292,7 +360,7 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('settles the restored grid while keeping entrance motion on a fresh entry', () => {
+  it('keeps grid entrance motion available on new entries and Back', () => {
     const grid = <MediaGridContainer cacheKey="grid-entrance" photos={[media('a')]} count={1} />;
     const fresh = render(grid);
     expect(screen.getByTestId('grid').dataset.animate).toBe('true');
@@ -303,11 +371,11 @@ describe('infinite media scroll restoration', () => {
     window.sessionStorage.setItem(key, JSON.stringify({ top: 300 }));
     try {
       const restored = render(grid);
-      expect(screen.getByTestId('grid').dataset.animate).toBe('false');
+      expect(screen.getByTestId('grid').dataset.animate).toBe('true');
       restored.rerender(
         <MediaGridContainer cacheKey="grid-entrance" photos={[media('a'), media('b')]} count={2} />,
       );
-      expect(screen.getByTestId('grid').dataset.animate).toBe('false');
+      expect(screen.getByTestId('grid').dataset.animate).toBe('true');
       restored.unmount();
     } finally {
       window.sessionStorage.removeItem(key);

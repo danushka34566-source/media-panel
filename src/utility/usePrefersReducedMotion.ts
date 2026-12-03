@@ -1,29 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
-const MEDIA_QUERY_SELECTOR = '(prefers-reduced-motion: reduce)';
-const MEDIA_QUERY_EVENT = 'change';
+const mediaQuery = () => typeof window === 'undefined'
+  ? undefined
+  : window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-const safelyGetMediaQuery = () => typeof window !== 'undefined'
-  ? window.matchMedia(MEDIA_QUERY_SELECTOR)
-  : undefined;
-
-const usePrefersReducedMotion = () => {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(
-    safelyGetMediaQuery()?.matches ?? false,
-  );
-
-  useEffect(() => {
-    const mediaQuery = safelyGetMediaQuery();
-
-    const listener = () => {
-      setPrefersReducedMotion(mediaQuery?.matches ?? false);
-    };
-
-    mediaQuery?.addEventListener(MEDIA_QUERY_EVENT, listener);
-    return () => mediaQuery?.removeEventListener(MEDIA_QUERY_EVENT, listener);
-  }, []);
-
-  return prefersReducedMotion;
+const subscribe = (onChange: () => void) => {
+  const query = mediaQuery();
+  if (query?.addEventListener) {
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }
+  query?.addListener?.(onChange);
+  return () => query?.removeListener?.(onChange);
 };
 
-export default usePrefersReducedMotion;
+const getSnapshot = () => mediaQuery()?.matches ?? false;
+const getServerSnapshot = () => false;
+
+export default function usePrefersReducedMotion() {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}

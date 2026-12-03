@@ -9,6 +9,7 @@ import RecentsPage, {
   generateMetadata as generateRecentsMetadata,
 } from '../app/recents/page';
 import {
+  getGridMediaPageCached,
   getMediaCached,
   getMediaMetaCached,
   getMediaPageCached,
@@ -32,6 +33,7 @@ jest.mock('../src/category/cache', () => ({
 }));
 jest.mock('../src/category/data', () => ({ NULL_CATEGORY_DATA: {} }));
 jest.mock('../src/media/cache', () => ({
+  getGridMediaPageCached: jest.fn(),
   getMediaCached: jest.fn(),
   getMediaMetaCached: jest.fn(),
   getMediaPageCached: jest.fn(),
@@ -60,17 +62,18 @@ const serverProps = {
   searchParams: Promise.resolve({}),
 };
 const variants = [
-  ['home', HomePage, getMediaPageCached],
+  ['home', HomePage, getGridMediaPageCached],
   ['full', FullPage, getMediaPageCached],
   ['sorted full', SortedFullPage, getMediaPageCached],
-  ['grid', GridPage, getMediaPageCached],
-  ['sorted grid', SortedGridPage, getMediaPageCached],
+  ['grid', GridPage, getGridMediaPageCached],
+  ['sorted grid', SortedGridPage, getGridMediaPageCached],
 ] as const;
 
 beforeEach(() => {
   jest.mocked(getMedia).mockResolvedValue([]);
   jest.mocked(getMediaCached).mockResolvedValue([]);
   jest.mocked(getMediaPageCached).mockResolvedValue({ photos: [], hasMore: false });
+  jest.mocked(getGridMediaPageCached).mockResolvedValue({ photos: [], hasMore: false });
   jest.mocked(getMediaMetaCached).mockResolvedValue({
     count: 0, dateRange: undefined,
   });
@@ -110,7 +113,7 @@ it('uses the full-feed lookahead instead of waiting for an exact count', async (
 it.each([GridPage, SortedGridPage])(
   'uses grid lookahead for pagination instead of counting the feed',
   async page => {
-    jest.mocked(getMediaPageCached).mockResolvedValueOnce({
+    jest.mocked(getGridMediaPageCached).mockResolvedValueOnce({
       photos: [{ id: 'one' } as Media],
       hasMore: true,
     });
@@ -129,7 +132,7 @@ it.each([GridPage, SortedGridPage])(
 
 it('still generates home metadata when the feed is unavailable', async () => {
   const failure = new Error('Feed unavailable');
-  jest.mocked(getMediaPageCached).mockRejectedValueOnce(failure);
+  jest.mocked(getGridMediaPageCached).mockRejectedValueOnce(failure);
 
   await expect(generateHomeMetadata()).resolves.toEqual({});
 });

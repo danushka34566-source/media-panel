@@ -553,3 +553,18 @@ html {
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
+
+@keyframes media-grid-enter {
+  from { transform: scale(0.9); }
+  to { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-media-grid-enter] {
+    animation: media-grid-enter 700ms ease-out var(--media-grid-enter-delay) backwards;
+  }
+}
+
+.media-grid-fixed-card > div {
+  content-visibility: auto;
+}

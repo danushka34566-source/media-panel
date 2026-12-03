@@ -44,9 +44,15 @@ import {
 const ANIMATION_LEFT: AnimationConfig = { type: 'left', duration: 0.3 };
 const ANIMATION_RIGHT: AnimationConfig = { type: 'right', duration: 0.3 };
 
+export type AdjacentMedia = {
+  previous?: Media
+  next?: Media
+};
+
 export default function MediaPrevNextActions({
   photo,
   photos = [],
+  adjacentMedia,
   className,
   hasAiTextGeneration,
   sortBy,
@@ -55,6 +61,7 @@ export default function MediaPrevNextActions({
 }: {
   photo?: Media
   photos?: Media[]
+  adjacentMedia?: AdjacentMedia
   className?: string
   hasAiTextGeneration: boolean
   sortBy?: SortBy
@@ -151,8 +158,12 @@ export default function MediaPrevNextActions({
   const refPrevious = useRef<HTMLAnchorElement | null>(null);
   const refNext = useRef<HTMLAnchorElement | null>(null);
 
-  const previousMedia = photo ? getPreviousMedia(photo, photos) : undefined;
-  const nextMedia = photo ? getNextMedia(photo, photos) : undefined;
+  const previousMedia = adjacentMedia
+    ? adjacentMedia.previous
+    : photo ? getPreviousMedia(photo, photos) : undefined;
+  const nextMedia = adjacentMedia
+    ? adjacentMedia.next
+    : photo ? getNextMedia(photo, photos) : undefined;
 
   const pathPrevious = previousMedia
     ? pathForMedia({ photo: previousMedia, sortBy, query, ...categories })

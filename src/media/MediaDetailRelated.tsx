@@ -45,9 +45,9 @@ export default function MediaDetailRelated({
     sortBy={sortBy}
     query={query}
     {...categories}
-    // The hero is the only priority image. Related posters stay mounted but
-    // use normal native loading order; no small card competes with the main
-    // poster or main preview for an eager/high-priority request.
+    // Start the small, fixed related set as soon as its HTML streams.
+    // The hero retains the high-priority network slot.
+    prioritizeInitialMedia
     autoplaySmartPreviews
     suspendSmartPreviewsOnMainPlayback
     // Posters are mounted and prepared ahead of the viewport, while video

@@ -50,7 +50,7 @@ export const normalizeTitle = (value?: string | null) => {
 export const INFINITE_SCROLL_GRID_INITIAL =
   process.env.NODE_ENV === 'development' ? 24 : 48;
 export const INFINITE_SCROLL_GRID_MULTIPLE =
-  process.env.NODE_ENV === 'development' ? 24 : 36;
+  72;
 
 // Thumbnails below large media detail pages.
 export const RELATED_GRID_MEDIA_TO_SHOW = 12;
@@ -331,6 +331,7 @@ export const parseCachedMediaDates = (photo: Media) => ({
   takenAt: new Date(photo.takenAt),
   updatedAt: new Date(photo.updatedAt),
   createdAt: new Date(photo.createdAt),
+  ...(photo.hlsVerifiedAt && { hlsVerifiedAt: new Date(photo.hlsVerifiedAt) }),
 } as Media);
 
 export const parseCachedMediaItemsDates = (photos: Media[]) =>

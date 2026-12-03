@@ -1,13 +1,15 @@
 'use client';
 
-import useSwrInfinite from 'swr/infinite';
+import useSwrInfinite, { unstable_serialize } from 'swr/infinite';
+import { type Cache, useSWRConfig } from 'swr';
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
 import { getMediaPageAction } from '@/media/actions';
-import { Media } from '.';
+import { Media, parseCachedMediaItemsDates } from '.';
 import type { MediaPage } from './query';
 import { MediaSetCategory } from '../category';
+import type { MediaQueryOptions } from '@/db';
 import { clsx } from 'clsx/lite';
 import useVisibility from '@/utility/useVisibility';
 import { SortBy } from './sort';
@@ -22,20 +24,58 @@ const SIZE_KEY_SEPARATOR = '__';
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
+async function fetchPublicGridPage(options: MediaQueryOptions): Promise<MediaPage> {
+  const search = new URLSearchParams({ page: JSON.stringify(options) });
+  const url = `/api/media/grid-page?${search}`;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    let response = await fetch(url, { signal: controller.signal });
+    if ([502, 503, 504].includes(response.status)) {
+      // Retry the current page once inside the original request deadline.
+      await response.body?.cancel().catch(() => undefined);
+      if (!controller.signal.aborted) {
+        response = await fetch(url, { signal: controller.signal });
+      }
+    }
+    if (!response.ok) { throw new Error(`Grid page request failed (${response.status})`); }
+    const { photos, hasMore }: MediaPage = await response.json();
+    return { photos: parseCachedMediaItemsDates(photos), hasMore };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 // Keep the pages already seen in this tab across a detail-route unmount. A
 // saved page count alone makes SWR rebuild each page before the clicked card
 // exists, so scroll restoration visibly advances through the feed.
 const MAX_REMEMBERED_FEEDS = 8;
-const rememberedFeedPages = new Map<string, MediaPage[]>();
+const MAX_REMEMBERED_MEDIA = 6000;
+const rememberedFeeds = new Map<string, {
+  pages: MediaPage[]
+  count: number
+  cache: Cache
+}>();
+const activeFeeds = new Map<string, number>();
 
-const rememberFeedPages = (key: string, pages: MediaPage[]) => {
-  if (pages.length === 0) { return; }
-  rememberedFeedPages.delete(key);
-  rememberedFeedPages.set(key, pages);
-  while (rememberedFeedPages.size > MAX_REMEMBERED_FEEDS) {
-    const oldestKey = rememberedFeedPages.keys().next().value;
-    if (typeof oldestKey !== 'string') { break; }
-    rememberedFeedPages.delete(oldestKey);
+const getFeedPageKey = (key: string, index: number) =>
+  `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
+
+const pruneRememberedFeeds = () => {
+  let total = 0;
+  rememberedFeeds.forEach(feed => { total += feed.count; });
+  for (const [key, { count, pages, cache }] of rememberedFeeds) {
+    if (rememberedFeeds.size <= MAX_REMEMBERED_FEEDS &&
+      total <= MAX_REMEMBERED_MEDIA) { break; }
+    // Allow the deepest recently visited feed to restore in full.
+    if (activeFeeds.has(key) || rememberedFeeds.size === 1) { continue; }
+    rememberedFeeds.delete(key);
+    total -= count;
+    cache.delete(unstable_serialize(index => getFeedPageKey(key, index)));
+    for (let index = 0; index <= pages.length; index++) {
+      cache.delete(getFeedPageKey(key, index));
+    }
   }
 };
 
@@ -68,6 +108,7 @@ export default function InfiniteMediaScroll({
   focal,
   wrapMoreButtonInGrid,
   coalescePages = false,
+  readPublicGridPage = false,
   loadAheadViewports = 2,
   startImmediately = false,
   useCachedMedia = true,
@@ -86,6 +127,7 @@ export default function InfiniteMediaScroll({
   cacheKey: string
   wrapMoreButtonInGrid?: boolean
   coalescePages?: boolean
+  readPublicGridPage?: boolean
   loadAheadViewports?: number
   startImmediately?: boolean
   useCachedMedia?: boolean
@@ -104,12 +146,13 @@ export default function InfiniteMediaScroll({
     cacheKey, initialOffset, itemsPerPage, sortBy, sortWithPriority,
     excludeFromFeeds, query, camera, lens, tag, recipe, film, focal,
     album, category, contentType, performer, recent, studio, year,
-    includeHiddenMedia, includeMissingStorageStatus,
+    includeHiddenMedia, includeMissingStorageStatus, readPublicGridPage, useCachedMedia,
   });
   const feedKey = `${snapshotKey}-exclude-${excludedIdsKey}`;
   const rememberedPages = restoreCachedPagesOnRemount
-    ? rememberedFeedPages.get(feedKey)
+    ? rememberedFeeds.get(feedKey)?.pages
     : undefined;
+  const { cache } = useSWRConfig();
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
   const [hasStartedLoading, setHasStartedLoading] = useState(
     startImmediately || Boolean(rememberedPages?.length),
@@ -120,13 +163,13 @@ export default function InfiniteMediaScroll({
   const keyGenerator = useCallback(
     (size: number, prev: MediaPage | null) => {
       if (!hasStartedLoading || (prev && !prev.hasMore)) { return null; }
-      return `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${feedKey}${SIZE_KEY_SEPARATOR}${size}`;
+      return getFeedPageKey(feedKey, size);
     }, [feedKey, hasStartedLoading]);
 
   const fetcher = useCallback(async (keyWithSize: string) => {
     const pageIndex = getSizeFromKey(keyWithSize);
     try {
-      const page = await getMediaPageAction({
+      const options = {
         offset: initialOffset + pageIndex * itemsPerPage,
         sortBy,
         sortWithPriority,
@@ -134,7 +177,7 @@ export default function InfiniteMediaScroll({
         query,
         excludeIds,
         limit: itemsPerPage,
-        hidden: includeHiddenMedia ? 'include' : 'exclude',
+        hidden: includeHiddenMedia ? 'include' as const : 'exclude' as const,
         includeMissingStorageStatus,
         album, category, contentType, performer, recent, studio, year,
         camera,
@@ -143,14 +186,19 @@ export default function InfiniteMediaScroll({
         recipe,
         film,
         focal,
-      }, useCachedMedia);
-      failedPageIndicesRef.current.delete(pageIndex);
+      };
+      const page = readPublicGridPage && useCachedMedia &&
+        !includeHiddenMedia && !includeMissingStorageStatus
+        ? await fetchPublicGridPage(options)
+        : await getMediaPageAction(options, useCachedMedia);
+      failedPageKeysRef.current.delete(keyWithSize);
       return page;
     } catch (error) {
-      failedPageIndicesRef.current.add(pageIndex);
+      failedPageKeysRef.current.add(keyWithSize);
       throw error;
     }
   }, [
+    readPublicGridPage,
     useCachedMedia,
     sortBy,
     sortWithPriority,
@@ -177,7 +225,6 @@ export default function InfiniteMediaScroll({
       {
         initialSize: initialPageCountRef.current,
         fallbackData: rememberedPages,
-        persistSize: true,
         revalidateFirstPage: false,
         // A long full-page feed may contain hundreds of already-rendered
         // pages. Revalidating every page on focus/reconnect creates a burst
@@ -188,18 +235,18 @@ export default function InfiniteMediaScroll({
         revalidateOnReconnect: false,
         shouldRetryOnError: false,
         dedupingInterval: 30_000,
-        keepPreviousData: true,
       },
     );
 
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const loadingPageRef = useRef(false);
   const queuedAdvanceRef = useRef(false);
-  const failedPageIndicesRef = useRef(new Set<number>());
+  const failedPageKeysRef = useRef(new Set<string>());
   const [isMoreButtonVisible, setIsMoreButtonVisible] = useState(false);
+  const [isRequestPending, setIsRequestPending] = useState(false);
   const restorationAnchor = useMediaFeedRestorationAnchor(cacheKey);
   
-  const isLoadingOrValidating = isLoading || isValidating;
+  const isLoadingOrValidating = isLoading || isValidating || isRequestPending;
   const loadAheadPx = typeof window === 'undefined'
     ? 800
     : Math.max(800, window.innerHeight * loadAheadViewports);
@@ -210,12 +257,27 @@ export default function InfiniteMediaScroll({
   );
 
   useEffect(() => {
+    if (!restoreCachedPagesOnRemount) { return; }
+    activeFeeds.set(feedKey, (activeFeeds.get(feedKey) ?? 0) + 1);
+    return () => {
+      const remaining = (activeFeeds.get(feedKey) ?? 1) - 1;
+      if (remaining) { activeFeeds.set(feedKey, remaining); }
+      else { activeFeeds.delete(feedKey); }
+      pruneRememberedFeeds();
+    };
+  }, [feedKey, restoreCachedPagesOnRemount]);
+
+  useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
-      rememberFeedPages(feedKey, pages.map(page => ({
-        ...page, photos: [...page.photos],
-      })));
+      rememberedFeeds.delete(feedKey);
+      rememberedFeeds.set(feedKey, {
+        pages,
+        count: pages.reduce((total, page) => total + page.photos.length, 0),
+        cache,
+      });
+      pruneRememberedFeeds();
     }
-  }, [pages, restoreCachedPagesOnRemount, feedKey]);
+  }, [cache, pages, restoreCachedPagesOnRemount, feedKey]);
 
   const renderedPages = useMemo(() => {
     const seenStorageUrls = new Set<string>();
@@ -240,13 +302,17 @@ export default function InfiniteMediaScroll({
     }));
   }, [cacheKey, feedKey, error, isFinished, isLoadingOrValidating]);
 
+  const runPageRequest = useCallback((request: () => Promise<unknown>) => {
+    loadingPageRef.current = true;
+    setIsRequestPending(true);
+    void request().catch(() => undefined).finally(() => {
+      loadingPageRef.current = false;
+      setIsRequestPending(false);
+    });
+  }, []);
+
   const advance = useCallback(() => {
-    if (
-      error ||
-      isFinished
-    ) {
-      return;
-    }
+    if (!hasStartedLoading || !pages.length || error || isFinished) { return; }
     // A fast gesture can cross the sentinel while the previous page is still
     // in flight. Keep one bounded request queued instead of dropping the
     // signal and leaving the user at the end of the rendered feed.
@@ -254,27 +320,24 @@ export default function InfiniteMediaScroll({
       queuedAdvanceRef.current = true;
       return;
     }
-    loadingPageRef.current = true;
-    Promise.resolve(setSize(pages.length + 1)).catch(() => undefined);
-  }, [error, isFinished, isLoadingOrValidating, setSize, pages.length]);
+    runPageRequest(() => setSize(pages.length + 1));
+  }, [error, hasStartedLoading, isFinished, isLoadingOrValidating, setSize, pages.length, runPageRequest]);
 
   useEffect(() => {
     if (isLoadingOrValidating) { return; }
     const hadQueuedAdvance = queuedAdvanceRef.current;
     queuedAdvanceRef.current = false;
-    loadingPageRef.current = false;
     if (hadQueuedAdvance && !isFinished && !error) { advance(); }
   }, [advance, error, isFinished, isLoadingOrValidating]);
 
   const retryFailedPage = useCallback(() => {
     if (loadingPageRef.current) { return; }
-    loadingPageRef.current = true;
-    Promise.resolve(mutate(undefined, {
+    runPageRequest(() => mutate(undefined, {
       populateCache: false,
       revalidate: (_page, key) =>
-        failedPageIndicesRef.current.has(getSizeFromKey(String(key))),
-    })).catch(() => undefined);
-  }, [mutate]);
+        failedPageKeysRef.current.has(String(key)),
+    }));
+  }, [mutate, runPageRequest]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
@@ -291,18 +354,34 @@ export default function InfiniteMediaScroll({
   useVisibility({
     ref: buttonContainerRef,
     rootMargin: `${loadAheadPx}px 0px`,
-    onVisible: () => {
+    onVisible: isFinished ? undefined : () => {
       setIsMoreButtonVisible(true);
       setHasStartedLoading(true);
     },
-    onHidden: () => setIsMoreButtonVisible(false),
+    onHidden: isFinished ? undefined : () => setIsMoreButtonVisible(false),
   });
 
   useEffect(() => {
-    if (isMoreButtonVisible && !isFinished) {
-      advance();
-    }
-  }, [advance, isFinished, isMoreButtonVisible]);
+    if (!isMoreButtonVisible || isFinished || isLoadingOrValidating || error) { return; }
+    let frame: number | undefined;
+    const checkLoadAhead = () => {
+      frame = undefined;
+      const sentinel = buttonContainerRef.current;
+      if (sentinel && sentinel.getBoundingClientRect().top <= window.innerHeight + loadAheadPx) {
+        advance();
+      }
+    };
+    const onScroll = () => { frame ??= window.requestAnimationFrame(checkLoadAhead); };
+    // A page commit and a fast scroll can both move the sentinel between
+    // observer deliveries without producing another threshold crossing.
+    // Recheck its live position when the user scrolls within the lead window.
+    checkLoadAhead();
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+    };
+  }, [advance, error, isFinished, isLoadingOrValidating, isMoreButtonVisible, loadAheadPx]);
 
   useEffect(() => {
     if (!restorationAnchor || error || isFinished || isLoadingOrValidating ||

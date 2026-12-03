@@ -4,7 +4,7 @@ import FullPage, {
 import GridPage, {
   generateMetadata as generateGridMetadata,
 } from '../app/grid/[sortType]/[sortOrder]/page';
-import { getMediaPageCached } from '../src/media/cache';
+import { getGridMediaPageCached, getMediaPageCached } from '../src/media/cache';
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
@@ -31,6 +31,7 @@ jest.mock('../src/media', () => ({
 jest.mock('../src/feed/programmatic', () => ({ FEED_MEDIA_REQUEST_LIMIT: 40 }));
 jest.mock('../src/media/cache', () => ({
   getMediaPageCached: jest.fn(),
+  getGridMediaPageCached: jest.fn(),
   getMediaMetaCached: async () => ({ count: 0 }),
 }));
 jest.mock('../src/category/cache', () => ({
@@ -50,14 +51,15 @@ jest.mock('../src/media/sort/path', () => ({
 }));
 
 it.each([
-  ['full', FullPage, generateFullMetadata],
-  ['grid', GridPage, generateGridMetadata],
+  ['full', FullPage, generateFullMetadata, getMediaPageCached],
+  ['grid', GridPage, generateGridMetadata, getGridMediaPageCached],
 ] as const)('reuses the media query for %s metadata and its page', async (
   _view,
   page,
   generateMetadata,
+  loader,
 ) => {
-  const readMediaPage = jest.mocked(getMediaPageCached);
+  const readMediaPage = jest.mocked(loader);
   readMediaPage.mockClear();
   readMediaPage.mockResolvedValue({ photos: [], hasMore: false });
   const params = { sortType: 'uploaded-at', sortOrder: 'ascending' };

@@ -91,7 +91,7 @@ const writePosition = (key: string, position: SavedScrollPosition) => {
   }
 };
 
-// Framer Motion transforms the visual card wrapper during the entrance
+// The grid transforms the visual card wrapper during the entrance
 // animation. offsetTop/offsetParent describe the stable layout position and
 // therefore keep the saved anchor from drifting when a user clicks mid-entry.
 const getLayoutTop = (element: HTMLElement) => {
@@ -103,17 +103,6 @@ const getLayoutTop = (element: HTMLElement) => {
   }
   return top;
 };
-
-const saveCurrentScrollPosition = (
-  key: string,
-  previous?: SavedScrollPosition,
-) => writePosition(key, {
-  top: Math.max(0, Math.round(window.scrollY)),
-  ...(previous?.anchorId && { anchorId: previous.anchorId }),
-  ...(previous?.anchorOffset !== undefined && {
-    anchorOffset: previous.anchorOffset,
-  }),
-});
 
 export const rememberMediaScrollPosition = (
   anchorId?: string,
@@ -135,11 +124,15 @@ export const rememberMediaScrollPosition = (
 
 const findAnchor = (anchorId?: string) => {
   if (!anchorId) { return undefined; }
-  const matches = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-media-id]'),
-  ).filter(element => element.dataset.mediaId === anchorId);
-  return matches.find(element =>
-    element.closest('[data-media-smart-preview-card]')) ??
+  if (typeof globalThis.CSS?.escape === 'function') {
+    const match = `[data-media-id="${CSS.escape(anchorId)}"]`;
+    return document.querySelector<HTMLElement>(`[data-media-smart-preview-card] ${match}`) ??
+      document.querySelector<HTMLElement>(`a${match}`) ??
+      document.querySelector<HTMLElement>(match) ?? undefined;
+  }
+  const matches = Array.from(document.querySelectorAll<HTMLElement>('[data-media-id]'))
+    .filter(element => element.dataset.mediaId === anchorId);
+  return matches.find(element => element.closest('[data-media-smart-preview-card]')) ??
     matches.find(element => element.tagName === 'A') ?? matches[0];
 };
 
@@ -358,17 +351,36 @@ export default function useMediaScrollRestoration(
       settleAtReachablePosition();
     };
 
+    const scrollSaveInterval = 150;
+    let lastScrollSave = -Infinity;
+    let pendingScrollTop: number | undefined;
+    let scrollSaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushScrollPosition = () => {
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = undefined;
+      if (pendingScrollTop === undefined) { return; }
+      const top = pendingScrollTop;
+      pendingScrollTop = undefined;
+      lastScrollSave = performance.now();
+      try {
+        // A card click can record its precise anchor while a scroll write is
+        // pending. Keep the anchor and its original position together.
+        const previous = parseSavedPosition(window.sessionStorage.getItem(key));
+        if (previous?.anchorId || previous?.top === top) { return; }
+      } catch { /* continue with the captured scroll position */ }
+      writePosition(key, { top });
+    };
     const onScroll = () => {
       // Browser history and Next navigation can both dispatch scroll events.
       // Neither proves the user moved away from the saved card; keep waiting
       // for its grid row until a real input event cancels restoration.
       if (restoring || !isCurrentEntry()) { return; }
-      let previous: SavedScrollPosition | undefined;
-      try {
-        const stored = parseSavedPosition(window.sessionStorage.getItem(key));
-        if (stored?.anchorId) { previous = stored; }
-      } catch { /* continue with the live scroll position */ }
-      saveCurrentScrollPosition(key, previous);
+      pendingScrollTop = Math.max(0, Math.round(window.scrollY));
+      const delay = scrollSaveInterval - (performance.now() - lastScrollSave);
+      if (delay <= 0) { flushScrollPosition(); }
+      else if (scrollSaveTimer === undefined) {
+        scrollSaveTimer = setTimeout(flushScrollPosition, delay);
+      }
     };
     const cancelForUserInput = () => {
       if (!isCurrentEntry() || !restoring) { return; }
@@ -382,6 +394,7 @@ export default function useMediaScrollRestoration(
     const onPageHide = () => {
       if (!isCurrentEntry()) { return; }
       wasPageHidden = true;
+      flushScrollPosition();
       // A media click records the precise anchor immediately before the
       // route starts unloading. Do not overwrite that richer record with a
       // pagehide callback that still has the previous hook snapshot.
@@ -390,7 +403,7 @@ export default function useMediaScrollRestoration(
         latest = parseSavedPosition(window.sessionStorage.getItem(key));
       } catch { /* continue with the in-memory position */ }
       if (latest?.anchorId) { return; }
-      saveCurrentScrollPosition(key);
+      writePosition(key, { top: Math.max(0, Math.round(window.scrollY)) });
     };
 
     const restoreAfterPageShow = () => {
@@ -430,6 +443,7 @@ export default function useMediaScrollRestoration(
     window.addEventListener('media-feed-exhausted', onFeedExhausted);
     const unsubscribe = subscribeToHistoryEntryChanges(() => {
       if (key !== getStorageKey()) {
+        flushScrollPosition();
         leftEntry = true;
         stopRestoring();
       }
@@ -463,6 +477,7 @@ export default function useMediaScrollRestoration(
 
     return () => {
       disposed = true;
+      flushScrollPosition();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', cancelForUserInput);
       window.removeEventListener('touchmove', cancelForUserInput);

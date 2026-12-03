@@ -8,8 +8,6 @@ import AnimateItems from '@/components/AnimateItems';
 import {
   ComponentProps,
   Fragment,
-  useCallback,
-  useState,
   ReactNode,
 } from 'react';
 import { GRID_SPACE_CLASSNAME } from '@/components';
@@ -42,19 +40,12 @@ export default function MediaGridContainer({
   className?: string
 } & ComponentProps<typeof MediaGrid>) {
   const hasMore = initialHasMore ?? count > photos.length;
-  const restoredEntry = useMediaScrollRestoration(
+  useMediaScrollRestoration(
     cacheKey,
     false,
     !hasMore,
     query,
   );
-  const shouldAnimate = !restoredEntry && categories.animate !== false;
-  const [
-    shouldAnimateDynamicItems,
-    setShouldAnimateDynamicItems,
-  ] = useState(false);
-  const onAnimationComplete = useCallback(() =>
-    setShouldAnimateDynamicItems(true), []);
 
   return (
     <AppGrid
@@ -80,17 +71,14 @@ export default function MediaGridContainer({
               excludeFromFeeds,
               query,
               ...categories,
-              animate: shouldAnimate,
-              canStart: shouldAnimateDynamicItems,
-              onAnimationComplete,
+              animate: categories.animate !== false,
             }} />
             : <MediaGrid {...{
               photos,
               sortBy,
               query,
               ...categories,
-              animate: shouldAnimate,
-              onAnimationComplete,
+              animate: categories.animate !== false,
             }} />}
         </div>
       </div>}

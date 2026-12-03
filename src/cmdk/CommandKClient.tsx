@@ -107,7 +107,6 @@ import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
 import { formatMediaStringEntity } from '@/media/MediaStringEntity';
 import UserAvatar from '@/components/UserAvatar';
-import IconGrid from '@/components/icons/IconGrid';
 import { stopCommandItemActivation } from './command-interaction';
 
 const DIALOG_TITLE = 'Global Command-K Menu';
@@ -931,7 +930,6 @@ export default function CommandKClient({
     label: isUserSearchLive ? 'Search media' : 'Users',
     explicitKey: 'toggle-user-search',
     keywords: [queryLive, 'search users media'],
-    accessory: <FaRegUserCircle size={18} />,
     annotation: renderCheck(isUserSearchLive),
     action: () => keepSearchOpen(isUserSearchLive
       ? queryLiveRaw.trim().slice('users:'.length).trimStart()
@@ -997,7 +995,6 @@ export default function CommandKClient({
       ? `${appText.nav.grid} (${appText.nav.home}) - Regular`
       : `${appText.nav.grid} - Regular`,
     explicitKey: 'grid-regular',
-    accessory: <IconGrid width={22} variant="regular" />,
     path: selectedGridPath,
     action: () => setIsWideGrid?.(false),
     annotation: renderCheck(isGridPage && !isWideGrid),
@@ -1008,7 +1005,6 @@ export default function CommandKClient({
       ? `${appText.nav.grid} (${appText.nav.home}) - Wide`
       : `${appText.nav.grid} - Wide`,
     explicitKey: 'grid-wide',
-    accessory: <IconGrid width={22} variant="wide" />,
     path: selectedGridPath,
     action: () => setIsWideGrid?.(true),
     annotation: renderCheck(isGridPage && isWideGrid),

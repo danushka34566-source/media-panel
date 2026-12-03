@@ -1,7 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react';
-import type { ComponentProps } from 'react';
 import MediaGrid from '@/media/MediaGrid';
-import type AnimateItems from '@/components/AnimateItems';
 import type { Media } from '@/media';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
@@ -10,7 +8,8 @@ jest.mock('../src/components', () => ({ GRID_GAP_CLASSNAME: '' }));
 jest.mock('../src/components/SelectTileOverlay', () => () => null);
 jest.mock('../src/admin/select/SelectMediaState', () => ({ useSelectMediaState: () => ({}) }));
 jest.mock('../src/admin/select/SelectMediaProvider', () => ({ DATA_KEY_MEDIA_GRID: 'data-grid' }));
-jest.mock('../src/media/PersonalFavoriteButton', () => () => null);
+jest.mock('../src/media/PersonalFavoriteButton', () => ({ GridFavoriteIndicator: () => null }));
+jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => ({}) }));
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({ photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview }: {
@@ -25,16 +24,6 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-preload={preloadVideoPreview}
   />,
 }));
-jest.mock('../src/components/AnimateItems', () => ({
-  __esModule: true,
-  default: ({ items, itemKeys, onPointerDown, onPointerMove, onPointerOver, onPointerLeave }:
-    ComponentProps<typeof AnimateItems>) => <div {...{
-      onPointerDown, onPointerMove, onPointerOver, onPointerLeave,
-    }}>
-    {items.map((item, index) => <div key={itemKeys?.[index]}>{item}</div>)}
-  </div>,
-}));
-
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
 
@@ -110,4 +99,53 @@ describe('grid Smart preview input', () => {
     nextFrame();
     expect(playing()).toEqual(['c', 'd', 'e']);
   });
+});
+
+it('animates entering and appended tiles once with a bounded stagger', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  let notify: IntersectionObserverCallback;
+  const observe = jest.fn();
+  const unobserve = jest.fn();
+  globalThis.IntersectionObserver = jest.fn(callback => {
+    notify = callback;
+    return { observe, unobserve };
+  }) as unknown as typeof IntersectionObserver;
+  try {
+    const photos = Array.from({ length: 120 }, (_, i) => ({ id: String(i) }) as Media);
+    const view = render(<MediaGrid photos={photos.slice(0, 80)} />);
+    const lastVisible = view.getByTestId('75').parentElement!.parentElement!;
+    const offscreen = view.getByTestId('79').parentElement!.parentElement!;
+    const firstVisible = view.getByTestId('13').parentElement!.parentElement!;
+    expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
+    const visible = Array.from(observe.mock.calls)
+      .map(([target]) => ({
+        target,
+        isIntersecting: target !== offscreen,
+      })) as IntersectionObserverEntry[];
+    act(() => notify(visible, {} as IntersectionObserver));
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(lastVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0.44s');
+    expect(offscreen.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(unobserve).toHaveBeenCalledWith(lastVisible);
+
+    view.rerender(<MediaGrid photos={photos} />);
+    expect(view.getByTestId('13').parentElement!.parentElement).toBe(firstVisible);
+    expect(view.getByTestId('75').parentElement!.parentElement).toBe(lastVisible);
+    const appended = view.getByTestId('119').parentElement!.parentElement!;
+    expect(appended.hasAttribute('data-media-grid-enter')).toBe(false);
+    const bounds = appended.getBoundingClientRect();
+    act(() => notify([{
+      target: appended,
+      isIntersecting: true,
+      boundingClientRect: bounds,
+      intersectionRatio: 1,
+      intersectionRect: bounds,
+      rootBounds: null,
+      time: performance.now(),
+    }], {} as IntersectionObserver));
+    expect(appended.hasAttribute('data-media-grid-enter')).toBe(true);
+    view.unmount();
+  } finally {
+    globalThis.IntersectionObserver = originalObserver;
+  }
 });
