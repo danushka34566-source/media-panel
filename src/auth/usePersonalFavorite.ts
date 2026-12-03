@@ -3,12 +3,15 @@
 import { useCallback, useState } from 'react';
 import useSWR from 'swr';
 import { useAppState } from '@/app/AppState';
-import {
-  getPersonalFavoriteIdsAction,
-  setPersonalFavoriteAction,
-} from './actions';
+import { setPersonalFavoriteAction } from './actions';
 
 const PERSONAL_FAVORITES_KEY = 'PERSONAL_FAVORITES';
+
+async function fetchPersonalFavoriteIds(): Promise<string[]> {
+  const response = await fetch('/api/media/favorites');
+  if (!response.ok) { throw new Error('Could not load favorites'); }
+  return response.json();
+}
 
 const updateFavoriteIds = (
   ids: string[] | undefined,
@@ -24,7 +27,7 @@ export const usePersonalFavoriteIds = () => {
     isUserSignedIn
       ? [PERSONAL_FAVORITES_KEY, userEmail]
       : null,
-    () => getPersonalFavoriteIdsAction(),
+    fetchPersonalFavoriteIds,
   );
   return {
     ...favoriteIds,

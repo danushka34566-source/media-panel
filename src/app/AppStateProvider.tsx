@@ -10,7 +10,6 @@ import {
 import { AppStateContext } from '../app/AppState';
 import { AnimationConfig } from '@/components/AnimateItems';
 import {
-  getAuthAction,
   getWideGridPreferenceAction,
   setWideGridPreferenceAction,
   getVideoPreviewPreferenceAction,
@@ -58,6 +57,12 @@ import { ConfirmDialogOptions } from './AppState';
 const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
 const VIDEO_PREVIEW_MODE_STORAGE_KEY = 'app:video-preview-mode';
 const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
+
+async function fetchAuthState(): Promise<Session | null> {
+  const response = await fetch('/api/auth/state');
+  if (!response.ok) { throw new Error('Could not load session'); }
+  return response.json();
+}
 
 const getInitialWideGridState = () => {
   if (typeof window === 'undefined') { return false; }
@@ -204,7 +209,7 @@ export default function AppStateProvider({
     data: auth,
     error: authError,
     isLoading: isCheckingAuth,
-  } = useSWR(SWR_KEYS.GET_AUTH, getAuthAction, {
+  } = useSWR(SWR_KEYS.GET_AUTH, fetchAuthState, {
     fallbackData: initialAuth,
     revalidateOnMount: initialAuth === undefined,
   });

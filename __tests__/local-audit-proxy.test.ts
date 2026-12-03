@@ -44,7 +44,11 @@ it('allows only the intended read API in local-audit mode', () => {
   env.MEDIA_PANEL_LOCAL_AUTH_BYPASS = '1';
 
   expect(runProxy('http://localhost/api/site-info').status).toBe(200);
+  expect(runProxy('http://localhost/api/auth/state').status).toBe(200);
+  expect(runProxy('http://localhost/api/auth/state', 'POST').status).toBe(403);
   expect(runProxy('http://localhost/api/media/grid-page').status).toBe(200);
+  expect(runProxy('http://localhost/api/media/favorites').status).toBe(200);
+  expect(runProxy('http://localhost/api/media/favorites', 'POST').status).toBe(403);
   expect(runProxy('http://localhost/api/site-info', 'POST').status).toBe(403);
 });
 

@@ -20,7 +20,9 @@ export const isLocalAuthBypassEnabled = () =>
 export const isLocalAuditReadApiPath = (pathname: string) =>
   pathname === '/api/auth/providers' ||
   pathname === '/api/auth/session' ||
+  pathname === '/api/auth/state' ||
   pathname === '/api/site-info' ||
+  pathname === '/api/media/favorites' ||
   pathname === '/api/media/full-video' ||
   pathname === '/api/media/grid-page' ||
   /^\/api\/subtitles\/[a-zA-Z0-9_-]+$/.test(pathname);
