@@ -514,7 +514,9 @@ describe('infinite media scroll restoration', () => {
         <SearchScrollRestorationProbe query="second" anchorTop={1050} />,
       ));
 
-      expect(scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'auto' });
+      await waitFor(() => {
+        expect(scrollTo).toHaveBeenLastCalledWith({ top: 1000, behavior: 'auto' });
+      });
       expect(window.sessionStorage.getItem(secondKey)).toBe('{"top":1000}');
     } finally {
       probe.unmount();
@@ -550,6 +552,39 @@ describe('infinite media scroll restoration', () => {
       window.sessionStorage.removeItem(key);
       delete document.documentElement.dataset.mediaScrollRestoring;
       scrollTo.mockRestore();
+    }
+  });
+
+  it('coalesces delayed anchor checks into one animation frame', async () => {
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    let nextFrame: FrameRequestCallback | undefined;
+    const requestFrame = jest.spyOn(window, 'requestAnimationFrame')
+      .mockImplementation(callback => { nextFrame = callback; return 1; });
+    const cancelFrame = jest.spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => undefined);
+    const key = scrollStorageKey();
+    window.sessionStorage.setItem(key, JSON.stringify({
+      top: 900, anchorId: 'delayed-card', anchorOffset: 24,
+    }));
+    const view = render(<KeyedScrollRestorationProbe />);
+    try {
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        const card = document.createElement('a');
+        card.dataset.mediaId = 'delayed-card';
+        Object.defineProperty(card, 'offsetTop', { value: 924 });
+        view.container.append(card);
+      });
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      act(() => nextFrame?.(0));
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: 'auto' });
+      expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+    } finally {
+      view.unmount();
+      window.sessionStorage.removeItem(key);
+      scrollTo.mockRestore();
+      requestFrame.mockRestore();
+      cancelFrame.mockRestore();
     }
   });
 

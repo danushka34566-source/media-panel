@@ -256,6 +256,7 @@ export default function useMediaScrollRestoration(
     }
     let mutationObserver: MutationObserver | undefined;
     let resizeObserver: ResizeObserver | undefined;
+    let restoreFrame: number | undefined;
     let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     let requestedAnchor: AnchorRequest | undefined;
     let wasPageHidden = false;
@@ -273,6 +274,10 @@ export default function useMediaScrollRestoration(
       if (restoreTimeout !== undefined) {
         clearTimeout(restoreTimeout);
         restoreTimeout = undefined;
+      }
+      if (restoreFrame !== undefined) {
+        window.cancelAnimationFrame(restoreFrame);
+        restoreFrame = undefined;
       }
       mutationObserver?.disconnect();
       resizeObserver?.disconnect();
@@ -320,6 +325,14 @@ export default function useMediaScrollRestoration(
       if (!saved.anchorId && maxScroll >= saved.top - 2) {
         stopRestoring();
       }
+    };
+
+    const scheduleRestore = () => {
+      if (!restoring || restoreFrame !== undefined) { return; }
+      restoreFrame = window.requestAnimationFrame(() => {
+        restoreFrame = undefined;
+        restore();
+      });
     };
 
     const settleAtReachablePosition = () => {
@@ -452,14 +465,6 @@ export default function useMediaScrollRestoration(
         setHistoryRevision(revision => revision + 1);
       }
     });
-    if (restoring && typeof MutationObserver !== 'undefined') {
-      mutationObserver = new MutationObserver(restore);
-      mutationObserver.observe(document.body, { childList: true, subtree: true });
-    }
-    if (restoring && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(restore);
-      resizeObserver.observe(document.documentElement);
-    }
     if (restoring) {
       // Correct the already-rendered server page synchronously whenever the
       // anchor is present, then keep observers only for pages that need more
@@ -468,7 +473,17 @@ export default function useMediaScrollRestoration(
       if (restoring && feedComplete) {
         settleAtReachablePosition();
       } else if (restoring) {
-        window.requestAnimationFrame(restore);
+        // A grid commit can trigger both observers and many DOM mutations.
+        // Read the committed layout at most once per frame while we wait.
+        if (typeof MutationObserver !== 'undefined') {
+          mutationObserver = new MutationObserver(scheduleRestore);
+          mutationObserver.observe(document.body, { childList: true, subtree: true });
+        }
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(scheduleRestore);
+          resizeObserver.observe(root);
+        }
+        scheduleRestore();
         // A request can fail permanently or a feed can be interrupted before
         // its terminal event. Never leave restored cards frozen indefinitely.
         restoreTimeout = setTimeout(settleAtReachablePosition, 15_000);
