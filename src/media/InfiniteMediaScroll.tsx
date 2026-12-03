@@ -21,7 +21,7 @@ import {
 } from './useMediaScrollRestoration';
 
 const SIZE_KEY_SEPARATOR = '__';
-const GRID_BACKGROUND_LOAD_DELAY_MS = 180;
+const GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS = 180;
 const GRID_PAGE_TIMEOUT_MS = 25_000;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
@@ -373,13 +373,11 @@ export default function InfiniteMediaScroll({
       if (document.hidden) { return; }
       // Keep one sequential request and yield between commits. The viewport
       // sentinel can still start that same page immediately on a fast scroll.
-      timer = window.setTimeout(() => {
-        if (window.requestIdleCallback) {
-          idle = window.requestIdleCallback(load, { timeout: 500 });
-        } else {
-          load();
-        }
-      }, GRID_BACKGROUND_LOAD_DELAY_MS);
+      if (window.requestIdleCallback) {
+        idle = window.requestIdleCallback(load, { timeout: 500 });
+      } else {
+        timer = window.setTimeout(load, GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS);
+      }
     };
     schedule();
     document.addEventListener('visibilitychange', schedule);
