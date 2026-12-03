@@ -54,6 +54,7 @@ import {
 } from 'react';
 import { createPortal, flushSync, preconnect } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
+import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
 import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
 import { useAppState } from '@/app/AppState';
@@ -392,7 +393,10 @@ export default function MediaLarge({
   const isStartingFullVideo = isFullVideoPlaying && !hasStartedMainVideoPlayback &&
     !needsManualFullVideoPlay;
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
-  const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
+  const [posterFailure, setPosterFailure] = useState<{
+    source: string
+    stage: 'direct' | 'final'
+  }>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
@@ -584,7 +588,13 @@ export default function MediaLarge({
     photo.id,
     previewsEnabled,
   ]);
-  const hasPosterFailed = posterFailedMediaId === photo.id;
+  const posterFailureStage = posterFailure?.source === posterSrc
+    ? posterFailure?.stage
+    : undefined;
+  const hasPosterFailed = posterFailureStage === 'final';
+  const preferDirectPoster = Boolean(priority && isGeneratedDrivePoster(posterSrc));
+  const useDirectPoster = preferDirectPoster && !posterFailureStage;
+  if (useDirectPoster && drivePosterOrigin) { preconnect(drivePosterOrigin); }
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
     ? (
@@ -1649,6 +1659,7 @@ export default function MediaLarge({
                       className={clsx('absolute inset-0', showDetailPoster ? 'z-10' : 'z-0')}
                     >
                       <ImageLarge
+                        key={useDirectPoster ? 'direct' : 'optimized'}
                         className="h-full w-full"
                         classNameFallback="bg-black"
                         classNameImage={clsx(
@@ -1657,10 +1668,9 @@ export default function MediaLarge({
                           'rounded-md',
                         )}
                         src={posterSrc}
-                        // Use the optimized poster when available, then fall
-                        // back to the stable Drive/R2 URL if the optimizer
-                        // rejects it.
-                        fallbackToUnoptimized
+                        // Reuse the generated poster the grid already fetched.
+                        unoptimized={useDirectPoster}
+                        fallbackToUnoptimized={!preferDirectPoster}
                         aspectRatio={mediaAspectRatio}
                         alt={altTextForMedia(photo)}
                         blurDataURL={photo.blurData}
@@ -1671,8 +1681,10 @@ export default function MediaLarge({
                           ? prewarmFullVideoDownload
                           : undefined}
                         onError={() => {
-                          if (!photo.blurData) {
-                            setPosterFailedMediaId(photo.id);
+                          if (useDirectPoster) {
+                            setPosterFailure({ source: posterSrc, stage: 'direct' });
+                          } else if (!photo.blurData) {
+                            setPosterFailure({ source: posterSrc, stage: 'final' });
                           }
                         }}
                       />

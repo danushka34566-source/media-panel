@@ -17,6 +17,9 @@ jest.mock('../src/app/AppState', () => ({
 }));
 jest.mock('../src/admin/AdminMediaMenu', () => () => null);
 jest.mock('../src/media/actions', () => ({}));
+jest.mock('../src/media/media-poster-delivery', () => ({
+  isGeneratedDrivePoster: (src?: string) => Boolean(src?.endsWith('-poster.jpg')),
+}));
 jest.mock('../src/share/ShareButton', () => () => null);
 jest.mock('../src/utility/useElementHeight', () => () => 0);
 jest.mock('../src/tag', () => ({
@@ -39,6 +42,22 @@ const photo = {
   contentType: [],
   performers: [],
 } as unknown as Media;
+
+it('reuses the grid poster in the detail player and falls back to Next image delivery', () => {
+  const posterUrl = '/media/video-poster.jpg';
+  const { container } = render(<MediaLarge
+    photo={{ ...photo, posterUrl }} priority showTitle={false}
+  />);
+  const direct = container.querySelector<HTMLImageElement>('img')!;
+  expect(new URL(direct.src).pathname).toBe(posterUrl);
+
+  fireEvent.error(direct);
+  const fallback = container.querySelector<HTMLImageElement>('img')!;
+  expect(fallback).not.toBe(direct);
+  const optimized = new URL(fallback.src);
+  expect(optimized.pathname).toBe('/_next/image');
+  expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
+});
 
 it('offers Document PiP and requests its window on the original click', async () => {
   const requestWindow = jest.fn().mockRejectedValue(new Error('Window blocked'));
