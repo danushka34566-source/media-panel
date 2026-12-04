@@ -132,16 +132,10 @@ export const rememberMediaScrollPosition = (
 
 const findAnchor = (anchorId?: string, scope: ParentNode = document) => {
   if (!anchorId) { return undefined; }
-  if (typeof globalThis.CSS?.escape === 'function') {
-    const match = `[data-media-id="${CSS.escape(anchorId)}"]`;
-    return scope.querySelector<HTMLElement>(
-      `[data-media-smart-preview-card]${match}, [data-media-smart-preview-card] ${match}`,
-    ) ??
-      scope.querySelector<HTMLElement>(`a${match}`) ??
-      scope.querySelector<HTMLElement>(match) ?? undefined;
-  }
-  const matches = Array.from(scope.querySelectorAll<HTMLElement>('[data-media-id]'))
-    .filter(element => element.dataset.mediaId === anchorId);
+  const matches = typeof globalThis.CSS?.escape === 'function'
+    ? Array.from(scope.querySelectorAll<HTMLElement>(`[data-media-id="${CSS.escape(anchorId)}"]`))
+    : Array.from(scope.querySelectorAll<HTMLElement>('[data-media-id]'))
+      .filter(element => element.dataset.mediaId === anchorId);
   return matches.find(element => element.closest('[data-media-smart-preview-card]')) ??
     matches.find(element => element.tagName === 'A') ?? matches[0];
 };
@@ -496,13 +490,31 @@ export default function useMediaScrollRestoration(
       } else if (restoring) {
         // A grid commit can trigger both observers and many DOM mutations.
         // Read the committed layout at most once per frame while we wait.
-        if (typeof MutationObserver !== 'undefined') {
-          mutationObserver = new MutationObserver(scheduleRestore);
-          mutationObserver.observe(feed ?? document.body, { childList: true, subtree: true });
-        }
         if (typeof ResizeObserver !== 'undefined') {
           resizeObserver = new ResizeObserver(scheduleRestore);
           resizeObserver.observe(saved?.anchorId && feed ? feed : root);
+        }
+        if (typeof MutationObserver !== 'undefined') {
+          const anchorId = saved?.anchorId;
+          mutationObserver = new MutationObserver(records => {
+            if (!resizeObserver || !anchorId) {
+              scheduleRestore();
+              return;
+            }
+            // ResizeObserver handles changes to the available scroll height.
+            // Only a newly mounted anchor needs another lookup at the same
+            // height. Image and preview mounts are common while pages load.
+            for (const { addedNodes } of records) {
+              for (const node of addedNodes) {
+                if (node instanceof HTMLElement && (node.dataset.mediaId === anchorId ||
+                    (node.childElementCount > 0 && findAnchor(anchorId, node)))) {
+                  scheduleRestore();
+                  return;
+                }
+              }
+            }
+          });
+          mutationObserver.observe(feed ?? document.body, { childList: true, subtree: true });
         }
         scheduleRestore();
         // A request can fail permanently or a feed can be interrupted before

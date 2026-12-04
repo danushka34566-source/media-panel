@@ -940,11 +940,17 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('ignores duplicate anchors and DOM changes outside the restoring feed', async () => {
+  it('waits for the saved card without repeating restoration for preview mounts', async () => {
     const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     let nextFrame: FrameRequestCallback | undefined;
     const requestFrame = jest.spyOn(window, 'requestAnimationFrame')
       .mockImplementation(callback => { nextFrame = callback; return 1; });
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observeSize = jest.fn();
+    const disconnectSize = jest.fn();
+    globalThis.ResizeObserver = jest.fn(() => ({
+      observe: observeSize, disconnect: disconnectSize,
+    })) as unknown as typeof ResizeObserver;
     const key = scrollStorageKey();
     window.sessionStorage.setItem(key, JSON.stringify({
       top: 900, anchorId: 'delayed-card', anchorOffset: 24,
@@ -962,21 +968,34 @@ describe('infinite media scroll restoration', () => {
       return element;
     };
     try {
+      const feed = view.getByTestId('feed');
+      expect(observeSize).toHaveBeenCalledWith(feed);
       act(() => nextFrame?.(0));
       expect(requestFrame).toHaveBeenCalledTimes(1);
       await act(async () => { view.getByTestId('sidebar').append(makeCard(100)); });
+      await act(async () => {
+        const preview = document.createElement('div');
+        preview.append(document.createElement('img'), document.createElement('video'));
+        feed.append(preview);
+      });
       expect(requestFrame).toHaveBeenCalledTimes(1);
       expect(hasMediaScrollAnchor('delayed-card', 'scoped-feed')).toBe(false);
       expect(document.documentElement.dataset.mediaScrollRestoring).toBe('true');
 
-      await act(async () => { view.getByTestId('feed').append(makeCard(924)); });
+      await act(async () => {
+        const batch = document.createElement('div');
+        batch.append(makeCard(924));
+        feed.append(batch);
+      });
       expect(requestFrame).toHaveBeenCalledTimes(2);
       expect(hasMediaScrollAnchor('delayed-card', 'scoped-feed')).toBe(true);
       act(() => nextFrame?.(0));
       expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: 'auto' });
       expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+      expect(disconnectSize).toHaveBeenCalledTimes(1);
     } finally {
       view.unmount();
+      globalThis.ResizeObserver = originalResizeObserver;
       window.sessionStorage.removeItem(key);
       scrollTo.mockRestore();
       requestFrame.mockRestore();
