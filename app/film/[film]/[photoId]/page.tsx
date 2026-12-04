@@ -4,13 +4,12 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
 import {
-  PATH_ROOT,
   absolutePathForMedia,
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
   getMediaMetaCached,
   getMediaNearIdCached,
@@ -68,12 +67,11 @@ export default async function MediaFilmPage({
 }: MediaFilmProps) {
   const { photoId, film } = await params;
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, film);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ film: film });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, film),
+      getMediaMetaCached({ film: film }),
+    );
 
   return (
     <MediaDetailPage {...{

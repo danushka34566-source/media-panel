@@ -4,13 +4,12 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
 import {
-  PATH_ROOT,
   absolutePathForMedia,
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { cache } from 'react';
 
@@ -66,12 +65,11 @@ export default async function MediaTagPage({
 
   const tag = decodeURIComponent(tagFromParams);
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, tag);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ tag });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, tag),
+      getMediaMetaCached({ tag }),
+    );
 
   return (
     <MediaDetailPage {...{

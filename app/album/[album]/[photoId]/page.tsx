@@ -11,6 +11,7 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { cache } from 'react';
 import { getAlbumFromSlug } from '@/album/query';
@@ -76,12 +77,11 @@ export default async function MediaAlbumPage({
 
   if (!album) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, album);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ album });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, album),
+      getMediaMetaCached({ album }),
+    );
 
   return (
     <MediaDetailPage {...{

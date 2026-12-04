@@ -3,9 +3,9 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
-import { PATH_ROOT, absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
+import { absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import { getMediaMetaCached } from '@/media/cache';
 import { MediaStringEntityHeader } from '@/media/MediaStringEntity';
 import { getStringEntityMediaNearIdCached, getStringEntityPath } from '@/media/stringEntityPage';
@@ -40,12 +40,11 @@ export async function generateMetadata({
 export default async function MediaPerformerPage({ params }: MediaPerformerProps) {
   const { photoId, performer: performerParam } = await params;
   const performer = decodeURIComponent(performerParam);
-  const { photo, photos, photosGrid, indexNumber } =
-    await getStringEntityMediaNearIdCached(photoId, 'performer', performer);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ performer });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getStringEntityMediaNearIdCached(photoId, 'performer', performer),
+      getMediaMetaCached({ performer }),
+    );
 
   return (
     <MediaDetailPage

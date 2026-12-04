@@ -4,9 +4,9 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
-import { PATH_ROOT, absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
+import { absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import { getMediaMetaCached } from '@/media/cache';
 import { MediaStringEntityHeader } from '@/media/MediaStringEntity';
 import {
@@ -44,12 +44,11 @@ export async function generateMetadata({
 export default async function MediaCategoryPage({ params }: MediaCategoryProps) {
   const { photoId, category: categoryParam } = await params;
   const category = decodeURIComponent(categoryParam);
-  const { photo, photos, photosGrid, indexNumber } =
-    await getStringEntityMediaNearIdCached(photoId, 'category', category);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ category });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getStringEntityMediaNearIdCached(photoId, 'category', category),
+      getMediaMetaCached({ category }),
+    );
 
   return (
     <MediaDetailPage

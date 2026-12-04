@@ -12,6 +12,7 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
   getMediaMetaCached,
   getMediaNearIdCached,
@@ -68,12 +69,11 @@ export default async function MediaYearPage({
   const { photoId, year } = await params;
   if (!isValidMediaYear(year)) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, year);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ year: year });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, year),
+      getMediaMetaCached({ year: year }),
+    );
 
   return (
     <MediaDetailPage {...{

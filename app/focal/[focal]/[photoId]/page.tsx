@@ -4,13 +4,12 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
 import {
-  PATH_ROOT,
   absolutePathForMedia,
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import { getMediaNearIdCached, getMediaMetaCached } from '@/media/cache';
 import { cache } from 'react';
 import { getFocalLengthFromString } from '@/focal';
@@ -67,12 +66,11 @@ export default async function MediaFocalLengthPage({
 
   const focal = getFocalLengthFromString(focalString);
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, focal);
-
-  if (!photo) { redirect(PATH_ROOT); }
-
-  const { count, dateRange } = await getMediaMetaCached({ focal });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, focal),
+      getMediaMetaCached({ focal }),
+    );
 
   return (
     <MediaDetailPage {...{
