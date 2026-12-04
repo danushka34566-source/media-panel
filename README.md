@@ -120,19 +120,27 @@ The container serves the panel on port 3000. Rebuild the image when you change
 `.env.docker`. Deploy the registration Worker and any backend processors
 separately if your setup uses them.
 
-The Docker build defaults to two Next.js workers and at most two static pages
-at a time per worker. On a smaller build host, use
-`docker build --build-arg MEDIA_PANEL_BUILD_WORKERS=1 -t media-panel .`.
+The Docker build defaults to one Next.js worker, one static page at a time,
+and a 512 MiB Turbopack memory target. `MEDIA_PANEL_BUILD_WORKERS` and
+`MEDIA_PANEL_TURBOPACK_MEMORY_MB` are build arguments. The Turbopack target
+allows the compiler to release cached work under pressure. The build can use
+additional memory for the compiler, Node.js, and other processes.
 To set a V8 heap limit for the build, pass
 `--build-arg NODE_OPTIONS=--max-old-space-size=768`. In Coolify, set
 `NODE_OPTIONS` as a build-only variable. The heap limit applies per Node.js
 process. A build can hit that limit and fail while the host still has spare
 memory, and native compiler allocations count separately.
 
-When using Coolify's Railpack build strategy, set both `NODE_OPTIONS` (if
-needed) and `MEDIA_PANEL_BUILD_WORKERS` as build-only variables in Coolify.
-Railpack uses its generated build plan, so the defaults in this Dockerfile
-apply only to the Dockerfile build strategy.
+For Coolify Railpack, set `MEDIA_PANEL_BUILD_WORKERS=1` and
+`MEDIA_PANEL_TURBOPACK_MEMORY_MB=512` as build-only variables. Add the
+build-only `NODE_OPTIONS` value if the Node.js heap also needs a limit.
+Railpack generates its own build plan, so the Dockerfile defaults only apply
+to the Dockerfile build strategy.
+
+For a deployment server that becomes unresponsive during builds, configure a
+[Coolify build server](https://coolify.io/docs/core/infrastructure/servers/build-servers)
+or deploy a [prebuilt image](https://coolify.io/docs/applications/deployments/docker-image)
+from a registry. This moves compilation off the server that runs the site.
 
 ### Main required environment variables
 

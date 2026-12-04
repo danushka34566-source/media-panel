@@ -12,7 +12,8 @@ RUN --mount=type=cache,id=media-panel-pnpm-v10,target=/var/cache/pnpm \
 
 COPY . .
 
-ARG MEDIA_PANEL_BUILD_WORKERS=2
+ARG MEDIA_PANEL_BUILD_WORKERS=1
+ARG MEDIA_PANEL_TURBOPACK_MEMORY_MB=512
 ARG NODE_OPTIONS
 # Next.js reads public settings from .env.production while building.
 RUN --mount=type=cache,id=media-panel-pnpm-v10,target=/var/cache/pnpm \

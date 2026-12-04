@@ -38,15 +38,19 @@ const IMAGE_QUALITY =
     : 75;
 
 const buildWorkers = Number(process.env.MEDIA_PANEL_BUILD_WORKERS);
+const turbopackMemoryBytes = Number(process.env.MEDIA_PANEL_TURBOPACK_MEMORY_MB) * 1024 ** 2;
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  ...(Number.isSafeInteger(buildWorkers) && buildWorkers > 0 && {
-    experimental: {
+  experimental: {
+    ...(Number.isSafeInteger(buildWorkers) && buildWorkers > 0 && {
       cpus: buildWorkers,
       staticGenerationMaxConcurrency: buildWorkers,
-    },
-  }),
+    }),
+    ...(Number.isSafeInteger(turbopackMemoryBytes) && turbopackMemoryBytes > 0 && {
+      turbopackMemoryLimit: turbopackMemoryBytes,
+    }),
+  },
   async headers() {
     return [{
       source: '/(.*)',
