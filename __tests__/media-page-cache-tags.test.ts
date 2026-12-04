@@ -1,8 +1,9 @@
 import { unstable_cache } from 'next/cache';
 import {
-  getGridMetadataPageCached, getMediaPageCached, KEY_MEDIA, revalidateMediaKey,
+  getGridMetadataPageCached, getMediaNearIdCached, getMediaPageCached, KEY_MEDIA, revalidateMediaKey,
 } from '@/media/cache';
-import { getGridMetadataPage, type MediaPage } from '@/media/query';
+import type { Media } from '@/media';
+import { getGridMetadataPage, getMediaNearId, type MediaPage } from '@/media/query';
 
 jest.mock('next/cache', () => ({
   unstable_cache: jest.fn(read => read),
@@ -11,14 +12,38 @@ jest.mock('next/cache', () => ({
 jest.mock('../src/media/query', () => ({
   getMediaPage: async () => ({ photos: [], hasMore: true }),
   getGridMetadataPage: jest.fn(),
+  getMediaNearId: jest.fn(),
 }));
 jest.mock('../src/media', () => ({
+  parseCachedMediaDates: (item: unknown) => item,
   parseCachedMediaItemsDates: (items: unknown[]) => items,
+  RELATED_GRID_MEDIA_TO_SHOW: 12,
 }));
 jest.mock('../src/camera', () => ({}));
 jest.mock('../src/lens', () => ({}));
 jest.mock('../src/app/path', () => ({}));
-jest.mock('../src/app/config', () => ({}));
+jest.mock('../src/app/config', () => ({ BLUR_ENABLED: true }));
+const mockLoadPlaceholderEncoder = jest.fn();
+jest.mock('../src/media/grid-video-placeholders', () => {
+  mockLoadPlaceholderEncoder();
+  return { compactGridVideoPlaceholders: async (photos: Media[]) => photos };
+});
+
+it('loads the related card window without importing the encoder for small placeholders', async () => {
+  const primary = { id: 'primary' } as Media;
+  const next = {
+    id: 'next', mediaType: 'video', posterUrl: '/next.jpg',
+    blurData: 'data:image/webp;base64,AA==',
+  } as Media;
+  jest.mocked(getMediaNearId).mockResolvedValueOnce({
+    photos: [primary, next], indexNumber: 1,
+  });
+
+  await expect(getMediaNearIdCached(primary.id, {})).resolves.toMatchObject({
+    photo: primary, photosGrid: [next],
+  });
+  expect(mockLoadPlaceholderEncoder).not.toHaveBeenCalled();
+});
 
 it('keys pages by their exclusions without sending the ID list as a cache tag', async () => {
   const cache = jest.mocked(unstable_cache);

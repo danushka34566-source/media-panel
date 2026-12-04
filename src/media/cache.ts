@@ -63,6 +63,7 @@ import { createLensKey } from '@/lens';
 import { BLUR_ENABLED, USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { getDisplayTranscodeStatus } from './processing-status';
 import { getRelatedMediaWindow } from './related-media-window';
+import { getResizableGridPlaceholder } from './grid-placeholder';
 
 // Table key
 export const KEY_MEDIA     = 'photos';
@@ -289,7 +290,7 @@ export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) 
   )().then(parseCachedMediaPage);
 
 const compactGridPlaceholders = (photos: Media[]) =>
-  BLUR_ENABLED
+  BLUR_ENABLED && photos.some(getResizableGridPlaceholder)
     ? import('./grid-video-placeholders')
       .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(photos))
       .catch(() => photos)
@@ -354,6 +355,7 @@ export const getMediaNearIdCached = (
     // in the displayed window need resized placeholders.
     const grid = getRelatedMediaWindow(nearby.photos, id, RELATED_GRID_MEDIA_TO_SHOW);
     const compacted = await compactGridPlaceholders(grid);
+    if (compacted === grid) { return nearby; }
     const byId = new Map(compacted.map(photo => [photo.id, photo]));
     return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
   };

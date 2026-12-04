@@ -2,8 +2,8 @@ import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { mapWithConcurrency } from '@/utility/concurrency';
 import type { Media } from '.';
+import { getResizableGridPlaceholder, WEBP_PLACEHOLDER_PREFIX } from './grid-placeholder';
 
-const WEBP_PREFIX = 'data:image/webp;base64,';
 const MAX_PLACEHOLDER_EDGE = 192;
 const MAX_CACHED_PLACEHOLDERS = 256;
 const resizedPlaceholders = new Map<string, Promise<string | undefined>>();
@@ -20,7 +20,7 @@ const resizePlaceholder = (blurData: string) => {
   }
 
   const work = (async () => {
-    const original = Buffer.from(blurData.slice(WEBP_PREFIX.length), 'base64');
+    const original = Buffer.from(blurData.slice(WEBP_PLACEHOLDER_PREFIX.length), 'base64');
     const smaller = await sharp(original, { limitInputPixels: 2_000_000 })
       .resize({
         width: MAX_PLACEHOLDER_EDGE,
@@ -31,7 +31,7 @@ const resizePlaceholder = (blurData: string) => {
       .webp({ quality: 55, effort: 1 })
       .toBuffer();
     return smaller.length < original.length
-      ? WEBP_PREFIX + smaller.toString('base64')
+      ? WEBP_PLACEHOLDER_PREFIX + smaller.toString('base64')
       : undefined;
   })().catch(() => {
     // Keep the stored placeholder on failure and allow a later retry.
@@ -48,12 +48,8 @@ const resizePlaceholder = (blurData: string) => {
 
 export const compactGridVideoPlaceholders = (photos: Media[], primaryId?: string) =>
   mapWithConcurrency(photos, 4, async photo => {
-    const { blurData, mediaType, posterUrl } = photo;
-    if (photo.id === primaryId || mediaType !== 'video' || !posterUrl ||
-      !blurData?.startsWith(WEBP_PREFIX) ||
-      blurData.length < 6000 || blurData.length > 64_000) {
-      return photo;
-    }
+    const blurData = photo.id !== primaryId && getResizableGridPlaceholder(photo);
+    if (!blurData) { return photo; }
 
     const compressed = await resizePlaceholder(blurData);
     return compressed ? { ...photo, blurData: compressed } : photo;
