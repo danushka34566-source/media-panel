@@ -314,7 +314,9 @@ export const getMediaSortPreferenceAction = async () => {
   if (isLocalAuthBypassEnabled()) { return null; }
   const session = await auth();
   if (!isVerifiedSession(session)) { return null; }
-  const sortBy = await getUserMediaSortBy(session.user.id);
+  const sortBy = session.user.mediaSortBy === undefined
+    ? await getUserMediaSortBy(session.user.id)
+    : session.user.mediaSortBy;
   return isSortBy(sortBy) ? sortBy : null;
 };
 

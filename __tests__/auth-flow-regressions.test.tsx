@@ -8,6 +8,7 @@ import { VerifyEmailForm } from '@/auth/AuthFlowForms';
 import {
   completePendingSignInVerificationAction,
   confirmProfileEmailChangeAction,
+  getMediaSortPreferenceAction,
   getUsersAction,
   resendSignUpVerificationAction,
   saveProfileAction,
@@ -24,8 +25,10 @@ import {
   completeProfileEmailChange,
   findUserByEmail,
   findUserById,
+  findUserSessionStateById,
   getGoogleSignInState,
   getUserLoginVerificationOptions,
+  getUserMediaSortBy,
   sendSmsVerificationCode,
   sendVerificationEmail,
   updateUser,
@@ -104,8 +107,10 @@ jest.mock('../src/auth/users', () => ({
   completeProfileEmailChange: jest.fn(),
   findUserByEmail: jest.fn(),
   findUserById: jest.fn(),
+  findUserSessionStateById: jest.fn(),
   getGoogleSignInState: jest.fn(),
   getUserLoginVerificationOptions: jest.fn(async () => ({ authenticator: false, sms: false })),
+  getUserMediaSortBy: jest.fn(),
   hasActiveSuperAdmin: async () => true,
   isEmail: (value: string) => value.includes('@'),
   sendVerificationEmail: jest.fn(),
@@ -178,7 +183,46 @@ beforeEach(() => {
   jest.mocked(getPageAccessForAuthorization).mockReset().mockResolvedValue(openPageAccess);
   jest.mocked(getUserLoginVerificationOptions).mockReset()
     .mockResolvedValue({ authenticator: false, sms: false });
+  jest.mocked(getUserMediaSortBy).mockReset();
   jest.mocked(clearGoogleAccountLink).mockClear();
+});
+
+it.each(['createdAtAsc', null])('uses session sort %s without a preference query', async mediaSortBy => {
+  mockAuth.mockResolvedValue({
+    ...verifiedSession, user: { ...verifiedSession.user, mediaSortBy },
+  });
+
+  await expect(getMediaSortPreferenceAction()).resolves.toBe(mediaSortBy);
+  expect(getUserMediaSortBy).not.toHaveBeenCalled();
+});
+
+it('loads a sort separately when the older session row lacks its preference field', async () => {
+  mockAuth.mockResolvedValue(verifiedSession);
+  jest.mocked(getUserMediaSortBy).mockResolvedValue('createdAtAsc');
+
+  await expect(getMediaSortPreferenceAction()).resolves.toBe('createdAtAsc');
+  expect(getUserMediaSortBy).toHaveBeenCalledWith('account');
+});
+
+it('refreshes the session sort when the account preference changes', async () => {
+  const { jwt, session } = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig)
+    .callbacks!;
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({
+    id: 'account', name: 'Account', email: 'account@example.test',
+    role: 'superadmin', status: 'active', hasActiveSuperAdmin: true,
+    mediaSortBy: 'createdAtAsc',
+  });
+
+  const token = await jwt!({
+    token: { id: 'account', mediaSortBy: 'takenAt' },
+    user: { id: 'account' },
+  });
+  const sessionData = await session!({
+    session: { ...verifiedSession, user: { ...verifiedSession.user } },
+    token: token!,
+  } as Parameters<NonNullable<typeof session>>[0]);
+
+  expect(sessionData.user).toMatchObject({ mediaSortBy: 'createdAtAsc' });
 });
 
 it('rejects pending sessions in privileged action guards', async () => {

@@ -1,4 +1,4 @@
-import { getUserMediaSortBy } from '@/auth/users';
+import { findUserSessionStateById, getUserMediaSortBy } from '@/auth/users';
 
 const mockQuery = jest.fn();
 jest.mock('../src/platforms/postgres', () => ({
@@ -7,6 +7,28 @@ jest.mock('../src/platforms/postgres', () => ({
 }));
 
 beforeEach(() => mockQuery.mockReset());
+
+it.each(['createdAtAsc', null])('loads sort %s with the session row', async sortBy => {
+  mockQuery.mockResolvedValue({ rows: [{ id: 'account-id', media_sort_by: sortBy }] });
+
+  await expect(findUserSessionStateById('account-id')).resolves.toMatchObject({
+    id: 'account-id', mediaSortBy: sortBy,
+  });
+  expect(mockQuery).toHaveBeenCalledTimes(1);
+  expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('media_sort_by,'), ['account-id']);
+});
+
+it('keeps session reads available on an older preference schema', async () => {
+  mockQuery
+    .mockRejectedValueOnce({ code: '42703', message: 'column "media_sort_by" does not exist' })
+    .mockResolvedValueOnce({ rows: [{ id: 'account-id', status: 'active' }] });
+
+  await expect(findUserSessionStateById('account-id')).resolves.toMatchObject({
+    id: 'account-id', status: 'active', mediaSortBy: undefined,
+  });
+  expect(mockQuery).toHaveBeenCalledTimes(2);
+  expect(mockQuery.mock.calls[1][0]).not.toContain('media_sort_by');
+});
 
 it('reads the stored sort without fetching the account or changing its schema', async () => {
   mockQuery.mockResolvedValue({ rows: [{ media_sort_by: 'createdAtAsc' }] });

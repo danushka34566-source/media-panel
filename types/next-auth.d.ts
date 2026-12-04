@@ -15,6 +15,7 @@ declare module 'next-auth' {
       name?: string | null
       email?: string | null
       image?: string | null
+      mediaSortBy?: string | null
     }
   }
 }
@@ -26,6 +27,7 @@ declare module 'next-auth/jwt' {
     twoFactorPending?: boolean
     loginVerificationNonce?: string
     status?: string
+    mediaSortBy?: string | null
   }
 }
 

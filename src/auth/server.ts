@@ -207,6 +207,7 @@ const nextAuth = NextAuth({
           token.twoFactorPending = Boolean(loginVerificationNonce);
           token.loginVerificationNonce = loginVerificationNonce;
         }
+        token.mediaSortBy = undefined;
         if (token.id) {
           const appUser = await findUserSessionStateById(token.id as string);
           if (!appUser || appUser.status !== 'active') {
@@ -244,6 +245,7 @@ const nextAuth = NextAuth({
             return token;
           }
           token.twoFactorPending = nonceState === 'pending';
+          token.mediaSortBy = appUser.mediaSortBy;
           if (nonceState !== 'pending') { token.loginVerificationNonce = undefined; }
           rememberRequestSetupState(appUser.hasActiveSuperAdmin);
         }
@@ -265,6 +267,8 @@ const nextAuth = NextAuth({
         session.user.status = token.status as string;
         session.user.image = token.picture as string | null | undefined;
         session.user.twoFactorPending = Boolean(token.twoFactorPending);
+        session.user.mediaSortBy = typeof token.mediaSortBy === 'string' || token.mediaSortBy === null
+          ? token.mediaSortBy : undefined;
       }
       return session;
     },

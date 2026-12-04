@@ -634,7 +634,7 @@ export type UserSessionState = Pick<
   | 'status'
   | 'profileImageUrl'
   | 'loginVerificationNonce'
->;
+> & { mediaSortBy?: SortBy | null };
 
 // This is the hot path for every session-backed request. Auth tables are
 // created by setup/sign-in flows, so avoid running schema DDL before this
@@ -655,7 +655,7 @@ export const findUserSessionStateById = async (
       hasActiveSuperAdmin: true,
     };
   }
-  const { rows } = await query<Pick<
+  type SessionRow = Pick<
     UserRow,
     | 'id'
     | 'name'
@@ -664,14 +664,24 @@ export const findUserSessionStateById = async (
     | 'status'
     | 'profile_image_url'
     | 'login_verification_nonce'
-  > & { has_active_superadmin: boolean }>(`
+  > & { has_active_superadmin: boolean, media_sort_by?: SortBy | null };
+  const readSession = (includeSortPreference: boolean) => query<SessionRow>(`
     SELECT id, name, email, role, status, profile_image_url,
            login_verification_nonce,
+           ${includeSortPreference ? 'media_sort_by,' : ''}
            ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS has_active_superadmin
     FROM ${AUTH_USERS_TABLE}
     WHERE id=$1
     LIMIT 1
   `, [id]);
+  const { rows } = await readSession(true).catch(error => {
+    // Authentication can still succeed on an older install. The preference
+    // action retains its existing migration-aware read for that schema.
+    if (error?.code === '42703' && String(error.message).includes('media_sort_by')) {
+      return readSession(false);
+    }
+    throw error;
+  });
   const row = rows[0];
   return row ? {
     id: row.id,
@@ -681,6 +691,7 @@ export const findUserSessionStateById = async (
     status: row.status,
     profileImageUrl: row.profile_image_url ?? undefined,
     loginVerificationNonce: row.login_verification_nonce ?? undefined,
+    mediaSortBy: row.media_sort_by,
     hasActiveSuperAdmin: row.has_active_superadmin,
   } : undefined;
 };
