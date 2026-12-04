@@ -4,7 +4,6 @@ import { ComponentProps, forwardRef, ReactNode, useState } from 'react';
 import Link from 'next/link';
 import LinkWithStatusChild from './primitives/LinkWithStatusChild';
 import clsx from 'clsx/lite';
-import { useRouter } from 'next/navigation';
 
 type LinkWithStatusProps = Omit<ComponentProps<typeof Link>, 'children' | 'onLoad'> & {
   children: ReactNode | ((props: { isLoading: boolean }) => ReactNode)
@@ -28,7 +27,6 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
   trackLoadingStatus = true,
   ...props
 }, ref) {
-  const router = useRouter();
   const [_isLoading, _setIsLoading] = useState(false);
   const isLoading = isLoadingProp || _isLoading;
   const setIsLoading = setIsLoadingProp || _setIsLoading;
@@ -39,16 +37,6 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
   return <Link
     ref={ref}
     {...props}
-    onPointerDown={event => {
-      props.onPointerDown?.(event);
-      if (
-        event.pointerType === 'touch' &&
-        props.prefetch !== false &&
-        typeof props.href === 'string'
-      ) {
-        router.prefetch(props.href);
-      }
-    }}
     className={clsx(
       'transition-[colors,opacity]',
       (loadingClassName || isControlled)

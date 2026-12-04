@@ -68,11 +68,11 @@ export default function MediaLink({
               setNextMediaAnimation?.(nextMediaAnimation);
             }
           },
-          onPointerEnter: () => {
+          onPointerEnter: (event: React.PointerEvent<HTMLAnchorElement>) => {
             // Next's viewport prefetch is not reliable for controls that are
-            // below the fold or reached by keyboard/touch. Warm the exact
-            // adjacent detail payload as soon as the user targets it.
-            if (prefetch) {
+            // below the fold. Keep hover warming without treating the
+            // implicit pointer enter at the start of a touch scroll as intent.
+            if (prefetch && event.pointerType !== 'touch') {
               router.prefetch(href);
             }
           },
