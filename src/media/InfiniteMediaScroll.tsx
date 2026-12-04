@@ -25,6 +25,7 @@ const GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS = 180;
 const GRID_PAGE_TIMEOUT_MS = 25_000;
 const GRID_BACKGROUND_RETRY_DELAY_MS = 500;
 const GRID_PAGE_RECOVERY_DELAYS_MS = [2_000, 8_000];
+const GRID_PAGE_RECOVERY_MAX_DELAY_MS = 30_000;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
@@ -534,11 +535,14 @@ export default function InfiniteMediaScroll({
       pageRecoveryRef.current = { feedKey, pageCount: pages.length, attempts: 0 };
     }
     const recovery = pageRecoveryRef.current;
-    const delay = GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts];
+    // Keep an active feed moving after a longer outage while capping the
+    // frequency of requests once the short recovery attempts are exhausted.
+    const delay = GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts] ??
+      GRID_PAGE_RECOVERY_MAX_DELAY_MS;
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
-      if (!autoLoadRemaining || delay === undefined || document.hidden || !navigator.onLine) {
+      if (!autoLoadRemaining || document.hidden || !navigator.onLine) {
         return;
       }
       timer = window.setTimeout(() => {
@@ -549,7 +553,7 @@ export default function InfiniteMediaScroll({
     };
     const onOnline = () => {
       window.clearTimeout(timer);
-      retryFailedPage();
+      if (!document.hidden) { retryFailedPage(); }
     };
     schedule();
     window.addEventListener('online', onOnline);

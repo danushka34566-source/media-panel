@@ -446,6 +446,53 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('resumes a prolonged outage at a capped rate and pauses retries while hidden', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const fetchGrid = jest.fn()
+      .mockResolvedValue({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['kept-card'], true) });
+    globalThis.fetch = fetchGrid;
+    const advanceTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll cacheKey="long-outage" initialOffset={0} itemsPerPage={2}
+          startImmediately autoLoadRemaining readPublicGridPage>
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      await screen.findByText('kept-card');
+      await advanceTime(200);
+      await advanceTime(500);
+      await advanceTime(2_000);
+      await advanceTime(8_000);
+      expect(fetchGrid).toHaveBeenCalledTimes(8);
+
+      hidden.mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(window, new Event('online'));
+      await advanceTime(60_000);
+      expect(fetchGrid).toHaveBeenCalledTimes(8);
+
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event('visibilitychange'));
+      await advanceTime(29_999);
+      expect(fetchGrid).toHaveBeenCalledTimes(8);
+      fetchGrid.mockResolvedValueOnce({ ok: true, json: async () => page(['last-card']) });
+      await advanceTime(1);
+
+      expect(screen.getByText('kept-card')).toBeTruthy();
+      expect(screen.getByText('last-card')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(9);
+      expect(fetchGrid.mock.calls[8][0]).toBe(fetchGrid.mock.calls[1][0]);
+    } finally {
+      hidden.mockRestore();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('loads the first page from the button before the observer signals', async () => {
     jest.mocked(getMediaPageAction).mockResolvedValueOnce(page(['manual-card']));
     render(<SWRConfig value={{ provider: () => new Map() }}>
