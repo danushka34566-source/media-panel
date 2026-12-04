@@ -77,7 +77,7 @@ export default async function MediaAlbumPage({
 
   if (!album) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, album),
       getMediaMetaCached({ album }),
@@ -90,8 +90,7 @@ export default async function MediaAlbumPage({
       photosGrid,
       album,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

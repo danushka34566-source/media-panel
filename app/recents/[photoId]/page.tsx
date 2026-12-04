@@ -15,7 +15,6 @@ import {
   getMediaNearIdCached,
 } from '@/media/cache';
 import { cache } from 'react';
-import RecentsHeader from '@/recents/RecentsHeader';
 
 const getMediaNearIdCachedCached = cache((photoId: string) =>
   getMediaNearIdCached(
@@ -65,7 +64,7 @@ export default async function MediaRecentsPage({
 }: MediaRecentsProps) {
   const { photoId } = await params;
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId),
       getMediaMetaCached({ recent: true }),
@@ -78,15 +77,7 @@ export default async function MediaRecentsPage({
       photosGrid,
       recent: true,
       indexNumber,
-      count,
-      dateRange,
-      header: <RecentsHeader
-        photos={photos}
-        selectedMedia={photo}
-        indexNumber={indexNumber}
-        count={count}
-        dateRange={dateRange}
-      />,
+      collectionMetadata,
     }} />
   );
 } 

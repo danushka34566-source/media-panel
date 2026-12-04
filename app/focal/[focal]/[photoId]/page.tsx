@@ -66,7 +66,7 @@ export default async function MediaFocalLengthPage({
 
   const focal = getFocalLengthFromString(focalString);
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, focal),
       getMediaMetaCached({ focal }),
@@ -79,8 +79,7 @@ export default async function MediaFocalLengthPage({
       photosGrid,
       focal,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

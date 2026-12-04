@@ -75,7 +75,7 @@ export default async function MediaCameraPage({
   const { photoId, make, model } = await params;
 
   const routeCamera = formatCameraParams({ make, model });
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, make, model),
       getMediaMetaCached({ camera: routeCamera }),
@@ -97,8 +97,7 @@ export default async function MediaCameraPage({
       photosGrid,
       camera,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

@@ -43,6 +43,18 @@ function DeferredNavigationSection({ navigation, render }: {
   return render(use(navigation));
 }
 
+type CollectionMetadata = {
+  count?: number
+  dateRange?: MediaDateRangePostgres
+};
+
+function DeferredCollectionHeader({ metadata, render }: {
+  metadata: Promise<CollectionMetadata>
+  render: (metadata: CollectionMetadata) => ReactNode
+}) {
+  return render(use(metadata));
+}
+
 export default function MediaDetailPage({
   photo,
   photos,
@@ -65,8 +77,7 @@ export default function MediaDetailPage({
   recipe,
   focal,
   indexNumber,
-  count,
-  dateRange,
+  collectionMetadata,
   shouldShare,
   includeFavoriteInAdminMenu,
   headerOverride,
@@ -79,104 +90,110 @@ export default function MediaDetailPage({
   query?: string
   detailNavigation?: Promise<DetailNavigation>
   indexNumber?: number
-  count?: number
-  dateRange?: MediaDateRangePostgres
+  collectionMetadata?: Promise<CollectionMetadata>
   shouldShare?: boolean
   includeFavoriteInAdminMenu?: boolean
-  headerOverride?: ReactNode
+  headerOverride?: (metadata: CollectionMetadata) => ReactNode
 } & MediaSetCategory) {
-  let customHeader: ReactNode | undefined = headerOverride;
-
-  if (customHeader) {
-    // Use override when the caller provides a route-specific header.
-  } else if (year) {
-    customHeader = <YearHeader
-      year={year}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (recent) {
-    customHeader = <RecentsHeader
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (camera) {
-    customHeader = <CameraHeader
-      camera={camera}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (lens) {
-    customHeader = <LensHeader
-      lens={lens}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (album) {
-    customHeader = <AlbumHeader
-      album={album}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (tag) {
-    customHeader = tag === TAG_PRIVATE
-      ? <PrivateHeader
-        photos={photos}
-        selectedMedia={photo}
-        indexNumber={indexNumber}
-        count={count ?? 0}
-      />
-      : <TagHeader
-        key={tag}
-        tag={tag}
+  const renderCollectionHeader = ({ count, dateRange }: CollectionMetadata) => {
+    if (headerOverride) { return headerOverride({ count, dateRange }); }
+    if (year) {
+      return <YearHeader
+        year={year}
         photos={photos}
         selectedMedia={photo}
         indexNumber={indexNumber}
         count={count}
         dateRange={dateRange}
       />;
-  } else if (film) {
-    customHeader = <FilmHeader
-      film={film}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  } else if (recipe) {
-    customHeader = <RecipeHeader
-      recipe={recipe}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-    />;
-  } else if (focal) {
-    customHeader = <FocalLengthHeader
-      focal={focal}
-      photos={photos}
-      selectedMedia={photo}
-      indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-    />;
-  }
+    }
+    if (recent) {
+      return <RecentsHeader
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+    if (camera) {
+      return <CameraHeader
+        camera={camera}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+    if (lens) {
+      return <LensHeader
+        lens={lens}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+    if (album) {
+      return <AlbumHeader
+        album={album}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+    if (tag) {
+      return tag === TAG_PRIVATE
+        ? <PrivateHeader
+          photos={photos}
+          selectedMedia={photo}
+          indexNumber={indexNumber}
+          count={count ?? 0}
+        />
+        : <TagHeader
+          key={tag}
+          tag={tag}
+          photos={photos}
+          selectedMedia={photo}
+          indexNumber={indexNumber}
+          count={count}
+          dateRange={dateRange}
+        />;
+    }
+    if (film) {
+      return <FilmHeader
+        film={film}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+    if (recipe) {
+      return <RecipeHeader
+        recipe={recipe}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+      />;
+    }
+    if (focal) {
+      return <FocalLengthHeader
+        focal={focal}
+        photos={photos}
+        selectedMedia={photo}
+        indexNumber={indexNumber}
+        count={count}
+        dateRange={dateRange}
+      />;
+    }
+  };
 
   const categoryPathParams = {
     recent,
@@ -234,6 +251,13 @@ export default function MediaDetailPage({
   const heroProps = detailNavigation
     ? { deferredSwipePaths: detailNavigation.then(getSwipePaths) }
     : getSwipePaths(initialNavigation);
+  const initialHeader = renderTitleHeader(initialNavigation);
+  const deferredHeader = collectionMetadata
+    ? <DeferredCollectionHeader metadata={collectionMetadata} render={renderCollectionHeader} />
+    : detailNavigation && <DeferredNavigationSection
+      navigation={detailNavigation}
+      render={renderTitleHeader}
+    />;
 
   return (
     <div>
@@ -244,14 +268,9 @@ export default function MediaDetailPage({
       <MediaDetailScrollReset />
       <AppGrid
         className="mt-1.5 mb-6"
-        contentMain={customHeader ?? (detailNavigation
-          ? <Suspense fallback={renderTitleHeader(initialNavigation)}>
-            <DeferredNavigationSection
-              navigation={detailNavigation}
-              render={renderTitleHeader}
-            />
-          </Suspense>
-          : renderTitleHeader(initialNavigation))}
+        contentMain={deferredHeader
+          ? <Suspense fallback={initialHeader}>{deferredHeader}</Suspense>
+          : initialHeader}
       />
       <AnimateItems
         className="md:mb-8"
@@ -282,7 +301,7 @@ export default function MediaDetailPage({
             preloadFullVideoDownload
             recent={recent}
             year={year}
-            showTitle={Boolean(customHeader)}
+            showTitle={Boolean(collectionMetadata)}
             showTitleAsH1
             showCamera={!camera}
             showLens={!lens}

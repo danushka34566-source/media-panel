@@ -44,7 +44,7 @@ export async function generateMetadata({
 export default async function MediaCategoryPage({ params }: MediaCategoryProps) {
   const { photoId, category: categoryParam } = await params;
   const category = decodeURIComponent(categoryParam);
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getStringEntityMediaNearIdCached(photoId, 'category', category),
       getMediaMetaCached({ category }),
@@ -57,9 +57,8 @@ export default async function MediaCategoryPage({ params }: MediaCategoryProps) 
       photosGrid={photosGrid}
       category={category}
       indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-      headerOverride={
+      collectionMetadata={collectionMetadata}
+      headerOverride={({ count, dateRange }) =>
         <MediaStringEntityHeader
           kind="category"
           value={category}

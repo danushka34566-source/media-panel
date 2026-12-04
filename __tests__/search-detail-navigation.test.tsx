@@ -8,6 +8,7 @@ import { formattedDateRangeForMedia, type Media } from '@/media';
 import { getMediaNearIdCached } from '@/media/cache';
 import { getMedia, getMediaMeta } from '@/media/query';
 import type { SortBy } from '@/media/sort';
+import MediaDetailPage from '@/media/MediaDetailPage';
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/search',
@@ -118,6 +119,23 @@ const next = media('next');
 const loadPrimary = jest.mocked<
   (photoId: string) => Promise<Media | undefined>
 >(getMedia);
+
+it('renders the collection hero and related cards while the collection count is pending', async () => {
+  let finishMetadata!: (value: { count: number }) => void;
+  const collectionMetadata = new Promise<{ count: number }>(resolve => { finishMetadata = resolve; });
+  await act(async () => {
+    render(<MediaDetailPage photo={selected} photos={[selected, next]} photosGrid={[next]}
+      collectionMetadata={collectionMetadata}
+      headerOverride={({ count }) => <span>{count} in collection</span>} />);
+  });
+  const hero = screen.getByTestId('detail-hero');
+  const related = screen.getByRole('link', { name: 'next' });
+  expect(screen.queryByText('80 in collection')).toBeNull();
+  await act(async () => { finishMetadata({ count: 80 }); });
+  expect(screen.getByText('80 in collection')).toBeTruthy();
+  expect(screen.getByTestId('detail-hero')).toBe(hero);
+  expect(screen.getByRole('link', { name: 'next' })).toBe(related);
+});
 
 const expectSearchLink = (label: string, id: string) => {
   const href = screen.getByRole('link', { name: label }).getAttribute('href');

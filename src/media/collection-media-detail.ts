@@ -13,6 +13,7 @@ export async function resolveCollectionMediaDetail(
   void metadata.catch(() => undefined);
   const { photo, ...navigation } = await nearby;
   if (!photo) { redirect(PATH_ROOT); }
-  const { count, dateRange } = await (getCanonicalMetadata?.(photo) ?? metadata);
-  return { photo, ...navigation, count, dateRange };
+  const collectionMetadata = getCanonicalMetadata?.(photo) ?? metadata;
+  if (collectionMetadata !== metadata) { void collectionMetadata.catch(() => undefined); }
+  return { photo, ...navigation, collectionMetadata };
 }

@@ -69,7 +69,7 @@ export default async function MediaYearPage({
   const { photoId, year } = await params;
   if (!isValidMediaYear(year)) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, year),
       getMediaMetaCached({ year: year }),
@@ -82,8 +82,7 @@ export default async function MediaYearPage({
       photosGrid,
       year,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

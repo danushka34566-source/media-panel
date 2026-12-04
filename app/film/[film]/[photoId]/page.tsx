@@ -67,7 +67,7 @@ export default async function MediaFilmPage({
 }: MediaFilmProps) {
   const { photoId, film } = await params;
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, film),
       getMediaMetaCached({ film: film }),
@@ -80,8 +80,7 @@ export default async function MediaFilmPage({
       photosGrid,
       film: film,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

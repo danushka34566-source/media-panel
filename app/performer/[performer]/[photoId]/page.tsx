@@ -40,7 +40,7 @@ export async function generateMetadata({
 export default async function MediaPerformerPage({ params }: MediaPerformerProps) {
   const { photoId, performer: performerParam } = await params;
   const performer = decodeURIComponent(performerParam);
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getStringEntityMediaNearIdCached(photoId, 'performer', performer),
       getMediaMetaCached({ performer }),
@@ -53,9 +53,8 @@ export default async function MediaPerformerPage({ params }: MediaPerformerProps
       photosGrid={photosGrid}
       performer={performer}
       indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-      headerOverride={
+      collectionMetadata={collectionMetadata}
+      headerOverride={({ count, dateRange }) =>
         <MediaStringEntityHeader
           kind="performer"
           value={performer}

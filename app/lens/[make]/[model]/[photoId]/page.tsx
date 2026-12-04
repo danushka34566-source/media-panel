@@ -76,7 +76,7 @@ export default async function MediaLensPage({
   const { photoId, make, model } = await getLensMediaFromParams(params);
 
   const routeLens = formatLensParams({ make, model });
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, make, model),
       getMediaMetaCached({ lens: routeLens }),
@@ -98,8 +98,7 @@ export default async function MediaLensPage({
       photosGrid,
       lens,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

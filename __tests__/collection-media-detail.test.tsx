@@ -34,7 +34,8 @@ beforeEach(() => jest.resetAllMocks());
 it('starts the collection metadata read before the related media finishes', async () => {
   let finishNearby!: (value: typeof validMedia) => void;
   loadNearby.mockReturnValueOnce(new Promise(resolve => { finishNearby = resolve; }));
-  loadMetadata.mockResolvedValueOnce({ count: 80, dateRange: undefined });
+  let finishMetadata!: (value: Awaited<ReturnType<typeof loadMetadata>>) => void;
+  loadMetadata.mockReturnValueOnce(new Promise(resolve => { finishMetadata = resolve; }));
 
   const page = openCategory();
   await Promise.resolve();
@@ -42,7 +43,10 @@ it('starts the collection metadata read before the related media finishes', asyn
   expect(loadMetadata).toHaveBeenCalledWith({ category: 'rock music' });
   finishNearby(validMedia);
 
-  await expect(page).resolves.toMatchObject({ props: { photo, count: 80, indexNumber: 2 } });
+  const view = await page;
+  expect(view.props).toMatchObject({ photo, indexNumber: 2 });
+  finishMetadata({ count: 80, dateRange: undefined });
+  await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 80 });
 });
 
 it('redirects missing media even when the overlapping metadata read fails', async () => {
@@ -56,7 +60,8 @@ it('reports the metadata error when the requested media exists', async () => {
   loadNearby.mockResolvedValueOnce(validMedia);
   loadMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
 
-  await expect(openCategory()).rejects.toThrow('Metadata unavailable');
+  const view = await openCategory();
+  await expect(view.props.collectionMetadata).rejects.toThrow('Metadata unavailable');
 });
 
 it('loads camera counts in parallel and keeps the original camera label', async () => {
@@ -76,7 +81,9 @@ it('loads camera counts in parallel and keeps the original camera label', async 
   });
   resolveNearby({ ...validMedia, photo: { ...photo, ...camera } });
 
-  await expect(page).resolves.toMatchObject({ props: { camera, count: 25 } });
+  const view = await page;
+  expect(view.props.camera).toEqual(camera);
+  await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 25 });
   expect(loadMetadata).toHaveBeenCalledTimes(1);
 });
 
@@ -88,9 +95,11 @@ it('uses canonical lens counts when a stale route omits the actual lens make', a
   loadMetadata.mockRejectedValueOnce(new Error('Old collection unavailable'))
     .mockResolvedValueOnce({ count: 17, dateRange: undefined });
 
-  await expect(MediaLensPage({ params: Promise.resolve({
+  const view = await MediaLensPage({ params: Promise.resolve({
     photoId: 'selected', make: '-', model: '30mm-f1.4',
-  }) })).resolves.toMatchObject({ props: { lens, count: 17 } });
+  }) });
+  expect(view.props.lens).toEqual(lens);
+  await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 17 });
   expect(loadMetadata.mock.calls).toEqual([
     [{ lens: { make: undefined, model: '30mm-f1.4' } }], [{ lens }],
   ]);

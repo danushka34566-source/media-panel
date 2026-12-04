@@ -65,7 +65,7 @@ export default async function MediaTagPage({
 
   const tag = decodeURIComponent(tagFromParams);
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, tag),
       getMediaMetaCached({ tag }),
@@ -78,8 +78,7 @@ export default async function MediaTagPage({
       photosGrid,
       tag,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

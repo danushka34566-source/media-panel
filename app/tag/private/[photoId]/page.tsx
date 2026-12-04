@@ -59,7 +59,7 @@ export default async function MediaTagPrivatePage({
 }: MediaTagProps) {
   const { photoId } = await params;
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId),
       getMediaMetaCached({ hidden: 'only' }),
@@ -71,8 +71,7 @@ export default async function MediaTagPrivatePage({
       photos,
       photosGrid,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
       tag: TAG_PRIVATE,
       shouldShare: false,
       includeFavoriteInAdminMenu: false,

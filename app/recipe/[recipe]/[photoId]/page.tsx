@@ -68,7 +68,7 @@ export default async function MediaRecipePage({
 
   const recipe = decodeURIComponent(recipeFromParams);
 
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getMediaNearIdCachedCached(photoId, recipe),
       getMediaMetaCached({ recipe }),
@@ -81,8 +81,7 @@ export default async function MediaRecipePage({
       photosGrid,
       recipe,
       indexNumber,
-      count,
-      dateRange,
+      collectionMetadata,
     }} />
   );
 }

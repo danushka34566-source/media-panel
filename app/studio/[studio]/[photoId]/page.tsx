@@ -40,7 +40,7 @@ export async function generateMetadata({
 export default async function MediaStudioPage({ params }: MediaStudioProps) {
   const { photoId, studio: studioParam } = await params;
   const studio = decodeURIComponent(studioParam);
-  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
     await resolveCollectionMediaDetail(
       getStringEntityMediaNearIdCached(photoId, 'studio', studio),
       getMediaMetaCached({ studio }),
@@ -53,9 +53,8 @@ export default async function MediaStudioPage({ params }: MediaStudioProps) {
       photosGrid={photosGrid}
       studio={studio}
       indexNumber={indexNumber}
-      count={count}
-      dateRange={dateRange}
-      headerOverride={
+      collectionMetadata={collectionMetadata}
+      headerOverride={({ count, dateRange }) =>
         <MediaStringEntityHeader
           kind="studio"
           value={studio}
