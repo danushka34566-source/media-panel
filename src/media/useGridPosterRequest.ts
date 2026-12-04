@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
-const BACKGROUND_POSTERS_PER_BATCH = 6;
+// Leave room for viewport requests on HTTP/1.1 storage and image origins.
+const MAX_BACKGROUND_POSTERS = 4;
 const BACKGROUND_BATCH_INTERVAL_MS = 250;
+const BACKGROUND_SLOT_TIMEOUT_MS = 4_000;
 const SCROLL_SAMPLE_WINDOW_MS = BACKGROUND_BATCH_INTERVAL_MS * 2;
 export const GRID_POSTER_PRELOAD_AHEAD_PX = 1600;
 export const GRID_POSTER_RELEASE_BEHIND_PX = 850;
@@ -15,6 +17,7 @@ type PosterRequest = {
 };
 
 const queued = new Set<PosterRequest>();
+const activeBackground = new Map<PosterRequest, number>();
 let frame: number | undefined;
 let nextBatchTimer: number | undefined;
 let previousScrollSample: { top: number, time: number } | undefined;
@@ -23,7 +26,7 @@ let lastScrollTime = -Infinity;
 
 const schedule = () => {
   if (document.hidden || frame !== undefined || nextBatchTimer !== undefined ||
-    queued.size === 0) { return; }
+    queued.size === 0 || activeBackground.size >= MAX_BACKGROUND_POSTERS) { return; }
   frame = window.requestAnimationFrame(time => {
     frame = undefined;
     if (document.hidden) { return; }
@@ -51,12 +54,15 @@ const schedule = () => {
       return [{ request, distance: Math.max(top - height, -bottom, 0) + penalty }];
     });
     candidates.sort((a, b) => a.distance - b.distance);
-    for (const { request } of candidates.slice(0, BACKGROUND_POSTERS_PER_BATCH)) {
+    const available = MAX_BACKGROUND_POSTERS - activeBackground.size;
+    for (const { request } of candidates.slice(0, available)) {
       queued.delete(request);
+      const timeout = window.setTimeout(() => releaseBackground(request), BACKGROUND_SLOT_TIMEOUT_MS);
+      activeBackground.set(request, timeout);
       request.start();
     }
     // A slow download or browser decode must not hold up later rows.
-    if (candidates.length > BACKGROUND_POSTERS_PER_BATCH) {
+    if (candidates.length > available) {
       nextBatchTimer = window.setTimeout(() => {
         nextBatchTimer = undefined;
         schedule();
@@ -67,6 +73,14 @@ const schedule = () => {
     // Wait for scroll, resize, or a new observer entry when the queue only
     // contains cards outside the live preload window. Polling cannot help.
   });
+};
+
+const releaseBackground = (request: PosterRequest) => {
+  const timeout = activeBackground.get(request);
+  if (timeout === undefined) { return; }
+  window.clearTimeout(timeout);
+  activeBackground.delete(request);
+  schedule();
 };
 
 const cancelScheduledBatch = () => {
@@ -135,6 +149,7 @@ export default function useGridPosterRequest({
     requestRef.current = request;
     return () => {
       remove(request);
+      releaseBackground(request);
       requestRef.current = undefined;
     };
   }, [limited, source, tileRef]);
@@ -145,6 +160,7 @@ export default function useGridPosterRequest({
     if (immediate) {
       if (!request.started) { request.start(); }
       remove(request);
+      releaseBackground(request);
     } else if (!request.started && nearby) {
       if (queued.size === 0) {
         addQueueListeners();
@@ -156,5 +172,9 @@ export default function useGridPosterRequest({
     }
   }, [immediate, limited, nearby, source]);
 
-  return !limited || immediate || startedSource === source;
+  const onPosterSettled = useCallback(() => {
+    const request = requestRef.current;
+    if (request) { releaseBackground(request); }
+  }, []);
+  return { canRequestPoster: !limited || immediate || startedSource === source, onPosterSettled };
 }

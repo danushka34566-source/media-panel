@@ -4,8 +4,8 @@ import useGridPosterRequest from '@/media/useGridPosterRequest';
 
 function Card({ id, top, immediate = false }: { id: string, top: number, immediate?: boolean }) {
   const tileRef = useRef<HTMLAnchorElement>(null);
-  const allowed = useGridPosterRequest({ source: `/${id}`, tileRef, limited: true, nearby: true, immediate });
-  return <a ref={tileRef} data-testid={id} data-top={top} data-requested={allowed} />;
+  const { canRequestPoster } = useGridPosterRequest({ source: `/${id}`, tileRef, limited: true, nearby: true, immediate });
+  return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster} />;
 }
 
 it('warms posters in the current scroll direction and lets visible images start immediately', () => {
@@ -31,17 +31,17 @@ it('warms posters in the current scroll direction and lets visible images start 
     view.rerender(cards('down', -110, window.innerHeight + 100));
     expect(view.getByTestId('down-visible').dataset.requested).toBe('true');
     nextFrame();
-    expect(started('down')).toEqual([6, 7, 8, 9, 10, 11]);
+    expect(started('down')).toEqual([6, 7, 8, 9]);
 
     scrollTop.replaceValue(100);
     view.rerender(cards('up', -200, window.innerHeight + 10));
     nextFrame();
-    expect(started('up')).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(started('up')).toEqual([0, 1, 2, 3]);
 
     act(() => jest.advanceTimersByTime(520));
     view.rerender(cards('still', -200, window.innerHeight + 10));
     nextFrame();
-    expect(started('still')).toEqual([6, 7, 8, 9, 10, 11]);
+    expect(started('still')).toEqual([6, 7, 8, 9]);
   } finally {
     view.unmount();
     bounds.mockRestore();
@@ -70,7 +70,9 @@ it('skips stale work after a fling and starts cards near the new viewport', () =
 
     bounds.mockClear();
     act(() => jest.advanceTimersByTime(10_000));
-    expect(bounds).not.toHaveBeenCalled();
+    // Finishing the only background slot can wake the queue once. It must
+    // stay idle after that when its remaining poster is out of range.
+    expect(bounds).toHaveBeenCalledTimes(1);
 
     view.rerender(<>
       <Card key="old" id="old" top={viewportBottom + 80} />

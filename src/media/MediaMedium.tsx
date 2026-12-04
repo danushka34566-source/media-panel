@@ -54,7 +54,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, fetchPriority, hovered, visible, limitPosterPreloads, posterInRange,
+  photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled,
   imageSizes,
   enableVideoPreview = true,
   preloadVideoPreview = false,
@@ -72,8 +72,8 @@ function VideoCard({
   fetchPriority: 'high' | 'auto' | 'low'
   hovered: boolean
   visible: boolean
-  limitPosterPreloads: boolean
-  posterInRange: boolean
+  canRequestPoster: boolean
+  onPosterSettled: () => void
   imageSizes?: string
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
@@ -90,13 +90,6 @@ function VideoCard({
   const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
   const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
   const activePosterSrc = recovery?.freshSrc ?? posterSrc;
-  const canRequest = useGridPosterRequest({
-    source: posterSrc,
-    tileRef: cardRef,
-    limited: limitPosterPreloads && generatedDrivePoster,
-    nearby: posterInRange,
-    immediate: visible || hovered || smartPreviewSelected || fetchPriority === 'high',
-  });
   const posterKey = generatedDrivePoster && recovery
     ? recovery.attempt === 'fresh' ? 'fresh' : 'optimized'
     : 'original';
@@ -185,7 +178,7 @@ function VideoCard({
   const aspectRatio = getMediaAspectRatio(photo);
 
   return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
-    {activePosterSrc && canRequest && (recovery?.attempt !== 'failed' || photo.blurData)
+    {activePosterSrc && canRequestPoster && (recovery?.attempt !== 'failed' || photo.blurData)
       ? <ImageMedium
         key={posterKey}
         ref={posterImage}
@@ -203,7 +196,9 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
+        onLoad={onPosterSettled}
         onError={event => {
+          onPosterSettled();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
           if ((visible && !document.hidden && navigator.onLine) || !generatedDrivePoster) {
@@ -254,6 +249,7 @@ function MediaMedium({
   initiallyLoadPreviewImage = false,
   deferOffscreenMedia = false,
   observeMediaPreload = true,
+  pacePosterRequests = false,
   preloadVideoPreview,
   previewPreloadAheadPx,
   autoPreviewEnabled,
@@ -280,6 +276,7 @@ function MediaMedium({
   initiallyLoadPreviewImage?: boolean
   deferOffscreenMedia?: boolean
   observeMediaPreload?: boolean
+  pacePosterRequests?: boolean
   hoverPreviewEnabled?: boolean
 } & VideoCardOptions & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
@@ -317,6 +314,16 @@ function MediaMedium({
     isVisible || previewStartupPriority
     ? 'high'
     : initiallyLoadPreviewImage ? 'auto' : 'low';
+  const isVideo = isVideoMedia(photo);
+  // Share one speculative request budget across all poster delivery paths.
+  // A visible card bypasses the queue even while earlier rows are loading.
+  const { canRequestPoster, onPosterSettled } = useGridPosterRequest({
+    source: isVideo ? getMediaPosterUrl(photo) : photo.url,
+    tileRef: ref,
+    limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
+    nearby: isInRange,
+    immediate: fetchPriority === 'high' || smartPreviewSelected || isHovered,
+  });
 
   useVisibility({
     ref,
@@ -391,7 +398,7 @@ function MediaMedium({
                 colorData={photo.colorData}
               />
             </div>}
-          {shouldRenderMedia && (isVideoMedia(photo)
+          {shouldRenderMedia && (isVideo
             ? <VideoCard
               photo={photo}
               imageSizes={imageSizes}
@@ -400,8 +407,8 @@ function MediaMedium({
               fetchPriority={fetchPriority}
               hovered={hoverPreviewEnabled && isHovered}
               visible={Boolean(isVisible)}
-              limitPosterPreloads={deferOffscreenMedia && !initiallyLoadPreviewImage}
-              posterInRange={isInRange}
+              canRequestPoster={canRequestPoster}
+              onPosterSettled={onPosterSettled}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
@@ -417,6 +424,7 @@ function MediaMedium({
                 blurDataURL={photo.blurData}
                 blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
                 revealBeforeHydration
+                placeholderOnly={!canRequestPoster}
                 recoverVisibleImage={isVisible}
                 className="flex object-cover w-full h-full"
                 classNameImage="object-cover w-full h-full"
@@ -424,6 +432,8 @@ function MediaMedium({
                 priority={priority}
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
                 fetchPriority={fetchPriority}
+                onLoad={onPosterSettled}
+                onError={onPosterSettled}
                 showLoadingIndicator
               />)}
         </div>}
