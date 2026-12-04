@@ -334,6 +334,13 @@ The panel passes the URI and resolved SSL mode to the orchestrator's generated
 Worker secrets. The SSL flag can remain unset in the panel environment. Do not
 expose `POSTGRES_URL` to the browser.
 
+After the app and workers have initialized their tables in Supabase, run
+[the public-table hardening SQL](src/db/sql/harden-supabase-public-tables.sql)
+in that project's SQL Editor. It enables row-level security and removes Data
+API grants for the listed Media Panel tables. The app and workers use direct
+PostgreSQL connections as the table owner or with `BYPASSRLS`. The script can
+be rerun after optional tables are created.
+
 ## Environment variables
 
 `.env.example` is the source-of-truth template. Empty values are optional unless
