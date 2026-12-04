@@ -1,5 +1,6 @@
 import { AwsClient } from 'aws4fetch';
 import { Client } from 'pg';
+import { installSupabaseTableSecuritySql } from './supabase-table-security.mjs';
 
 type ScheduledController = {
   cron: string
@@ -1303,6 +1304,8 @@ const describePostgresQuery = (text: string) => text
   .trim()
   .slice(0, 240);
 
+let tableSecurityCheckedFor: string | undefined;
+
 const pgSqlForEnv = (env: Env): SqlQuery => {
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     let text = strings[0] || '';
@@ -1335,6 +1338,13 @@ const pgSqlForEnv = (env: Env): SqlQuery => {
       });
       try {
         await client.connect();
+        // A worker deployed before the panel may be the first table creator.
+        // Keep this check off the read/write paths, including scheduled scans.
+        if (tableSecurityCheckedFor !== env.POSTGRES_URL &&
+            /^\s*CREATE TABLE\b/i.test(text) && isSupabasePostgresUrl(env.POSTGRES_URL)) {
+          await client.query(installSupabaseTableSecuritySql);
+          tableSecurityCheckedFor = env.POSTGRES_URL;
+        }
         const result = await client.query({
           text,
           values,

@@ -334,12 +334,14 @@ The panel passes the URI and resolved SSL mode to the orchestrator's generated
 Worker secrets. The SSL flag can remain unset in the panel environment. Do not
 expose `POSTGRES_URL` to the browser.
 
-After the app and workers have initialized their tables in Supabase, run
-[the public-table hardening SQL](src/db/sql/harden-supabase-public-tables.sql)
-in that project's SQL Editor. It enables row-level security and removes Data
-API grants for the listed Media Panel tables. The app and workers use direct
-PostgreSQL connections as the table owner or with `BYPASSRLS`. The script can
-be rerun after optional tables are created.
+Use the standard Supabase `postgres` connection role shown above. On the
+first database connection, the panel installs the table security rules
+automatically. The orchestrator also checks before its first table setup so
+its tables are secured if it runs first. The setup secures existing
+Media Panel tables and installs a database trigger that enables row-level
+security and removes public Data API grants on new Media Panel tables in the
+same transaction that creates them. Subsequent deployments check the existing
+trigger without repeating the update. No SQL Editor steps are required.
 
 ## Environment variables
 

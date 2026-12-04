@@ -19,6 +19,7 @@ const authTimeout = Object.assign(new Error('(EAUTHTIMEOUT) timeout while waitin
 const client = { query: mockQuery, release: mockRelease };
 
 beforeEach(() => {
+  Reflect.deleteProperty(globalThis, '__mediaPanelPostgresSecurity');
   mockConnect.mockReset();
   mockQuery.mockReset();
   mockRelease.mockReset();
@@ -26,13 +27,25 @@ beforeEach(() => {
 
 it('reconnects once after a pooler authentication timeout before submitting SQL', async () => {
   const result = { rows: [{ count: 1 }] };
-  mockConnect.mockRejectedValueOnce(authTimeout).mockResolvedValueOnce(client);
-  mockQuery.mockResolvedValueOnce(result);
+  mockConnect.mockRejectedValueOnce(authTimeout).mockResolvedValue(client);
+  mockQuery.mockResolvedValueOnce(undefined).mockResolvedValue(result);
 
   await expect(query('SELECT 1')).resolves.toBe(result);
-  expect(mockConnect).toHaveBeenCalledTimes(2);
-  expect(mockQuery).toHaveBeenCalledTimes(1);
-  expect(mockRelease).toHaveBeenCalledTimes(1);
+  expect(mockConnect).toHaveBeenCalledTimes(3);
+  expect(mockQuery).toHaveBeenNthCalledWith(2, 'SELECT 1', []);
+  expect(mockRelease).toHaveBeenCalledTimes(2);
+});
+
+it('shares one security check between concurrent requests and skips it afterwards', async () => {
+  mockConnect.mockResolvedValue(client);
+  await Promise.all([query('SELECT 1'), query('SELECT 2')]);
+  await query('SELECT 3');
+  expect(mockQuery.mock.calls).toEqual([
+    [expect.stringContaining('CREATE EVENT TRIGGER')],
+    ['SELECT 1', []],
+    ['SELECT 2', []],
+    ['SELECT 3', []],
+  ]);
 });
 
 it('surfaces a repeated pooler timeout without submitting SQL', async () => {
@@ -48,10 +61,25 @@ it('propagates credential and statement failures without reconnecting', async ()
   await expect(query('SELECT 1')).rejects.toBe(invalidCredentials);
   expect(mockConnect).toHaveBeenCalledTimes(1);
 
-  mockConnect.mockResolvedValueOnce(client);
-  mockQuery.mockRejectedValueOnce(authTimeout);
+  mockConnect.mockResolvedValue(client);
+  mockQuery.mockResolvedValueOnce(undefined).mockRejectedValueOnce(authTimeout);
   await expect(query('SELECT 1')).rejects.toBe(authTimeout);
-  expect(mockConnect).toHaveBeenCalledTimes(2);
+  expect(mockConnect).toHaveBeenCalledTimes(3);
+  expect(mockQuery).toHaveBeenCalledTimes(2);
+  expect(mockRelease).toHaveBeenCalledTimes(2);
+});
+
+it('retries setup on the next request when installation fails', async () => {
+  const timeout = Object.assign(new Error('lock timeout'), { code: '55P03' });
+  mockConnect.mockResolvedValue(client);
+  mockQuery.mockRejectedValueOnce(timeout);
+  await expect(query('SELECT 1')).rejects.toBe(timeout);
   expect(mockQuery).toHaveBeenCalledTimes(1);
-  expect(mockRelease).toHaveBeenCalledTimes(1);
+
+  await query('SELECT 2');
+  expect(mockQuery.mock.calls).toEqual([
+    [expect.stringContaining('CREATE EVENT TRIGGER')],
+    [expect.stringContaining('CREATE EVENT TRIGGER')],
+    ['SELECT 2', []],
+  ]);
 });

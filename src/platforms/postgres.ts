@@ -5,6 +5,8 @@ import {
 } from '@/app/config';
 import { removeParamsFromUrl } from '@/utility/url';
 import { Pool, type PoolClient, type PoolConfig, type QueryResultRow } from 'pg';
+import { installSupabaseTableSecuritySql } from
+  '../../workers/backend-orchestrator/src/supabase-table-security.mjs';
 
 const SUPABASE_LOCK_LEASE_MS = 10 * 60 * 1000;
 const SUPABASE_LOCK_RENEW_MS = 60 * 1000;
@@ -51,13 +53,14 @@ const createPool = () => {
 // own authorization and queries. Separate Node processes retain their own pool.
 const registry = globalThis as typeof globalThis & {
   __mediaPanelPostgresPools?: Map<string, Pool>
+  __mediaPanelPostgresSecurity?: WeakMap<Pool, Promise<void>>
 };
 const pools: Map<string, Pool> = registry.__mediaPanelPostgresPools ??= new Map();
 const poolKey = JSON.stringify(poolOptions);
 const pool = pools.get(poolKey) ?? createPool();
 pools.set(poolKey, pool);
 
-const connect = () => pool.connect().catch((error: unknown) => {
+const connectToPool = () => pool.connect().catch((error: unknown) => {
   // Supavisor can time out while authenticating a new socket. A single
   // reconnect here is safe because no statement has reached the database.
   if (usesSupabaseTransactionPool && error instanceof Error &&
@@ -66,6 +69,28 @@ const connect = () => pool.connect().catch((error: unknown) => {
   }
   throw error;
 });
+
+const connect = async () => {
+  if (POSTGRES_PROVIDER === 'supabase') {
+    const security = registry.__mediaPanelPostgresSecurity ??= new WeakMap();
+    let ready = security.get(pool);
+    if (!ready) {
+      ready = connectToPool().then(async client => {
+        try {
+          await client.query(installSupabaseTableSecuritySql);
+        } finally {
+          client.release();
+        }
+      }).catch(error => {
+        security.delete(pool);
+        throw error;
+      });
+      security.set(pool, ready);
+    }
+    await ready;
+  }
+  return connectToPool();
+};
 
 export type Primitive =
   | string
@@ -87,6 +112,8 @@ export const query = async <T extends QueryResultRow = any>(
   }
 };
 
+let supabaseLockTableReady: Promise<unknown> | undefined;
+
 export const withPostgresAdvisoryLock = async <T>(
   lockA: number,
   lockB: number,
@@ -94,7 +121,7 @@ export const withPostgresAdvisoryLock = async <T>(
 ) => {
   if (POSTGRES_PROVIDER === 'supabase') {
     const token = crypto.randomUUID();
-    await query(`
+    supabaseLockTableReady ??= query(`
       CREATE TABLE IF NOT EXISTS media_panel_lock (
         lock_a INTEGER NOT NULL,
         lock_b INTEGER NOT NULL,
@@ -102,10 +129,11 @@ export const withPostgresAdvisoryLock = async <T>(
         expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
         PRIMARY KEY (lock_a, lock_b)
       )
-    `);
-    await query('ALTER TABLE media_panel_lock ENABLE ROW LEVEL SECURITY');
-    await query('REVOKE ALL ON TABLE media_panel_lock FROM PUBLIC');
-    await query('REVOKE ALL ON TABLE media_panel_lock FROM anon, authenticated');
+    `).catch(error => {
+      supabaseLockTableReady = undefined;
+      throw error;
+    });
+    await supabaseLockTableReady;
 
     const startedAt = Date.now();
     let acquired = false;
