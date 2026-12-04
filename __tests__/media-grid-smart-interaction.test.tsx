@@ -185,6 +185,30 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(['d']);
   });
 
+  it('keeps touch scroll presses out of the preview render path when previews are off', () => {
+    mockAppState.mockReturnValueOnce({
+      videoPreviewMode: 'off', isWideGrid: false, isCommandKOpen: false, isGridHighDensity: false,
+    });
+    const { cards, playing } = setup();
+    const before = mockSelectMedia.mock.calls.length;
+    const press = (card: HTMLElement, pointerType: string) => {
+      const event = new MouseEvent('pointerdown', { bubbles: true });
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
+      fireEvent(card, event);
+    };
+
+    for (const card of cards) {
+      press(card, 'touch');
+      fireEvent.pointerCancel(card);
+    }
+    expect(mockSelectMedia).toHaveBeenCalledTimes(before);
+    expect(cards.every(card => card.dataset.focused === 'false')).toBe(true);
+    expect(playing()).toEqual([]);
+
+    press(cards[2], 'mouse');
+    expect(cards[2].dataset.focused).toBe('true');
+  });
+
   it('updates on a touch swipe and keeps the selected rows during scroll', () => {
     const { cards, playing } = setup();
     hitTest.mockReturnValue(cards[3]);

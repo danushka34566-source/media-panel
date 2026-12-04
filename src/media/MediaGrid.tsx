@@ -764,7 +764,10 @@ const MediaGridContent = memo(function MediaGridContent({
           }
         }}
         onPointerDown={event => {
-          if (isSelectingMedia) { return; }
+          // A finger landing on a card can start a scroll. With automatic
+          // previews off, only a mouse can request a hovered preview.
+          if (isSelectingMedia || !enableVideoPreviews ||
+            (videoPreviewMode === 'off' && event.pointerType !== 'mouse')) { return; }
           const card = (event.target as HTMLElement | null)
             ?.closest<HTMLElement>('[data-preview-id]');
           if (card?.dataset.previewId) {
