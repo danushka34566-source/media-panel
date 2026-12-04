@@ -28,6 +28,7 @@ import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
 import { getFeedSortByFromPath } from './sort/path';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+import { getUntransformedLayoutTop } from './grid-mode-transition';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
@@ -64,15 +65,8 @@ type SmartPreviewActivationDetail = {
   isTouchSelection?: boolean
 }
 
-const getDocumentLayoutTop = (card: HTMLElement) => {
-  let element = card.parentElement;
-  let top = 0;
-  while (element) {
-    top += element.offsetTop;
-    element = element.offsetParent as HTMLElement | null;
-  }
-  return top;
-};
+const getDocumentLayoutTop = (card: HTMLElement) =>
+  getUntransformedLayoutTop(card.parentElement);
 
 const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
   const wrapper = card.parentElement;
@@ -179,6 +173,7 @@ function useNearbyGridBatches(
       frame = undefined;
       measuredScrollTop = window.scrollY;
       const gridTop = grid.getBoundingClientRect().top;
+      let gridLayoutTop: number | undefined;
       // Measure only the batches tested by the boundary searches. Reading
       // every batch on Back or after an append forces layout across the feed.
       const getBounds = (batch: number) => {
@@ -190,9 +185,14 @@ function useNearbyGridBatches(
           ? grid.children[Math.floor(start / GRID_LAYOUT_GROUP_SIZE)].children
           : grid.children;
         const groupOffset = groupFixedTiles ? start - start % GRID_LAYOUT_GROUP_SIZE : 0;
+        const firstTile = tiles[start - groupOffset] as HTMLElement;
+        const lastTile = tiles[end - groupOffset] as HTMLElement;
+        // Tile transforms can change without resizing the grid. Cache layout
+        // offsets so the preload band stays valid after an entrance settles.
+        gridLayoutTop ??= getUntransformedLayoutTop(grid);
         const current = {
-          top: tiles[start - groupOffset].getBoundingClientRect().top - gridTop,
-          bottom: tiles[end - groupOffset].getBoundingClientRect().bottom - gridTop,
+          top: getUntransformedLayoutTop(firstTile) - gridLayoutTop,
+          bottom: getUntransformedLayoutTop(lastTile) + lastTile.offsetHeight - gridLayoutTop,
         };
         bounds.set(batch, current);
         return current;

@@ -15,6 +15,16 @@ export type GridModeCardTransition = {
 
 const LAYOUT_GROUP_SELECTOR = '[data-media-grid-layout-group]';
 
+export const getUntransformedLayoutTop = (element: HTMLElement | null) => {
+  let top = 0;
+  let current = element;
+  while (current) {
+    top += current.offsetTop;
+    current = current.offsetParent as HTMLElement | null;
+  }
+  return top;
+};
+
 export const getGridCardsNearViewport = (cardSelector: string, top: number, bottom: number) => {
   const groups = document.querySelectorAll(LAYOUT_GROUP_SELECTOR);
   if (!groups.length) { return Array.from(document.querySelectorAll<HTMLElement>(cardSelector)); }

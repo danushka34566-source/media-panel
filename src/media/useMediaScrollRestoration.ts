@@ -3,7 +3,7 @@
 import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { getMediaSearchQuery } from '@/app/path';
-import { getGridCardsNearViewport } from './grid-mode-transition';
+import { getGridCardsNearViewport, getUntransformedLayoutTop } from './grid-mode-transition';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -109,15 +109,8 @@ const getLayoutBox = (element: HTMLElement) => {
   return containedTile?.parentElement ?? element;
 };
 
-const getLayoutTop = (element: HTMLElement) => {
-  let top = 0;
-  let current: HTMLElement | null = getLayoutBox(element);
-  while (current) {
-    top += current.offsetTop;
-    current = current.offsetParent as HTMLElement | null;
-  }
-  return top;
-};
+const getLayoutTop = (element: HTMLElement) =>
+  getUntransformedLayoutTop(getLayoutBox(element));
 
 export const rememberMediaScrollPosition = (
   anchorId?: string,

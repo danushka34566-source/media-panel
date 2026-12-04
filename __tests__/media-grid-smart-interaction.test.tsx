@@ -135,7 +135,7 @@ it('boosts only the first four posters when the browsing grid opts in', () => {
 });
 
 it('keeps the lightbox overflow link in the same grid as its media tiles', () => {
-  const view = render(<MediaGrid photos={media} small additionalTile={<a href="/all">+8</a>} />);
+  const view = render(<MediaGrid photos={media} small additionalTile={<a href="#all">+8</a>} />);
   const firstTile = view.getByTestId('a').parentElement!.parentElement!;
   const overflowTile = view.getByRole('link', { name: '+8' }).parentElement!;
   expect(overflowTile.parentElement).toBe(firstTile.parentElement);
@@ -302,18 +302,29 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   const viewportScroll = jest.replaceProperty(window, 'scrollY', 0);
   try {
     let scroll = 0;
-    const tiles = photos.map(({ id }, index) => {
+    const animatedTile = 528;
+    const measureTile = ({ id }: Media, index: number) => {
       const tile = view.container.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)!.parentElement!;
-      tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
-      return tile;
-    });
+      const readTop = jest.fn(() => index * 200);
+      Object.defineProperties(tile, {
+        offsetTop: { get: readTop },
+        offsetHeight: { value: 200 },
+      });
+      // A 0.9 scale moves the top edge inward while the grid row stays put.
+      const inset = index === animatedTile ? 10 : 0;
+      tile.getBoundingClientRect = jest.fn(() =>
+        new DOMRect(inset, index * 200 - scroll + inset, 200 - 2 * inset, 200 - 2 * inset));
+      return { tile, readTop };
+    };
+    const measurements = photos.map(measureTile);
+    const tiles = measurements.map(({ tile }) => tile);
     const group = tiles[0].parentElement!;
     const grid = group.parentElement!;
     expect(group.classList.contains('grid-flow-row-dense')).toBe(false);
     const measureGrid = jest.fn(() => new DOMRect(0, -scroll, 200, 144000));
     grid.getBoundingClientRect = measureGrid;
     nextFrame();
-    const measuredTiles = tiles.filter(tile => jest.mocked(tile.getBoundingClientRect).mock.calls.length);
+    const measuredTiles = measurements.filter(({ readTop }) => readTop.mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
     expect(observed.size).toBe(12);
     for (const top of [24, 48, 72, 96, 120]) {
@@ -360,7 +371,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(tiles[0].querySelector('a[data-media-id="0"]')).not.toBeNull();
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
     expect(document.activeElement).toBe(view.getByTestId('500'));
-    expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(1);
+    expect(measurements[0].readTop).toHaveBeenCalledTimes(1);
     act(() => notify([tiles[13], tiles[500]].map(target => {
       const bounds = target.getBoundingClientRect();
       return {
@@ -382,6 +393,12 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
     expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('');
 
+    scroll = animatedTile * 200 - window.innerHeight - 2600 + 4;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.getByTestId(String(animatedTile)).dataset.observeMedia).toBe('true');
+
     scroll = 0;
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
@@ -391,10 +408,11 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
 
     fireEvent.resize(window);
     nextFrame();
-    expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(2);
+    expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
 
     const appended = Array.from({ length: 24 }, (_, index) => ({ id: String(720 + index) }) as Media);
     view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended]} /></>);
+    appended.forEach((photo, index) => measureTile(photo, photos.length + index));
     const rendersAfterAppend = mockSelectMedia.mock.calls.length;
     const measurementsAfterAppend = measureGrid.mock.calls.length;
     nextFrame();
