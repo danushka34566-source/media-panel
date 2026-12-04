@@ -106,6 +106,12 @@ type GridTileRenderer = (
   observeMedia: boolean,
 ) => ReactNode;
 
+const sameCategories = (previous: MediaSetCategory, next: MediaSetCategory) => {
+  const keys = Object.keys(previous) as (keyof MediaSetCategory)[];
+  return keys.length === Object.keys(next).length &&
+    keys.every(key => previous[key] === next[key]);
+};
+
 const GridTileBatch = memo(function GridTileBatch({
   photos,
   offset,
@@ -141,14 +147,40 @@ const GridTileBatch = memo(function GridTileBatch({
       previous.smartPreviewIds.size !== next.smartPreviewIds.size ||
       (previous.smartPreviewIds.size > 0 &&
         previous.isTouchSelection !== next.isTouchSelection)) { return false; }
-  const categories = Object.keys(previous.categories) as (keyof MediaSetCategory)[];
-  return categories.length === Object.keys(next.categories).length &&
-    categories.every(key => previous.categories[key] === next.categories[key]) &&
+  return sameCategories(previous.categories, next.categories) &&
     (previous.photos === next.photos ||
       previous.photos.every((photo, index) => photo === next.photos[index])) &&
     (previous.smartPreviewIds === next.smartPreviewIds ||
       [...previous.smartPreviewIds].every(id => next.smartPreviewIds.has(id)));
 });
+
+const GridLayoutGroup = memo(function GridLayoutGroup({
+  batches,
+  start,
+  dormant,
+  className,
+  renderBatch,
+}: {
+  batches: Media[][]
+  start: number
+  dormant: boolean
+  className: string
+  renderBatch: (batch: Media[], index: number, dormant: boolean) => ReactNode
+  renderTile: GridTileRenderer
+  categories: MediaSetCategory
+}) {
+  return <div data-media-grid-layout-group=""
+    className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
+    {batches.map((batch, index) => renderBatch(batch, start + index, dormant))}
+  </div>;
+}, (previous, next) => (
+  // Dormant batches render with fixed preview inputs. Changes to the scroll
+  // band and preview selection only need to reconcile nearby groups.
+  previous.dormant && next.dormant &&
+  previous.batches === next.batches && previous.start === next.start &&
+  previous.className === next.className && previous.renderTile === next.renderTile &&
+  sameCategories(previous.categories, next.categories)
+));
 
 // The fixed-size outer tiles keep their DOM geometry and links. Only the
 // batches near the viewport need to observe individual posters/decoders.
@@ -438,6 +470,13 @@ const MediaGridContent = memo(function MediaGridContent({
       index * GRID_RENDER_BATCH_SIZE, (index + 1) * GRID_RENDER_BATCH_SIZE,
     ),
   ), [photos]);
+  const layoutGroups = useMemo(() => groupFixedTiles ? Array.from(
+    { length: Math.ceil(tileBatches.length / GRID_BATCHES_PER_LAYOUT_GROUP) },
+    (_, group) => tileBatches.slice(
+      group * GRID_BATCHES_PER_LAYOUT_GROUP,
+      (group + 1) * GRID_BATCHES_PER_LAYOUT_GROUP,
+    ),
+  ) : undefined, [groupFixedTiles, tileBatches]);
   const [smartSelection, setSmartSelection] = useState({
     ids: new Set<string>(),
     isTouchSelection: false,
@@ -706,21 +745,21 @@ const MediaGridContent = memo(function MediaGridContent({
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
-  const renderBatch = (batch: Media[], index: number) => (
+  const renderBatch = (batch: Media[], index: number, dormant = false) => (
     <GridTileBatch
       key={index}
       photos={batch}
       offset={index * GRID_RENDER_BATCH_SIZE}
       categories={categories}
       renderTile={renderTile}
-      smartPreviewIds={smartPreviewIdsByBatch.get(index) ?? EMPTY_PREVIEW_IDS}
-      isTouchSelection={isTouchSelection}
-      focusedPreviewId={focusedBatch === index ? focusedPreviewId : undefined}
-      observeMedia={!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last)}
+      smartPreviewIds={(!dormant && smartPreviewIdsByBatch.get(index)) || EMPTY_PREVIEW_IDS}
+      isTouchSelection={!dormant && isTouchSelection}
+      focusedPreviewId={!dormant && focusedBatch === index ? focusedPreviewId : undefined}
+      observeMedia={!dormant &&
+        (!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last))}
     />
   );
   const tileGridClassName = clsx('grid', GRID_GAP_CLASSNAME, columnsClass, 'items-center');
-  const layoutGroupCount = Math.ceil(tileBatches.length / GRID_BATCHES_PER_LAYOUT_GROUP);
   return (
     <div
       ref={gridRef}
@@ -792,16 +831,15 @@ const MediaGridContent = memo(function MediaGridContent({
           ? clsx('flex flex-col', GRID_GAP_CLASSNAME)
           : clsx(tileGridClassName, windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense')}
       >
-        {groupFixedTiles ? Array.from({ length: layoutGroupCount }, (_, group) => {
+        {layoutGroups ? layoutGroups.map((batches, group) => {
           const start = group * GRID_BATCHES_PER_LAYOUT_GROUP;
           const end = start + GRID_BATCHES_PER_LAYOUT_GROUP;
           const dormant = windowMedia && (start > nearbyBatches.last || end <= nearbyBatches.first);
-          return <div key={group} data-media-grid-layout-group=""
-            className={clsx(tileGridClassName, 'relative', dormant && 'media-grid-dormant-group')}>
-            {tileBatches.slice(start, end)
-              .map((batch, index) => renderBatch(batch, start + index))}
-          </div>;
-        }) : tileBatches.map(renderBatch)}
+          return <GridLayoutGroup key={group}
+            {...{ batches, start, dormant, categories, renderTile, renderBatch }}
+            className={tileGridClassName}
+          />;
+        }) : tileBatches.map((batch, index) => renderBatch(batch, index))}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>
     </div>
