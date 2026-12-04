@@ -65,6 +65,7 @@ function renderSwitcher(currentSelection?: SwitcherSelection) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = '/search';
+  window.history.replaceState(null, '', '/');
 });
 
 it('labels the gallery links and provides a focusable Search button', () => {
@@ -113,6 +114,20 @@ it('keeps unavailable sort controls inert on routes without sorting', () => {
   renderSwitcher('full');
   const sort = screen.getByRole('link', { name: /view (newest|oldest)/i });
   expect(sort.closest('[inert]')).toBeNull();
+});
+
+it.each([
+  ['/grid/shuffle/descending', 'grid', 'Full', '/full/shuffle/descending'],
+  ['/full/shuffle/descending', 'full', 'Grid', '/grid/shuffle/descending'],
+  ['/media-id', undefined, 'Grid', '/grid/shuffle/descending'],
+] as const)('preserves Shuffle across header navigation from %s', (pathname, selection, name, href) => {
+  mockPathname = pathname;
+  window.history.replaceState(null, '', selection ? pathname : `${pathname}?sort=shuffle`);
+  renderSwitcher(selection);
+
+  fireEvent.click(screen.getByRole('link', { name }));
+  expect(mockNavigate).toHaveBeenCalledWith(href);
+  expect(screen.queryByRole('link', { name: /view (newest|oldest)/i })).toBeNull();
 });
 
 it('reveals the hidden sticky navigation when a control receives focus', () => {

@@ -12,7 +12,7 @@ import {
   PATH_FULL_INFERRED,
   PATH_GRID_INFERRED,
 } from '@/app/path';
-import { SortBy, SortParams } from '.';
+import { SORT_BY_OPTIONS, SortBy, SortParams } from '.';
 import {
   USER_DEFAULT_SORT_BY,
   GRID_HOMEPAGE_ENABLED,
@@ -158,6 +158,7 @@ export const getPathForSortBy = (
 export const getSortStateFromPath = (
   pathname: string,
   appText: AppTextState,
+  sortQuery?: string | null,
 ) => {
   const doesPathOfferSort = _doesPathOfferSort(pathname);
 
@@ -200,9 +201,12 @@ export const getSortStateFromPath = (
     return `/${gridOrFull}/${sortType}/${sortOrder}`;
   };
 
-  // Keep the selected sort while changing between grid and full views.
-  const pathGrid = getPath({ gridOrFull: 'grid', sortType, sortOrder });
-  const pathFull = getPath({ gridOrFull: 'full', sortType, sortOrder });
+  // Detail links carry their feed sort in the query. Other routes can let
+  // the bare feeds resolve the account's saved sort.
+  const viewSort = doesPathOfferSort ? sortBy :
+    SORT_BY_OPTIONS.find(option => option.sortBy === sortQuery)?.sortBy;
+  const pathGrid = viewSort ? getPathForSortBy('/grid', viewSort) : '/grid';
+  const pathFull = viewSort ? getPathForSortBy('/full', viewSort) : '/full';
 
   // Sort toggle path
   const pathSortToggle =

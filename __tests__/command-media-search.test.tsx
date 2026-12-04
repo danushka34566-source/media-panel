@@ -5,6 +5,7 @@ import type { Media } from '@/media';
 import { searchMediaAction } from '@/media/actions';
 
 const mockPush = jest.fn();
+let mockPathname = '/';
 const mediaResult = {
   id: 'media-123',
   title: 'R&D street-food',
@@ -15,7 +16,7 @@ const mediaResult = {
 } as Media;
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/',
+  usePathname: () => mockPathname,
   useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('camelcase-keys', () => ({
@@ -76,6 +77,7 @@ const setUnscrollableSearchList = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPathname = '/';
   jest.useFakeTimers();
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
@@ -97,6 +99,13 @@ it('opens the shuffled feed from the search panel sort options', async () => {
   renderCommandMenu();
   await act(async () => { fireEvent.click(screen.getByText('Shuffle')); });
   expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(grid|full)\/shuffle\/descending$/));
+});
+
+it('hides the direction choices while Shuffle is selected', () => {
+  mockPathname = '/grid/shuffle/descending';
+  renderCommandMenu();
+  expect(screen.getByText('Shuffle')).toBeTruthy();
+  expect(screen.queryByText(/^(Newest|Oldest) First$/i)).toBeNull();
 });
 
 it.each(['r&d', 'street-food'])('shows a server match for %s', async query => {

@@ -85,9 +85,9 @@ export default function SortMenu({
         sort={isAscending ? 'asc' : 'desc'}
         className="shrink-0 translate-x-[0.5px] translate-y-[1px]"
       />}
-      sections={[{
+      sections={[...(isShuffle ? [] : [{
         items: itemsSortOrder,
-      }, {
+      }]), {
         items: itemsSortType,
       }]}
       align="start"

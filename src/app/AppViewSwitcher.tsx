@@ -30,6 +30,7 @@ import { KEY_COMMANDS } from '@/media/key-commands';
 import { useAppText } from '@/i18n/state/client';
 import IconSort from '@/components/icons/IconSort';
 import { getSortStateFromPath } from '@/media/sort/path';
+import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import { AnimatePresence, motion } from 'framer-motion';
 import SortMenu from '@/media/sort/SortMenu';
 import { SWR_KEYS } from '@/swr';
@@ -165,6 +166,7 @@ export default function AppViewSwitcher({
   setIsAdminMenuOpen: (isOpen: boolean) => void
 }) {
   const pathname = usePathname();
+  const sortQuery = useMediaSortQuery();
   
   const appText = useAppText();
 
@@ -180,8 +182,8 @@ export default function AppViewSwitcher({
   } = useAppState();
 
   const sortConfig = useMemo(
-    () => getSortStateFromPath(pathname, appText),
-    [pathname, appText],
+    () => getSortStateFromPath(pathname, appText, sortQuery),
+    [pathname, appText, sortQuery],
   );
 
   const {
@@ -190,6 +192,7 @@ export default function AppViewSwitcher({
     doesPathOfferSort,
     isSortedByDefault,
     isAscending,
+    isShuffle,
     pathGrid,
     pathFull,
     pathSortToggle,
@@ -197,7 +200,7 @@ export default function AppViewSwitcher({
 
   const showSortControl =
     NAV_SORT_CONTROL !== 'none' &&
-    doesPathOfferSort;
+    doesPathOfferSort && (NAV_SORT_CONTROL === 'menu' || !isShuffle);
 
   const hasLoadedRef = useRef(false);
   const sortPreferenceSaveRef = useRef<Promise<void>>(Promise.resolve());

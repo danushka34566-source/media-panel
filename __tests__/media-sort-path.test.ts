@@ -78,6 +78,9 @@ describe('media sort paths', () => {
     expect(state.isShuffle).toBe(true);
     expect(state.pathFull).toBe('/full/shuffle/descending');
     expect(state.pathAscending).toBe('/grid/taken-at/ascending');
+    expect(getSortStateFromPath('/media-id', { sort: {} } as any, 'shuffle').pathGrid)
+      .toBe('/grid/shuffle/descending');
+    expect(getSortStateFromPath('/search', { sort: {} } as any).pathFull).toBe('/full');
   });
 
   it('generates a fresh seed and preserves a valid navigation seed', async () => {

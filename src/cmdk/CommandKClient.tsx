@@ -101,7 +101,8 @@ import IconRecents from '@/components/icons/IconRecents';
 import { CgClose, CgFileDocument } from 'react-icons/cg';
 import { FaRegUserCircle } from 'react-icons/fa';
 import IconCheck from '@/components/icons/IconCheck';
-import { getPathForSortBy, getSortStateFromPath } from '@/media/sort/path';
+import { getSortStateFromPath } from '@/media/sort/path';
+import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import IconSort from '@/components/icons/IconSort';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
@@ -175,6 +176,7 @@ export default function CommandKClient({
   contentTypes: { contentType: string, count: number }[]
 } & MediaSetCategories) {
   const pathname = usePathname();
+  const sortQuery = useMediaSortQuery();
 
   const appText = useAppText();
 
@@ -221,7 +223,8 @@ export default function CommandKClient({
   } = useSelectMediaState();
 
   const {
-    sortBy,
+    pathGrid: selectedGridPath,
+    pathFull: selectedFullPath,
     doesPathOfferSort,
     isSortedByDefault,
     isAscending,
@@ -239,8 +242,8 @@ export default function CommandKClient({
     pathShuffle,
     pathClearSort,
   } = useMemo(
-    () => getSortStateFromPath(pathname, appText),
-    [pathname, appText],
+    () => getSortStateFromPath(pathname, appText, sortQuery),
+    [pathname, appText, sortQuery],
   );
 
   const isOpenRef = useRef(isOpen);
@@ -880,15 +883,15 @@ export default function CommandKClient({
     });
   }
 
-  const sortItems = [{
+  const sortItems = [...(isShuffle ? [] : [{
     label: descendingLabel,
     path: pathDescending,
-    annotation: renderCheck(!isShuffle && !isAscending),
+    annotation: renderCheck(!isAscending),
   }, {
     label: ascendingLabel,
     path: pathAscending,
-    annotation: renderCheck(!isShuffle && isAscending),
-  }, {
+    annotation: renderCheck(isAscending),
+  }]), {
     label: appText.sort.byTakenAt,
     path: pathTakenAt,
     annotation: renderCheck(isTakenAt),
@@ -986,8 +989,6 @@ export default function CommandKClient({
     pathname.startsWith('/grid/');
   const isFullPage = pathname === PATH_FULL_INFERRED ||
     pathname.startsWith('/full/');
-  const selectedGridPath = getPathForSortBy(PATH_GRID_INFERRED, sortBy);
-  const selectedFullPath = getPathForSortBy(PATH_FULL_INFERRED, sortBy);
 
   const pageFull: CommandKItem = {
     label: GRID_HOMEPAGE_ENABLED
