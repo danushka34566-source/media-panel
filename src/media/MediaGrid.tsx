@@ -257,6 +257,7 @@ type MediaGridProps = {
   photos: Media[]
   selectedMedia?: Media
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
   prioritizeInitialMedia?: boolean
   prioritizeInitialPosters?: boolean
@@ -300,6 +301,7 @@ const MediaGridContent = memo(function MediaGridContent({
   photos,
   selectedMedia,
   sortBy,
+  shuffleSeed,
   query,
   prioritizeInitialMedia,
   prioritizeInitialPosters = false,
@@ -586,7 +588,7 @@ const MediaGridContent = memo(function MediaGridContent({
     };
     const dormantLink = !observeMedia && <a
       {...(bareLink ? tileAttributes : undefined)}
-      href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, query })}
+      href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, shuffleSeed, query })}
       data-media-id={photo.id}
       data-media-dormant-link=""
       aria-label={altTextForMedia(photo)}
@@ -618,6 +620,7 @@ const MediaGridContent = memo(function MediaGridContent({
               photo,
               imageSizes,
               sortBy,
+              shuffleSeed,
               query,
               ...categories,
               enableVideoPreview: enableVideoPreviews,
@@ -674,7 +677,7 @@ const MediaGridContent = memo(function MediaGridContent({
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
     eagerImageCount, imageSizes, linkSortBy, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
-    shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode, windowMedia,
+    shouldAnimate, sortBy, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
   const renderBatch = (batch: Media[], index: number) => (
     <GridTileBatch

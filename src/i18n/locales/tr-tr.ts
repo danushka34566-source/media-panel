@@ -59,6 +59,7 @@ export const TEXT: I18N = {
     madeWith: 'Hazırlayan:',
   },
   sort: {
+    shuffle: 'Karıştır',
     sort: 'Sırala',
     newest: 'En Yeni',
     oldest: 'En Eski',

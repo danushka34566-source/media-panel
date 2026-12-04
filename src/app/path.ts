@@ -34,6 +34,7 @@ export const PATH_FULL_INFERRED = GRID_HOMEPAGE_ENABLED
 export const PARAM_SORT_TYPE_TAKEN_AT     = 'taken-at';
 export const PARAM_SORT_TYPE_UPLOADED_AT  = 'uploaded-at';
 export const PARAM_SORT_TYPE_COLOR        = 'chromatic';
+export const PARAM_SORT_TYPE_SHUFFLE      = 'shuffle';
 export const PARAM_SORT_ORDER_DESCENDING  = 'descending';
 export const PARAM_SORT_ORDER_ASCENDING   = 'ascending';
 export const doesPathOfferSort = (pathname: string) =>
@@ -163,6 +164,7 @@ export const PATHS_TO_CACHE = [
 type MediaPathParams  = { photo: MediaOrMediaId } & MediaSetCategory & {
   showRecipe?: boolean
   sortBy?: import('@/media/sort').SortBy
+  shuffleSeed?: string
   query?: string
 };
 
@@ -237,6 +239,7 @@ export const pathForMedia = ({
   focal,
   recipe,
   sortBy,
+  shuffleSeed,
   query,
 }: MediaPathParams) => {
   // Default to root (no trailing slash) to avoid generating //{id}
@@ -275,6 +278,7 @@ export const pathForMedia = ({
   const path = `${prefix}/${getMediaId(photo)}`;
   const params = new URLSearchParams();
   if (sortBy) { params.set('sort', sortBy); }
+  if (sortBy === 'shuffle' && shuffleSeed && !prefix) { params.set('shuffle', shuffleSeed); }
   if (query && !prefix) { params.set('query', query); }
   const search = params.toString();
   return search ? `${path}?${search}` : path;

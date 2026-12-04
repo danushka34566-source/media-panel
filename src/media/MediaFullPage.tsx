@@ -18,12 +18,14 @@ export default function MediaFullPage({
   initialHasMore,
   sortBy,
   sortWithPriority,
+  shuffleSeed,
 }:{
   photos: Media[]
   photosCount: number
   initialHasMore?: boolean
   sortBy: SortBy
   sortWithPriority: boolean
+  shuffleSeed?: string
 }) {
   const feedRef = useRef<HTMLDivElement>(null);
   const restoredEntry = useMediaScrollRestoration(
@@ -44,13 +46,16 @@ export default function MediaFullPage({
       <MediaListLarge
         photos={photos}
         sortBy={sortBy}
+        shuffleSeed={shuffleSeed}
         animate={!restoredEntry}
       />
       {(initialHasMore ?? photosCount > photos.length) &&
         <MediaListLargeInfinite
+          key={shuffleSeed}
           initialOffset={initialOffset}
           itemsPerPage={INFINITE_SCROLL_FULL_MULTIPLE}
           sortBy={sortBy}
+          shuffleSeed={shuffleSeed}
           sortWithPriority={sortWithPriority}
           excludeFromFeeds
         />}

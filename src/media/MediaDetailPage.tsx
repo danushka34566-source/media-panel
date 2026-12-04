@@ -32,6 +32,7 @@ type DetailNavigation = {
   photos: Media[]
   photosGrid?: Media[]
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 };
 
@@ -47,6 +48,7 @@ export default function MediaDetailPage({
   photos,
   photosGrid,
   sortBy,
+  shuffleSeed,
   query,
   detailNavigation,
   recent,
@@ -73,6 +75,7 @@ export default function MediaDetailPage({
   photos: Media[]
   photosGrid?: Media[]
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
   detailNavigation?: Promise<DetailNavigation>
   indexNumber?: number
@@ -194,9 +197,9 @@ export default function MediaDetailPage({
     previous: getPreviousMedia(photo, photos),
     next: getNextMedia(photo, photos),
   });
-  const getSwipePaths = ({ photos, sortBy, query }: DetailNavigation) => {
+  const getSwipePaths = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) => {
     const { previous, next } = getAdjacentMedia(photos);
-    const pathOptions = { sortBy, query, ...categoryPathParams };
+    const pathOptions = { sortBy, shuffleSeed, query, ...categoryPathParams };
     return {
       swipePreviousPath: previous
         ? pathForMedia({ photo: previous, ...pathOptions })
@@ -206,26 +209,28 @@ export default function MediaDetailPage({
         : undefined,
     };
   };
-  const renderTitleHeader = ({ photos, sortBy, query }: DetailNavigation) =>
+  const renderTitleHeader = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) =>
     <MediaHeader
       selectedMedia={photo}
       photos={[photo]}
       adjacentMedia={getAdjacentMedia(photos)}
       sortBy={sortBy}
+      shuffleSeed={shuffleSeed}
       query={query}
       recipe={recipe}
       hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
     />;
-  const renderRelated = ({ photos, photosGrid, sortBy, query }: DetailNavigation) =>
+  const renderRelated = ({ photos, photosGrid, sortBy, shuffleSeed, query }: DetailNavigation) =>
     <MediaDetailRelated
       photos={photosGrid ?? photos}
       mainPlaybackMediaId={photo.id}
       selectedMedia={photo}
       sortBy={sortBy}
+      shuffleSeed={shuffleSeed}
       query={query}
       {...categoryPathParams}
     />;
-  const initialNavigation = { photos, photosGrid, sortBy, query };
+  const initialNavigation = { photos, photosGrid, sortBy, shuffleSeed, query };
   const heroProps = detailNavigation
     ? { deferredSwipePaths: detailNavigation.then(getSwipePaths) }
     : getSwipePaths(initialNavigation);

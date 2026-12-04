@@ -21,12 +21,14 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   initialPhotos,
   photos,
   sortBy,
+  shuffleSeed,
   query,
   ...categories
 }: {
   initialPhotos: Media[]
   photos: Media[]
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
   const combinedPhotos = useMemo(
@@ -38,6 +40,7 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
     prioritizeInitialPosters: true,
     ...categories,
     sortBy,
+    shuffleSeed,
     query,
   }} />;
 });
@@ -47,6 +50,7 @@ export default function MediaGridInfinite({
   initialPhotos,
   initialOffset,
   sortBy,
+  shuffleSeed,
   sortWithPriority,
   excludeFromFeeds,
   query,
@@ -56,6 +60,7 @@ export default function MediaGridInfinite({
   initialPhotos?: Media[]
   initialOffset: number
   sortBy?: SortBy
+  shuffleSeed?: string
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
   query?: string
@@ -67,9 +72,10 @@ export default function MediaGridInfinite({
       // database while uploads are registering. Exclude those exact cards and
       // paginate the remaining result set from zero; offsetting the live set
       // by the stale first-page length otherwise overlaps one or two IDs, and
-      // client dedupe leaves the appended bottom row short.
-      initialOffset={initialPhotos?.length ? 0 : initialOffset}
-      excludeIds={initialPhotos?.map(photo => photo.id)}
+      // client dedupe leaves the appended bottom row short. Shuffled pages
+      // share a fresh seed and deduplicate before their offsets are applied.
+      initialOffset={shuffleSeed ? initialOffset : initialPhotos?.length ? 0 : initialOffset}
+      excludeIds={shuffleSeed ? undefined : initialPhotos?.map(photo => photo.id)}
       itemsPerPage={GRID_METADATA_PAGE_SIZE}
       initialItemsPerPage={GRID_METADATA_FIRST_PAGE_SIZE}
       coalescePages
@@ -77,6 +83,7 @@ export default function MediaGridInfinite({
       readPublicGridPage
       startImmediately
       sortBy={sortBy}
+      shuffleSeed={shuffleSeed}
       sortWithPriority={sortWithPriority}
       excludeFromFeeds={excludeFromFeeds}
       query={query}
@@ -94,6 +101,7 @@ export default function MediaGridInfinite({
         photos={photos}
         {...categories}
         sortBy={sortBy}
+        shuffleSeed={shuffleSeed}
         query={query}
       />}
     </InfiniteMediaScroll>

@@ -35,6 +35,7 @@ export default function MediaHeader({
   hasAiTextGeneration,
   includeShareButton,
   sortBy,
+  shuffleSeed,
   query,
   ...categories
 }: {
@@ -52,6 +53,7 @@ export default function MediaHeader({
   hasAiTextGeneration: boolean
   includeShareButton?: boolean
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 } & MediaSetCategory) {
   const { isGridHighDensity } = useAppState();
@@ -81,6 +83,7 @@ export default function MediaHeader({
       adjacentMedia,
       hasAiTextGeneration,
       sortBy,
+      shuffleSeed,
       query,
       ...categories,
     }} />;

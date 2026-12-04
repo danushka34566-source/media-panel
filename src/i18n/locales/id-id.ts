@@ -59,6 +59,7 @@ export const TEXT: I18N = {
     madeWith: 'Dibuat dengan',
   },
   sort: {
+    shuffle: 'Acak',
     sort: 'Urutkan',
     newest: 'Terbaru',
     oldest: 'Terlama',

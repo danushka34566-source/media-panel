@@ -56,6 +56,7 @@ export default function MediaPrevNextActions({
   className,
   hasAiTextGeneration,
   sortBy,
+  shuffleSeed,
   query,
   ...categories
 }: {
@@ -65,6 +66,7 @@ export default function MediaPrevNextActions({
   className?: string
   hasAiTextGeneration: boolean
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 } & MediaSetCategory) {
   const {
@@ -166,11 +168,11 @@ export default function MediaPrevNextActions({
     : photo ? getNextMedia(photo, photos) : undefined;
 
   const pathPrevious = previousMedia
-    ? pathForMedia({ photo: previousMedia, sortBy, query, ...categories })
+    ? pathForMedia({ photo: previousMedia, sortBy, shuffleSeed, query, ...categories })
     : undefined;
 
   const pathNext = nextMedia
-    ? pathForMedia({ photo: nextMedia, sortBy, query, ...categories })
+    ? pathForMedia({ photo: nextMedia, sortBy, shuffleSeed, query, ...categories })
     : undefined;
 
   const onKeyDown = useCallback((e: KeyboardEvent) => {
@@ -290,6 +292,7 @@ export default function MediaPrevNextActions({
           <MediaLink
             {...categories}
             sortBy={sortBy}
+            shuffleSeed={shuffleSeed}
             query={query}
             ref={refPrevious}
             photo={previousMedia}
@@ -320,6 +323,7 @@ export default function MediaPrevNextActions({
           <MediaLink
             {...categories}
             sortBy={sortBy}
+            shuffleSeed={shuffleSeed}
             query={query}
             ref={refNext}
             photo={nextMedia}

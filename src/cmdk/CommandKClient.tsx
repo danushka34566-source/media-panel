@@ -228,6 +228,7 @@ export default function CommandKClient({
     isTakenAt,
     isUploadedAt,
     isColor,
+    isShuffle,
     descendingLabel,
     ascendingLabel,
     pathDescending,
@@ -235,6 +236,7 @@ export default function CommandKClient({
     pathTakenAt,
     pathUploadedAt,
     pathColor,
+    pathShuffle,
     pathClearSort,
   } = useMemo(
     () => getSortStateFromPath(pathname, appText),
@@ -881,11 +883,11 @@ export default function CommandKClient({
   const sortItems = [{
     label: descendingLabel,
     path: pathDescending,
-    annotation: renderCheck(!isAscending),
+    annotation: renderCheck(!isShuffle && !isAscending),
   }, {
     label: ascendingLabel,
     path: pathAscending,
-    annotation: renderCheck(isAscending),
+    annotation: renderCheck(!isShuffle && isAscending),
   }, {
     label: appText.sort.byTakenAt,
     path: pathTakenAt,
@@ -903,6 +905,12 @@ export default function CommandKClient({
       annotation: renderCheck(isColor),
     });
   }
+
+  sortItems.push({
+    label: appText.sort.shuffle,
+    path: pathShuffle,
+    annotation: renderCheck(isShuffle),
+  });
 
   if (!isSortedByDefault) {
     sortItems.push({

@@ -282,7 +282,7 @@ const parseCachedMediaPage = ({ photos, hasMore }: MediaPage) => ({
 });
 
 export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
-  unstable_cache(
+  options.sortBy === 'shuffle' ? getMediaPage(options) : unstable_cache(
     () => getMediaPage(options),
     [KEY_MEDIA, 'page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
@@ -295,17 +295,21 @@ const compactGridPlaceholders = (photos: Media[]) =>
       .catch(() => photos)
     : Promise.resolve(photos);
 
-export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
-  unstable_cache(
-    async () => {
-      const page = await getGridMetadataPage(options, 'initial');
-      return { ...page, photos: await compactGridPlaceholders(page.photos) };
-    },
+export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) => {
+  const readPage = async () => {
+    const page = await getGridMetadataPage(options, 'initial');
+    return { ...page, photos: await compactGridPlaceholders(page.photos) };
+  };
+  if (options.sortBy === 'shuffle') { return readPage(); }
+  return unstable_cache(
+    readPage,
     [KEY_MEDIA, 'grid-page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
+};
 
 export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) => {
+  if (options.sortBy === 'shuffle') { return getGridMetadataPage(options); }
   const pageKey = JSON.stringify(options);
   return unstable_cache(
     () => {
@@ -343,20 +347,22 @@ export const getMediaNearIdCached = (
     ...requestedOptions,
   };
   const cacheKeys = [KEY_MEDIA, ...getMediaCacheKeys(options)];
-  return unstable_cache(
-    async (id: string, queryOptions: MediaQueryOptions) => {
-      const nearby = await getMediaNearId(id, queryOptions, projection);
-      if (!BLUR_ENABLED || projection === 'cards') { return nearby; }
-      // Navigation needs both sides of the current item, but only the cards
-      // in the displayed window need resized placeholders.
-      const grid = getRelatedMediaWindow(nearby.photos, id, RELATED_GRID_MEDIA_TO_SHOW);
-      const compacted = await compactGridPlaceholders(grid);
-      const byId = new Map(compacted.map(photo => [photo.id, photo]));
-      return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
-    },
+  const readNearby = async (id: string, queryOptions: MediaQueryOptions) => {
+    const nearby = await getMediaNearId(id, queryOptions, projection);
+    if (!BLUR_ENABLED || projection === 'cards') { return nearby; }
+    // Navigation needs both sides of the current item, but only the cards
+    // in the displayed window need resized placeholders.
+    const grid = getRelatedMediaWindow(nearby.photos, id, RELATED_GRID_MEDIA_TO_SHOW);
+    const compacted = await compactGridPlaceholders(grid);
+    const byId = new Map(compacted.map(photo => [photo.id, photo]));
+    return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
+  };
+  const read = options.sortBy === 'shuffle' ? readNearby : unstable_cache(
+    readNearby,
     [projection === 'cards' ? 'detail-nearby-card-metadata' : 'detail-nearby-metadata', ...cacheKeys],
     getCacheOptions(cacheKeys),
-  )(photoId, options)
+  );
+  return read(photoId, options)
     .catch(error => {
       // Do not turn a transient related-items query failure into a broken
       // detail page. The primary item is independently readable and can

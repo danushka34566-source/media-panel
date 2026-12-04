@@ -13,6 +13,7 @@ export default function SortMenu({
   isTakenAt,
   isUploadedAt,
   isColor,
+  isShuffle,
   descendingLabel,
   ascendingLabel,
   pathDescending,
@@ -20,6 +21,7 @@ export default function SortMenu({
   pathTakenAt,
   pathUploadedAt,
   pathColor,
+  pathShuffle,
 }: {
   isOpen?: boolean
   setIsOpen?: (isOpen: boolean) => void
@@ -40,16 +42,16 @@ export default function SortMenu({
   const itemsSortOrder = [{
     ...renderLabel(
       descendingLabel,
-      !isAscending,
+      !isShuffle && !isAscending,
     ),
-    icon: renderIcon(!isAscending),
+    icon: renderIcon(!isShuffle && !isAscending),
     href: pathDescending,
   }, {
     ...renderLabel(
       ascendingLabel,
-      isAscending,
+      !isShuffle && isAscending,
     ),
-    icon: renderIcon(isAscending),
+    icon: renderIcon(!isShuffle && isAscending),
     href: pathAscending,
   }];
 
@@ -70,6 +72,11 @@ export default function SortMenu({
       href: pathColor,
     });
   }
+  itemsSortType.push({
+    ...renderLabel(appText.sort.shuffle, isShuffle),
+    icon: renderIcon(isShuffle),
+    href: pathShuffle,
+  });
 
   return (
     <SwitcherItemMenu

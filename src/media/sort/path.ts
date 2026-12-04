@@ -6,6 +6,7 @@ import {
   PARAM_SORT_ORDER_ASCENDING,
   PARAM_SORT_ORDER_DESCENDING,
   PARAM_SORT_TYPE_COLOR,
+  PARAM_SORT_TYPE_SHUFFLE,
   PARAM_SORT_TYPE_TAKEN_AT,
   PARAM_SORT_TYPE_UPLOADED_AT,
   PATH_FULL_INFERRED,
@@ -48,6 +49,10 @@ const getSortByComponents = (sortBy: SortBy): {
       sortType: PARAM_SORT_TYPE_COLOR,
       sortOrder: PARAM_SORT_ORDER_ASCENDING,
     };
+    case 'shuffle': return {
+      sortType: PARAM_SORT_TYPE_SHUFFLE,
+      sortOrder: PARAM_SORT_ORDER_DESCENDING,
+    };
   }
 };
 
@@ -84,6 +89,7 @@ const _getSortOptionsFromParams = (
         : 'color';
       break;
     }
+    case PARAM_SORT_TYPE_SHUFFLE: sortBy = 'shuffle'; break;
   }
   return {
     sortBy,
@@ -171,6 +177,8 @@ export const getSortStateFromPath = (
   const isTakenAt = sortType === PARAM_SORT_TYPE_TAKEN_AT;
   const isUploadedAt = sortType === PARAM_SORT_TYPE_UPLOADED_AT;
   const isColor = sortType === PARAM_SORT_TYPE_COLOR;
+  const isShuffle = sortBy === 'shuffle';
+  const orderableSortType = isShuffle ? DEFAULT_SORT_TYPE : sortType;
 
   const descendingLabel = isColor
     ? appText.sort.descending
@@ -192,25 +200,26 @@ export const getSortStateFromPath = (
     return `/${gridOrFull}/${sortType}/${sortOrder}`;
   };
 
-  // Keep the current order while changing between grid and full views.
+  // Keep the selected sort while changing between grid and full views.
   const pathGrid = getPath({ gridOrFull: 'grid', sortType, sortOrder });
   const pathFull = getPath({ gridOrFull: 'full', sortType, sortOrder });
 
   // Sort toggle path
   const pathSortToggle =
-    getPath({ sortType, sortOrder: sortOrderReversed });
+    getPath({ sortType: orderableSortType, sortOrder: sortOrderReversed });
 
   // Sort menu paths
   const pathDescending =
-    getPath({ sortType, sortOrder: PARAM_SORT_ORDER_DESCENDING });
+    getPath({ sortType: orderableSortType, sortOrder: PARAM_SORT_ORDER_DESCENDING });
   const pathAscending =
-    getPath({ sortType, sortOrder: PARAM_SORT_ORDER_ASCENDING });
+    getPath({ sortType: orderableSortType, sortOrder: PARAM_SORT_ORDER_ASCENDING });
   const pathTakenAt =
     getPath({ sortType: PARAM_SORT_TYPE_TAKEN_AT, sortOrder });
   const pathUploadedAt =
     getPath({ sortType: PARAM_SORT_TYPE_UPLOADED_AT, sortOrder });
   const pathColor =
     getPath({ sortType: PARAM_SORT_TYPE_COLOR, sortOrder });
+  const pathShuffle = getPathForSortBy(pathname, 'shuffle');
 
   // Sort clear
   // Keep clearing explicit so the client persists the configured default to
@@ -230,6 +239,7 @@ export const getSortStateFromPath = (
     isTakenAt,
     isUploadedAt,
     isColor,
+    isShuffle,
     descendingLabel,
     ascendingLabel,
     pathGrid,
@@ -239,6 +249,7 @@ export const getSortStateFromPath = (
     pathTakenAt,
     pathUploadedAt,
     pathColor,
+    pathShuffle,
     pathClearSort,
     pathSortToggle,
   };

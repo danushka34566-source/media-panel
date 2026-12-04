@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getGridMetadataPageCached } from '@/media/cache';
 import { GRID_METADATA_PAGE_SIZE } from '@/media';
-import { SORT_BY_OPTIONS } from '@/media/sort';
+import { isShuffleSeed, SORT_BY_OPTIONS } from '@/media/sort';
 
 const text = z.string().max(1024);
 const privateResponse = { 'Cache-Control': 'private, no-store' };
@@ -12,6 +12,7 @@ const fields = z.object({
   limit: z.number().int().min(1).max(GRID_METADATA_PAGE_SIZE),
   sortBy: z.enum(SORT_BY_OPTIONS.map(({ sortBy }) => sortBy)).optional(),
   sortWithPriority: z.boolean().optional(),
+  shuffleSeed: z.string().refine(isShuffleSeed).optional(),
   excludeFromFeeds: z.boolean().optional(),
   excludeIds: z.array(z.string().max(128)).max(100).optional(),
   query: text.optional(),
@@ -28,7 +29,7 @@ const fields = z.object({
   recipe: text.optional(),
   film: text.optional(),
   focal: z.number().finite().optional(),
-});
+}).refine(options => (options.sortBy === 'shuffle') === (options.shuffleSeed !== undefined));
 
 export async function GET(request: NextRequest) {
   const parameters = request.nextUrl.searchParams.get('page') ?? '';

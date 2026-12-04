@@ -19,6 +19,7 @@ const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 
 export async function generateMetadata(): Promise<Metadata> {
   const { sortBy, sortWithPriority } = await getEffectiveMediaSortOptionsCached();
+  if (sortBy === 'shuffle') { return generateOgImageMetaForMedia([]); }
   const { photos } = await getFeedMediaCached(sortBy, sortWithPriority)
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);

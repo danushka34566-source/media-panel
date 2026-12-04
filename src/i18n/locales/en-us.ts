@@ -58,6 +58,7 @@ export const TEXT = {
     madeWith: 'Powered By',
   },
   sort: {
+    shuffle: 'Shuffle',
     sort: 'Sort',
     newest: 'Newest',
     oldest: 'Oldest',

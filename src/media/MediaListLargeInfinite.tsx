@@ -10,12 +10,14 @@ export default function MediaListLargeInfinite({
   initialOffset,
   itemsPerPage,
   sortBy,
+  shuffleSeed,
   sortWithPriority,
   excludeFromFeeds,
 }: {
   initialOffset: number
   itemsPerPage: number
   sortBy: SortBy
+  shuffleSeed?: string
   sortWithPriority: boolean
   excludeFromFeeds?: boolean
 }) {
@@ -25,6 +27,7 @@ export default function MediaListLargeInfinite({
       initialOffset={initialOffset}
       itemsPerPage={itemsPerPage}
       sortBy={sortBy}
+      shuffleSeed={shuffleSeed}
       sortWithPriority={sortWithPriority}
       excludeFromFeeds={excludeFromFeeds}
       wrapMoreButtonInGrid
@@ -36,6 +39,7 @@ export default function MediaListLargeInfinite({
           key={key}
           photos={photos}
           sortBy={sortBy}
+          shuffleSeed={shuffleSeed}
           animate={false}
           prioritizeInitialMedia={false}
           onLastMediaVisible={onLastMediaVisible}

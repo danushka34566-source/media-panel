@@ -6,6 +6,7 @@ jest.mock('../src/app/path', () => ({
   PARAM_SORT_ORDER_ASCENDING: 'ascending',
   PARAM_SORT_ORDER_DESCENDING: 'descending',
   PARAM_SORT_TYPE_COLOR: 'chromatic',
+  PARAM_SORT_TYPE_SHUFFLE: 'shuffle',
   PARAM_SORT_TYPE_TAKEN_AT: 'taken-at',
   PARAM_SORT_TYPE_UPLOADED_AT: 'uploaded-at',
   PATH_FULL_INFERRED: '/full',
@@ -24,6 +25,10 @@ import {
   getSortStateFromPath,
   hasExplicitMediaSort,
 } from '../src/media/sort/path';
+import { isShuffleSeed } from '../src/media/sort';
+import { getShuffleSeed } from '../src/media/sort/shuffle';
+
+jest.mock('next/server', () => ({ connection: jest.fn(async () => undefined) }));
 
 describe('media sort paths', () => {
   it('distinguishes bare preference routes from explicit sort routes', () => {
@@ -64,5 +69,25 @@ describe('media sort paths', () => {
     } as any);
     expect(state.pathFull).toBe('/full/uploaded-at/ascending');
     expect(state.pathGrid).toBe('/grid/uploaded-at/ascending');
+  });
+
+  it('keeps Shuffle selected when switching views and gives date controls an exit', () => {
+    const path = getPathForSortBy('/grid', 'shuffle');
+    expect(path).toBe('/grid/shuffle/descending');
+    const state = getSortStateFromPath(path, { sort: {} } as any);
+    expect(state.isShuffle).toBe(true);
+    expect(state.pathFull).toBe('/full/shuffle/descending');
+    expect(state.pathAscending).toBe('/grid/taken-at/ascending');
+  });
+
+  it('generates a fresh seed and preserves a valid navigation seed', async () => {
+    const seed = await getShuffleSeed('shuffle');
+    const nextSeed = await getShuffleSeed('shuffle');
+    expect(isShuffleSeed(seed)).toBe(true);
+    expect(isShuffleSeed(nextSeed)).toBe(true);
+    expect(nextSeed).not.toBe(seed);
+    await expect(getShuffleSeed('shuffle', seed)).resolves.toBe(seed);
+    await expect(getShuffleSeed('createdAt', seed)).resolves.toBeUndefined();
+    expect(isShuffleSeed(seed + '\n')).toBe(false);
   });
 });

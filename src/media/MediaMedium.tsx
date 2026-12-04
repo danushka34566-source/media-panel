@@ -240,6 +240,7 @@ function MediaMedium({
   photo,
   imageSizes,
   sortBy: sortByProp,
+  shuffleSeed,
   query,
   selected,
   priority,
@@ -266,6 +267,7 @@ function MediaMedium({
   photo: Media
   imageSizes?: string
   sortBy?: import('./sort').SortBy
+  shuffleSeed?: string
   query?: string
   selected?: boolean
   priority?: boolean
@@ -283,7 +285,7 @@ function MediaMedium({
   const router = useRouter();
   const pathname = usePathname();
   const sortBy = sortByProp ?? getFeedSortByFromPath(pathname);
-  const href = pathForMedia({ photo, sortBy, query, ...categories });
+  const href = pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories });
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);

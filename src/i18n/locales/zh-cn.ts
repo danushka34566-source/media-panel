@@ -59,6 +59,7 @@ export const TEXT: I18N = {
     madeWith: '基于',
   },
   sort: {
+    shuffle: '随机排序',
     sort: '排序',
     newest: '最新',
     oldest: '最旧',

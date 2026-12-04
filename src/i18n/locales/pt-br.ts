@@ -59,6 +59,7 @@ export const TEXT: I18N = {
     madeWith: 'Feito com',
   },
   sort: {
+    shuffle: 'Embaralhar',
     sort: 'Ordenar',
     newest: 'Mais recentes',
     oldest: 'Mais antigas',

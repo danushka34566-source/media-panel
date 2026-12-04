@@ -19,6 +19,7 @@ import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { SORT_BY_OPTIONS, type SortBy } from '@/media/sort';
 import { cache } from 'react';
+import { getShuffleSeed } from '@/media/sort/shuffle';
 
 export const maxDuration = 60;
 // Nearby cards and next/previous navigation depend on the signed-in account.
@@ -27,13 +28,15 @@ export const dynamic = 'force-dynamic';
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 const getPrimaryMedia = cache((photoId: string) => getMedia(photoId));
 const resolveDetailNavigation = async (searchParams: MediaProps['searchParams']) => {
-  const { sort, query } = await searchParams;
+  const { sort, query, shuffle } = await searchParams;
   const explicitSort = SORT_BY_OPTIONS.find(option => option.sortBy === sort)?.sortBy;
   const effectiveSortOptions = explicitSort
     ? USER_DEFAULT_SORT_OPTIONS
     : await getEffectiveMediaSortOptionsCached();
+  const sortBy = explicitSort ?? effectiveSortOptions.sortBy;
   return {
-    sortBy: explicitSort ?? effectiveSortOptions.sortBy,
+    sortBy,
+    shuffleSeed: await getShuffleSeed(sortBy, shuffle),
     sortWithPriority: effectiveSortOptions.sortWithPriority,
     query: getMediaSearchQuery(query),
   };
@@ -44,6 +47,7 @@ const getMediaNearIdCachedCached = cache((
   sortBy: SortBy,
   sortWithPriority: boolean,
   query: string | undefined,
+  shuffleSeed: string | undefined,
 ) =>
   getMediaNearIdCached(
     photoId, {
@@ -52,6 +56,7 @@ const getMediaNearIdCachedCached = cache((
       sortBy,
       sortWithPriority,
       query,
+      ...(shuffleSeed && { shuffleSeed }),
     },
     () => getPrimaryMedia(photoId),
     'cards',
@@ -62,20 +67,20 @@ const loadDetailNavigation = async (
   primaryMedia: Promise<Media | undefined>,
   searchParams: MediaProps['searchParams'],
 ) => {
-  const { sortBy, sortWithPriority, query } =
+  const { sortBy, sortWithPriority, query, shuffleSeed } =
     await resolveDetailNavigation(searchParams);
   const { photos, photosGrid } = await getMediaNearIdCachedCached(
-    photoId, sortBy, sortWithPriority, query,
+    photoId, sortBy, sortWithPriority, query, shuffleSeed,
   ).catch(error => {
     console.error('Failed to load detail navigation', { photoId, error });
     return primaryMedia.then(photo => ({ photos: photo ? [photo] : [], photosGrid: [] }));
   });
-  return { photos, photosGrid, sortBy, query };
+  return { photos, photosGrid, sortBy, query, shuffleSeed };
 };
 
 interface MediaProps {
   params: Promise<{ photoId: string }>
-  searchParams: Promise<{ sort?: string | string[], query?: string | string[] }>
+  searchParams: Promise<{ sort?: string | string[], query?: string | string[], shuffle?: string | string[] }>
 }
 
 export async function generateMetadata({

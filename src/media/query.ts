@@ -1179,18 +1179,31 @@ const getMediaListResult = (
       values.push(...wheresValues);
     }
 
-    sql.push(getOrderByFromOptions(dbOptions, gridPage ? { tableAlias: 'p' } : undefined));
-
     const {
       limitAndOffset,
       limitAndOffsetValues,
     } = getLimitAndOffsetFromOptions(dbOptions, lastValuesIndex);
 
-    // LIMIT + OFFSET
-    sql.push(limitAndOffset);
     values.push(...limitAndOffsetValues);
 
-    const pageQuery = sql.join(' ');
+    const shuffleOrder = options.sortBy === 'shuffle'
+      ? getOrderByFromOptions(dbOptions, { tableAlias: 'p' })
+      : undefined;
+    // Select representatives across the whole filtered set, then sort only
+    // their IDs. Fetch the large media fields for the chosen page alone.
+    const pageQuery = shuffleOrder ? `
+      WITH shuffle_page AS MATERIALIZED (
+        SELECT p.id FROM (
+          SELECT DISTINCT ON (LOWER(p.url)) p.id FROM media p
+          ${joins ?? ''} ${wheres} ORDER BY LOWER(p.url), p.id
+        ) p ${shuffleOrder} ${limitAndOffset}
+      )
+      ${sql[0]} JOIN shuffle_page ON shuffle_page.id = p.id ${shuffleOrder}
+    ` : [
+      ...sql,
+      getOrderByFromOptions(dbOptions, gridPage ? { tableAlias: 'p' } : undefined),
+      limitAndOffset,
+    ].join(' ');
     const { rows } = await query<MediaDb>(pageQuery, values);
     // Parsing and deduplication can remove rows from a full database page.
     // Keep the lookahead outside the displayed page and use it to advance
@@ -1298,7 +1311,7 @@ export const getMediaNearId = async (
           FROM media p
           ${joins ? `${joins}` : ''}
           ${wheres}
-          ${getOrderByFromOptions(options, {
+          ${options.sortBy === 'shuffle' ? 'ORDER BY LOWER(p.url), p.id' : getOrderByFromOptions(options, {
             leadingClauses: ['LOWER(p.url)'],
             tableAlias: 'p',
           })}

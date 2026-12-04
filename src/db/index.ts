@@ -2,7 +2,7 @@ import { parameterize } from '@/utility/string';
 import { MediaSetCategory } from '@/category';
 import { Camera } from '@/camera';
 import { Lens } from '@/lens';
-import { SortBy } from '@/media/sort';
+import { isShuffleSeed, type SortBy } from '@/media/sort';
 import { USER_DEFAULT_SORT_BY } from '@/app/config';
 import { Album } from '@/album';
 
@@ -49,6 +49,7 @@ const buildSearchDocument = () =>
 export type MediaQueryOptions = {
   sortBy?: SortBy
   sortWithPriority?: boolean
+  shuffleSeed?: string
   limit?: number
   offset?: number
   query?: string
@@ -254,6 +255,11 @@ export const getOrderByFromOptions = (
   } = options;
 
   switch (sortBy) {
+    case 'shuffle': {
+      const seed = isShuffleSeed(options.shuffleSeed) ? options.shuffleSeed : '';
+      const id = tableAlias ? `${tableAlias}.id` : 'id';
+      return `ORDER BY ${[...leadingClauses, `md5('${seed}' || ${id})`, id].join(', ')}`;
+    }
     case 'takenAt':
       return sortWithPriority
         ? orderBy(

@@ -33,6 +33,7 @@ export default function MediaGridContainer({
   initialHasMore,
   sortBy,
   sortWithPriority,
+  shuffleSeed,
   excludeFromFeeds,
   query,
   header,
@@ -69,12 +70,13 @@ export default function MediaGridContainer({
         <div ref={feedRef} className={GRID_SPACE_CLASSNAME}>
           {hasMore
             ?
-            <MediaGridInfinite key={cacheKey} {...{
+            <MediaGridInfinite key={shuffleSeed ? `${cacheKey}:${shuffleSeed}` : cacheKey} {...{
               cacheKey,
               initialPhotos: photos,
               initialOffset: photos.length,
               sortBy,
               sortWithPriority,
+              shuffleSeed,
               excludeFromFeeds,
               query,
               ...categories,
@@ -83,6 +85,7 @@ export default function MediaGridContainer({
             : <MediaGrid {...{
               photos,
               prioritizeInitialPosters: true,
+              shuffleSeed,
               sortBy,
               query,
               ...categories,

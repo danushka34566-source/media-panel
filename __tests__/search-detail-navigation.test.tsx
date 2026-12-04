@@ -96,13 +96,14 @@ jest.mock('../src/media/InfiniteMediaScroll', () =>
     children: (page: { key: string, photos: Media[] }) => ReactNode
   }) => children({ key: 'more', photos: [{ id: 'additional' } as Media] }));
 jest.mock('../src/media/MediaGrid', () =>
-  function MediaGrid({ photos, sortBy, query }: {
+  function MediaGrid({ photos, sortBy, shuffleSeed, query }: {
     photos: Media[]
     sortBy?: SortBy
+    shuffleSeed?: string
     query?: string
   }) {
     return <>{photos.map(photo => <a
-      key={photo.id} href={pathForMedia({ photo, sortBy, query })}
+      key={photo.id} href={pathForMedia({ photo, sortBy, shuffleSeed, query })}
     >
       {photo.id}
     </a>)}</>;
@@ -215,4 +216,28 @@ it('keeps normal detail navigation for a blank search query', async () => {
     query: undefined,
   }), expect.any(Function), 'cards');
   expect(nextLink.getAttribute('href')).toBe(`/next?sort=${sortBy}`);
+});
+
+it('preserves the shuffle seed in related cards, arrows and swipe navigation', async () => {
+  const shuffleSeed = '1234567890abcdef'.repeat(2);
+  const load = jest.mocked(getMediaNearIdCached);
+  load.mockResolvedValueOnce({
+    photo: selected, photos: [selected, next], photosGrid: [next], indexNumber: 1,
+  });
+  loadPrimary.mockResolvedValueOnce(selected);
+  const detail = await MediaPage({
+    params: Promise.resolve({ photoId: selected.id }),
+    searchParams: Promise.resolve({ sort: 'shuffle', shuffle: shuffleSeed, query }),
+  });
+  await act(async () => { render(detail); });
+
+  expect(load).toHaveBeenLastCalledWith(selected.id, expect.objectContaining({
+    sortBy: 'shuffle', shuffleSeed, query,
+  }), expect.any(Function), 'cards');
+  for (const label of ['Next', 'Swipe next', 'next']) {
+    const link = await screen.findByRole('link', { name: label });
+    const href = new URL(link.getAttribute('href')!, 'https://media.example');
+    expect(href.pathname).toBe('/next');
+    expect(href.searchParams.get('shuffle')).toBe(shuffleSeed);
+  }
 });

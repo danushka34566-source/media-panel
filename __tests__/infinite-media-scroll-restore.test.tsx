@@ -153,10 +153,10 @@ describe('infinite media scroll restoration', () => {
       <div data-site-header>Header</div>
       <div>
         <a data-media-smart-preview-card data-media-dormant-link data-preview-id="cold"
-          data-media-id="cold" href="/cold">Dormant card</a>
+          data-media-id="cold" href="#cold">Dormant card</a>
       </div>
       <div data-media-smart-preview-card>
-        <a data-media-id="active" href="/active">Active card</a>
+        <a data-media-id="active" href="#active">Active card</a>
       </div>
     </div>);
     getByText('Header').getBoundingClientRect = () => new DOMRect(0, 0, 300, 60);
@@ -266,6 +266,35 @@ describe('infinite media scroll restoration', () => {
       expect(fetchGrid.mock.calls[1][1]).toMatchObject({ priority: 'auto' });
       expect(JSON.parse(new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1])
         .get('page')!)).toMatchObject({ offset: 2, limit: 2 });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('carries the shuffle seed across all grid page requests', async () => {
+    const originalFetch = globalThis.fetch;
+    const shuffleSeed = '1234567890abcdef'.repeat(2);
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['shuffle-first'], true) })
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['shuffle-last']) });
+    globalThis.fetch = fetchGrid;
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll cacheKey="shuffled" initialOffset={48}
+          itemsPerPage={2} sortBy="shuffle" shuffleSeed={shuffleSeed}
+          startImmediately readPublicGridPage>
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      await screen.findByText('shuffle-first');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText('shuffle-last');
+
+      const requests = fetchGrid.mock.calls.map(([url]) =>
+        JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!));
+      expect(requests).toEqual([48, 50].map(offset => expect.objectContaining({
+        offset, sortBy: 'shuffle', shuffleSeed,
+      })));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -995,7 +1024,7 @@ describe('infinite media scroll restoration', () => {
     const { getByText } = render(
       <div data-testid="grid-layout">
         <div className="media-grid-defer-paint" data-media-smart-preview-card>
-          <a href="/grid-card" data-media-id="grid-card">Grid card</a>
+          <a href="#grid-card" data-media-id="grid-card">Grid card</a>
         </div>
       </div>,
     );

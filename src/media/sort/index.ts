@@ -31,9 +31,15 @@ export const SORT_BY_OPTIONS = [{
 }, {
   sortBy: 'colorAsc',
   configKey: undefined,
+}, {
+  sortBy: 'shuffle',
+  configKey: undefined,
 }] as const;
 
 export type SortBy = (typeof SORT_BY_OPTIONS)[number]['sortBy'];
+
+export const isShuffleSeed = (value: unknown): value is string =>
+  typeof value === 'string' && value.length === 32 && /^[a-f0-9]+$/.test(value);
 
 export const DEFAULT_SORT_BY_OPTIONS = SORT_BY_OPTIONS
   .filter(({ configKey }) => configKey);

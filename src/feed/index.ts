@@ -15,14 +15,17 @@ export const getFeedQueryOptions = ({
   isGrid,
   sortBy = USER_DEFAULT_SORT_OPTIONS.sortBy,
   sortWithPriority = USER_DEFAULT_SORT_OPTIONS.sortWithPriority,
+  shuffleSeed,
 }: {
   isGrid: boolean,
   sortBy?: SortBy,
   sortWithPriority?: boolean,
+  shuffleSeed?: string,
 }): MediaQueryOptions & { limit: number } => ({
   ...FEED_BASE_QUERY_OPTIONS,
   sortBy,
   sortWithPriority,
+  ...(shuffleSeed && { shuffleSeed }),
   limit: isGrid
     ? INFINITE_SCROLL_GRID_INITIAL
     : INFINITE_SCROLL_FULL_INITIAL,

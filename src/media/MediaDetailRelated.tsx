@@ -11,6 +11,7 @@ export default function MediaDetailRelated({
   selectedMedia,
   mainPlaybackMediaId,
   sortBy,
+  shuffleSeed,
   query,
   ...categories
 }: {
@@ -18,12 +19,14 @@ export default function MediaDetailRelated({
   selectedMedia?: Media
   mainPlaybackMediaId: string
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 } & MediaSetCategory) {
   return <AppGrid contentMain={<MediaGrid
     photos={photos}
     selectedMedia={selectedMedia}
     sortBy={sortBy}
+    shuffleSeed={shuffleSeed}
     query={query}
     {...categories}
     // Start the small, fixed related set as soon as its HTML streams.

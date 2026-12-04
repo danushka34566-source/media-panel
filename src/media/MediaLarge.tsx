@@ -266,6 +266,7 @@ export default function MediaLarge({
   mountPreviewOnlyWhenVisible = false,
   preloadFullVideoDownload = true,
   sortBy,
+  shuffleSeed,
 }: {
   photo: Media
   className?: string
@@ -307,6 +308,7 @@ export default function MediaLarge({
   mountPreviewOnlyWhenVisible?: boolean
   preloadFullVideoDownload?: boolean
   sortBy?: SortBy
+  shuffleSeed?: string
 } & Pick<MediaSetCategory, 'camera' | 'lens' | 'tag' | 'category' |
   'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'>) {
   const router = useRouter();
@@ -1481,6 +1483,7 @@ export default function MediaLarge({
     <MediaLink
       photo={photo}
       sortBy={feedSortBy}
+      shuffleSeed={shuffleSeed}
       className="font-bold uppercase grow break-all whitespace-normal"
       prefetch={prefetch}
       rememberAnchor={!broadcastDetailVideoPlayback}
@@ -2027,7 +2030,7 @@ export default function MediaLarge({
           </div>)
           : shouldWrapInLink
             ? renderMediaWithFavorite(<Link
-              href={pathForMedia({ photo, sortBy: feedSortBy })}
+              href={pathForMedia({ photo, sortBy: feedSortBy, shuffleSeed })}
               className={largeMediaContainerClassName}
               prefetch={prefetch}
               onNavigate={() => {

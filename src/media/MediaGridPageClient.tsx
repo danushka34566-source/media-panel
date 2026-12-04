@@ -21,6 +21,7 @@ export default function MediaGridPageClient({
   initialHasMore,
   sortBy,
   sortWithPriority,
+  shuffleSeed,
   ...categories
 }: ComponentProps<typeof MediaGridSidebar> & {
   photos: Media[]
@@ -29,6 +30,7 @@ export default function MediaGridPageClient({
   initialHasMore?: boolean
   sortBy: SortBy
   sortWithPriority: boolean
+  shuffleSeed?: string
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -65,6 +67,7 @@ export default function MediaGridPageClient({
         initialHasMore={initialHasMore}
         sortBy={sortBy}
         sortWithPriority={sortWithPriority}
+        shuffleSeed={shuffleSeed}
         excludeFromFeeds
         prioritizeInitialMedia
         sidebar={

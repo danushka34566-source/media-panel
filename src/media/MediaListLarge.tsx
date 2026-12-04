@@ -8,6 +8,7 @@ import type { SortBy } from './sort';
 export default function MediaListLarge({
   photos,
   sortBy,
+  shuffleSeed,
   animate = true,
   prioritizeInitialMedia = true,
   prefetchFirstMediaLinks,
@@ -16,6 +17,7 @@ export default function MediaListLarge({
 }: {
   photos: Media[]
   sortBy?: SortBy
+  shuffleSeed?: string
   animate?: boolean
   prioritizeInitialMedia?: boolean
   prefetchFirstMediaLinks?: boolean
@@ -37,6 +39,7 @@ export default function MediaListLarge({
           key={photo.id}
           photo={photo}
           sortBy={sortBy}
+          shuffleSeed={shuffleSeed}
           priority={prioritizeInitialMedia && index === 0}
           // Keep the first posters immediate. Remaining rows are promoted
           // when they approach the viewport in MediaLarge.

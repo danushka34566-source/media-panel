@@ -26,6 +26,7 @@ export default function MediaLink({
   loaderType = 'spinner',
   onNavigateStart,
   sortBy,
+  shuffleSeed,
   query,
   ...categories
 }: {
@@ -40,6 +41,7 @@ export default function MediaLink({
   loaderType?: 'spinner' | 'badge'
   onNavigateStart?: () => void
   sortBy?: SortBy
+  shuffleSeed?: string
   query?: string
 } & MediaSetCategory) {
   const { setNextMediaAnimation } = useAppState();
@@ -51,7 +53,7 @@ export default function MediaLink({
     Omit<ComponentProps<typeof LinkWithStatus>, 'children'> |
     undefined = photo
       ? (() => {
-        const href = pathForMedia({ photo, sortBy, query, ...categories });
+        const href = pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories });
         return {
           ref: anchorRef,
           className,

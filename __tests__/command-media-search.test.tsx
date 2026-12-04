@@ -93,6 +93,12 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers());
 
+it('opens the shuffled feed from the search panel sort options', async () => {
+  renderCommandMenu();
+  await act(async () => { fireEvent.click(screen.getByText('Shuffle')); });
+  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(grid|full)\/shuffle\/descending$/));
+});
+
 it.each(['r&d', 'street-food'])('shows a server match for %s', async query => {
   jest.mocked(searchMediaAction).mockResolvedValue({
     photos: [mediaResult],
