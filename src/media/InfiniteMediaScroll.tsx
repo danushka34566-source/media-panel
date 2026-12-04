@@ -32,7 +32,7 @@ const getSizeFromKey = (key: string) =>
 class TransientGridResponseError extends Error {}
 class CancelledBackgroundGridPage extends Error {
   constructor(readonly pageKey: string) {
-    super('The grid was left before the background page finished');
+    super('Background grid loading stopped before the page finished');
   }
 }
 
@@ -269,7 +269,16 @@ export default function InfiniteMediaScroll({
     const backgroundRequest = usesPublicGridPages && backgroundPageKey.current === keyWithSize
       ? { pageKey: keyWithSize, controller: new AbortController() }
       : undefined;
-    if (backgroundRequest) { backgroundGridRequests.set(feedKey, backgroundRequest); }
+    const pauseWhenHidden = backgroundRequest && (() => {
+      if (document.hidden) {
+        backgroundRequest.controller.abort(new CancelledBackgroundGridPage(keyWithSize));
+      }
+    });
+    if (backgroundRequest && pauseWhenHidden) {
+      backgroundGridRequests.set(feedKey, backgroundRequest);
+      document.addEventListener('visibilitychange', pauseWhenHidden);
+      pauseWhenHidden();
+    }
     try {
       const options = {
         offset: shuffleAfterId ? 0 : initialOffset + (pageIndex === 0
@@ -304,6 +313,7 @@ export default function InfiniteMediaScroll({
       failedPageKeysRef.current.add(keyWithSize);
       throw error;
     } finally {
+      if (pauseWhenHidden) { document.removeEventListener('visibilitychange', pauseWhenHidden); }
       if (backgroundRequest && backgroundGridRequests.get(feedKey) === backgroundRequest) {
         backgroundGridRequests.delete(feedKey);
       }
@@ -511,9 +521,11 @@ export default function InfiniteMediaScroll({
     };
   }, [advancePage, autoLoadRemaining, error, isFinished, isLoadingOrValidating, pages.length]);
 
-  const retryFailedPage = useCallback(() => {
+  const retryFailedPage = useCallback((background = false) => {
     if (loadingPageRef.current) { return; }
-    backgroundPageKey.current = undefined;
+    backgroundPageKey.current = background && error instanceof CancelledBackgroundGridPage
+      ? error.pageKey
+      : undefined;
     runPageRequest(() => mutate(undefined, {
       populateCache: false,
       revalidate: (_page, key) =>
@@ -524,8 +536,19 @@ export default function InfiniteMediaScroll({
 
   useEffect(() => {
     if (error instanceof CancelledBackgroundGridPage) {
-      if (!isLoadingOrValidating) { retryFailedPage(); }
-      return;
+      if (isLoadingOrValidating) { return; }
+      const resumeCancelledPage = () => {
+        if (!document.hidden && navigator.onLine) {
+          retryFailedPage(!isMoreButtonVisible && !restorationAnchor);
+        }
+      };
+      resumeCancelledPage();
+      document.addEventListener('visibilitychange', resumeCancelledPage);
+      window.addEventListener('online', resumeCancelledPage);
+      return () => {
+        document.removeEventListener('visibilitychange', resumeCancelledPage);
+        window.removeEventListener('online', resumeCancelledPage);
+      };
     }
     if (!usesPublicGridPages || isLoadingOrValidating ||
       !(error instanceof TypeError || error instanceof TransientGridResponseError ||
@@ -563,8 +586,8 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [autoLoadRemaining, error, feedKey, isLoadingOrValidating, pages.length,
-    retryFailedPage, usesPublicGridPages]);
+  }, [autoLoadRemaining, error, feedKey, isLoadingOrValidating, isMoreButtonVisible, pages.length,
+    restorationAnchor, retryFailedPage, usesPublicGridPages]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
@@ -598,7 +621,12 @@ export default function InfiniteMediaScroll({
         advance();
       }
     };
-    const onScroll = () => { frame ??= window.requestAnimationFrame(checkLoadAhead); };
+    const onScroll = (event: Event) => {
+      const sentinel = buttonContainerRef.current;
+      if (!sentinel ||
+        (event.target instanceof Element && !event.target.contains(sentinel))) { return; }
+      frame ??= window.requestAnimationFrame(checkLoadAhead);
+    };
     // A page commit and a fast scroll can both move the sentinel between
     // observer deliveries without producing another threshold crossing.
     // Recheck its live position when the user scrolls within the lead window.

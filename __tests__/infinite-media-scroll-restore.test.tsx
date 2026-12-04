@@ -370,6 +370,53 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('pauses an in-flight automatic batch while hidden and resumes the same page on return', async () => {
+    const originalFetch = globalThis.fetch;
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const signals: AbortSignal[] = [];
+    const pending = (_url: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+      if (!signal) { throw new Error('Expected a cancellable background request'); }
+      signals.push(signal);
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['before-hide'], true) })
+      .mockImplementationOnce(pending)
+      .mockImplementationOnce(pending)
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['after-show']) });
+    globalThis.fetch = fetchGrid;
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="pause-hidden-grid" initialOffset={0} itemsPerPage={2}
+        startImmediately autoLoadRemaining readPublicGridPage>
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await screen.findByText('before-hide');
+      for (let index = 0; index < 2; index++) {
+        await waitFor(() => expect(signals).toHaveLength(index + 1));
+        hidden.mockReturnValue(true);
+        fireEvent(document, new Event('visibilitychange'));
+        expect(signals[index].aborted).toBe(true);
+        await screen.findByRole('button', { name: 'Try again' });
+        fireEvent(window, new Event('online'));
+        expect(fetchGrid).toHaveBeenCalledTimes(index + 2);
+        expect(screen.getByText('before-hide')).toBeTruthy();
+
+        hidden.mockReturnValue(false);
+        fireEvent(document, new Event('visibilitychange'));
+      }
+      expect(await screen.findByText('after-show')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(4);
+      expect(fetchGrid.mock.calls.slice(1).map(([url, options]) => [url, options.priority]))
+        .toEqual(Array.from({ length: 3 }, () => [fetchGrid.mock.calls[1][0], 'low']));
+    } finally {
+      view.unmount();
+      hidden.mockRestore();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it.each([2, 3])('keeps loading when a gateway outage spans %i background attempts', async failures => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
@@ -517,6 +564,7 @@ describe('infinite media scroll restoration', () => {
       .mockResolvedValueOnce(page(['first'], true))
       .mockResolvedValueOnce(page(['after-scroll']));
     render(<SWRConfig value={{ provider: () => new Map() }}>
+      <aside data-testid="unrelated-scroll-area" />
       {feed('sentinel-scroll-between-observer-events')}
     </SWRConfig>);
     await screen.findByText('first');
@@ -529,6 +577,13 @@ describe('infinite media scroll restoration', () => {
       act(() => onVisible?.());
       expect(fetchMedia).toHaveBeenCalledTimes(1);
       bounds.mockReturnValue({ ...rect, top: 0 });
+      const requestFrame = jest.spyOn(window, 'requestAnimationFrame');
+      try {
+        fireEvent.scroll(screen.getByTestId('unrelated-scroll-area'));
+        expect(requestFrame).not.toHaveBeenCalled();
+      } finally {
+        requestFrame.mockRestore();
+      }
       fireEvent.scroll(window);
       expect(await screen.findByText('after-scroll')).toBeTruthy();
       expect(fetchMedia).toHaveBeenCalledTimes(2);
