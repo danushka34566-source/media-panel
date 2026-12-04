@@ -30,7 +30,7 @@ export default async function GridPage({ params }: SortProps) {
   const feedPage = getMediaPage(sortOptions.sortBy, sortOptions.sortWithPriority, shuffleSeed);
   const photosCountWithExcludes = getMediaMetaCached()
     .then(({ count }) => count, () => 0);
-  const [{ photos, hasMore }, categories] = await Promise.all([
+  const [{ photos, hasMore, shuffleAfterId }, categories] = await Promise.all([
     feedPage,
     getDataForCategoriesCached(),
   ]);
@@ -43,6 +43,7 @@ export default async function GridPage({ params }: SortProps) {
           photosCount: hasMore ? photos.length + 1 : photos.length,
           photosCountWithExcludes,
           initialHasMore: hasMore,
+          initialShuffleAfterId: shuffleAfterId,
           ...sortOptions,
           shuffleSeed,
           ...categories,

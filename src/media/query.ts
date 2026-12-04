@@ -27,6 +27,7 @@ import {
 import {
   MediaQueryOptions,
   getOrderByFromOptions,
+  getShuffleRankSql,
   getLimitAndOffsetFromOptions,
   getWheresFromOptions,
   getJoinsFromOptions,
@@ -1124,6 +1125,7 @@ export const getUniqueFocalLengths = async () =>
 export type MediaPage = {
   photos: Media[]
   hasMore: boolean
+  shuffleAfterId?: string
 };
 
 const oversizedVideoPlaceholder = (alias: 'm' | 'p') => `${alias}.media_type = 'video'
@@ -1179,16 +1181,21 @@ const getMediaListResult = (
       values.push(...wheresValues);
     }
 
-    const {
-      limitAndOffset,
-      limitAndOffsetValues,
-    } = getLimitAndOffsetFromOptions(dbOptions, lastValuesIndex);
-
-    values.push(...limitAndOffsetValues);
-
     const shuffleOrder = options.sortBy === 'shuffle'
       ? getOrderByFromOptions(dbOptions, { tableAlias: 'p' })
       : undefined;
+    let shuffleBoundary = '';
+    if (shuffleOrder && options.shuffleAfterId) {
+      const parameter = `$${lastValuesIndex}::text`;
+      const rank = (id: string) => getShuffleRankSql(options.shuffleSeed, id);
+      shuffleBoundary = `WHERE (${rank('p.id')}, p.id) > (${rank(parameter)}, ${parameter})`;
+      values.push(options.shuffleAfterId);
+    }
+    const { limitAndOffset, limitAndOffsetValues } = getLimitAndOffsetFromOptions(
+      shuffleBoundary ? { ...dbOptions, offset: 0 } : dbOptions,
+      lastValuesIndex + (shuffleBoundary ? 1 : 0),
+    );
+    values.push(...limitAndOffsetValues);
     // Select representatives across the whole filtered set, then sort only
     // their IDs. Fetch the large media fields for the chosen page alone.
     const pageQuery = shuffleOrder ? `
@@ -1196,7 +1203,7 @@ const getMediaListResult = (
         SELECT p.id FROM (
           SELECT DISTINCT ON (LOWER(p.url)) p.id FROM media p
           ${joins ?? ''} ${wheres} ORDER BY LOWER(p.url), p.id
-        ) p ${shuffleOrder} ${limitAndOffset}
+        ) p ${shuffleBoundary} ${shuffleOrder} ${limitAndOffset}
       )
       ${sql[0]} JOIN shuffle_page ON shuffle_page.id = p.id ${shuffleOrder}
     ` : [
@@ -1206,8 +1213,8 @@ const getMediaListResult = (
     ].join(' ');
     const { rows } = await query<MediaDb>(pageQuery, values);
     // Parsing and deduplication can remove rows from a full database page.
-    // Keep the lookahead outside the displayed page and use it to advance
-    // the source offset even if no cards survived in that page.
+    // Keep the lookahead outside the displayed page. The raw row position
+    // advances the feed even if some cards do not survive parsing.
     const hasRawLookahead = !shouldMergeVirtualVideos && pageLimit !== undefined;
     const pageRows = hasRawLookahead ? rows.slice(0, pageLimit) : rows;
     const dbMedia = dedupeMediaByStorageKey(
@@ -1218,9 +1225,11 @@ const getMediaListResult = (
       : dbMedia;
 
     if (!shouldMergeVirtualVideos) {
+      const shuffleAfterId = shuffleOrder && pageRows.at(-1)?.id;
       return {
         photos: hydratedDbMedia,
         hasMore: hasRawLookahead && rows.length > pageLimit,
+        ...(shuffleAfterId && { shuffleAfterId }),
       };
     }
 

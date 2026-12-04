@@ -19,6 +19,7 @@ export default function MediaGridPageClient({
   photosCount,
   photosCountWithExcludes,
   initialHasMore,
+  initialShuffleAfterId,
   sortBy,
   sortWithPriority,
   shuffleSeed,
@@ -28,6 +29,7 @@ export default function MediaGridPageClient({
   photosCount: number
   photosCountWithExcludes: number | Promise<number>
   initialHasMore?: boolean
+  initialShuffleAfterId?: string
   sortBy: SortBy
   sortWithPriority: boolean
   shuffleSeed?: string
@@ -65,6 +67,7 @@ export default function MediaGridPageClient({
         photos={photos}
         count={photosCount}
         initialHasMore={initialHasMore}
+        initialShuffleAfterId={initialShuffleAfterId}
         sortBy={sortBy}
         sortWithPriority={sortWithPriority}
         shuffleSeed={shuffleSeed}

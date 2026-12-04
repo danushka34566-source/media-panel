@@ -276,9 +276,9 @@ export function getMediaCached(
   )().then(parseCachedMediaItemsDates);
 }
 
-const parseCachedMediaPage = ({ photos, hasMore }: MediaPage) => ({
+const parseCachedMediaPage = ({ photos, ...page }: MediaPage): MediaPage => ({
+  ...page,
   photos: parseCachedMediaItemsDates(photos),
-  hasMore,
 });
 
 export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>

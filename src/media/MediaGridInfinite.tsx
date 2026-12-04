@@ -49,6 +49,7 @@ export default function MediaGridInfinite({
   cacheKey,
   initialPhotos,
   initialOffset,
+  initialShuffleAfterId,
   sortBy,
   shuffleSeed,
   sortWithPriority,
@@ -59,6 +60,7 @@ export default function MediaGridInfinite({
   cacheKey: string
   initialPhotos?: Media[]
   initialOffset: number
+  initialShuffleAfterId?: string
   sortBy?: SortBy
   shuffleSeed?: string
   sortWithPriority?: boolean
@@ -73,8 +75,9 @@ export default function MediaGridInfinite({
       // paginate the remaining result set from zero; offsetting the live set
       // by the stale first-page length otherwise overlaps one or two IDs, and
       // client dedupe leaves the appended bottom row short. Shuffled pages
-      // share a fresh seed and deduplicate before their offsets are applied.
+      // use the last ranked row as a cursor across catalog updates.
       initialOffset={shuffleSeed ? initialOffset : initialPhotos?.length ? 0 : initialOffset}
+      initialShuffleAfterId={initialShuffleAfterId}
       excludeIds={shuffleSeed ? undefined : initialPhotos?.map(photo => photo.id)}
       itemsPerPage={GRID_METADATA_PAGE_SIZE}
       initialItemsPerPage={GRID_METADATA_FIRST_PAGE_SIZE}

@@ -13,6 +13,7 @@ const fields = z.object({
   sortBy: z.enum(SORT_BY_OPTIONS.map(({ sortBy }) => sortBy)).optional(),
   sortWithPriority: z.boolean().optional(),
   shuffleSeed: z.string().refine(isShuffleSeed).optional(),
+  shuffleAfterId: z.string().min(1).max(128).optional(),
   excludeFromFeeds: z.boolean().optional(),
   excludeIds: z.array(z.string().max(128)).max(100).optional(),
   query: text.optional(),
@@ -29,7 +30,9 @@ const fields = z.object({
   recipe: text.optional(),
   film: text.optional(),
   focal: z.number().finite().optional(),
-}).refine(options => (options.sortBy === 'shuffle') === (options.shuffleSeed !== undefined));
+}).refine(options => options.sortBy === 'shuffle'
+  ? options.shuffleSeed !== undefined
+  : options.shuffleSeed === undefined && options.shuffleAfterId === undefined);
 
 export async function GET(request: NextRequest) {
   const parameters = request.nextUrl.searchParams.get('page') ?? '';

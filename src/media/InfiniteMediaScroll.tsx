@@ -77,13 +77,18 @@ async function fetchPublicGridPage(
     if (!Array.isArray(page?.photos) || typeof page.hasMore !== 'boolean') {
       throw new TransientGridResponseError('Grid page returned invalid pagination data');
     }
-    return { photos: page.photos, hasMore: page.hasMore };
+    if (options.sortBy === 'shuffle' && page.hasMore &&
+        (typeof page.shuffleAfterId !== 'string' || !page.shuffleAfterId ||
+          page.shuffleAfterId === options.shuffleAfterId)) {
+      throw new TransientGridResponseError('Shuffled grid page did not advance');
+    }
+    return { photos: page.photos, hasMore: page.hasMore, shuffleAfterId: page.shuffleAfterId };
   };
   const canRetry = (error: unknown) =>
     (error instanceof TypeError || error instanceof TransientGridResponseError) &&
     !controller.signal.aborted && navigator.onLine;
   try {
-    const { photos, hasMore } = await request().catch(error => {
+    const page = await request().catch(error => {
       // A connection can drop before headers arrive or while the body is
       // streaming. Retry the same offset once within its original deadline.
       if (!canRetry(error)) { throw error; }
@@ -96,7 +101,7 @@ async function fetchPublicGridPage(
       if (!canRetry(error)) { throw error; }
       return request();
     });
-    return { photos: parseCachedMediaItemsDates(photos), hasMore };
+    return { ...page, photos: parseCachedMediaItemsDates(page.photos) };
   } catch (error) {
     if (controller.signal.reason instanceof CancelledBackgroundGridPage) {
       throw controller.signal.reason;
@@ -166,6 +171,7 @@ export default function InfiniteMediaScroll({
   sortBy,
   sortWithPriority,
   shuffleSeed,
+  initialShuffleAfterId,
   excludeFromFeeds,
   query,
   excludeIds,
@@ -200,6 +206,7 @@ export default function InfiniteMediaScroll({
   sortBy?: SortBy
   sortWithPriority?: boolean
   shuffleSeed?: string
+  initialShuffleAfterId?: string
   excludeFromFeeds?: boolean
   query?: string
   excludeIds?: string[]
@@ -223,7 +230,8 @@ export default function InfiniteMediaScroll({
 } & MediaSetCategory) {
   const excludedIdsKey = excludeIds?.join(',') ?? 'none';
   const snapshotKey = JSON.stringify({
-    cacheKey, initialOffset, itemsPerPage, initialItemsPerPage, sortBy, sortWithPriority, shuffleSeed,
+    cacheKey, initialOffset, itemsPerPage, initialItemsPerPage, sortBy, sortWithPriority,
+    shuffleSeed, initialShuffleAfterId,
     excludeFromFeeds, query, camera, lens, tag, recipe, film, focal,
     album, category, contentType, performer, recent, studio, year,
     includeHiddenMedia, includeMissingStorageStatus, readPublicGridPage, useCachedMedia,
@@ -251,18 +259,25 @@ export default function InfiniteMediaScroll({
 
   const fetcher = useCallback(async (keyWithSize: string) => {
     const pageIndex = getSizeFromKey(keyWithSize);
+    // SWR writes each page before fetching the next one. Use the raw SQL
+    // boundary even if some rows did not survive parsing or deduplication.
+    const shuffleAfterId = shuffleSeed && (pageIndex === 0
+      ? initialShuffleAfterId
+      : (cache.get(getFeedPageKey(feedKey, pageIndex - 1))?.data as MediaPage | undefined)
+        ?.shuffleAfterId);
     const backgroundRequest = usesPublicGridPages && backgroundPageKey.current === keyWithSize
       ? { pageKey: keyWithSize, controller: new AbortController() }
       : undefined;
     if (backgroundRequest) { backgroundGridRequests.set(feedKey, backgroundRequest); }
     try {
       const options = {
-        offset: initialOffset + (pageIndex === 0
+        offset: shuffleAfterId ? 0 : initialOffset + (pageIndex === 0
           ? 0
           : initialItemsPerPage + (pageIndex - 1) * itemsPerPage),
         sortBy,
         sortWithPriority,
         ...(shuffleSeed && { shuffleSeed }),
+        ...(shuffleAfterId && { shuffleAfterId }),
         excludeFromFeeds,
         query,
         excludeIds,
@@ -294,11 +309,13 @@ export default function InfiniteMediaScroll({
     }
   }, [
     usesPublicGridPages,
+    cache,
     feedKey,
     useCachedMedia,
     sortBy,
     sortWithPriority,
     shuffleSeed,
+    initialShuffleAfterId,
     excludeFromFeeds,
     query,
     excludeIds,

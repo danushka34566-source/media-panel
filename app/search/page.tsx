@@ -2,7 +2,7 @@ import AppGrid from '@/components/AppGrid';
 import Container from '@/components/Container';
 import { getMediaSearchQuery, PATH_ROOT } from '@/app/path';
 import MediaGridContainer from '@/media/MediaGridContainer';
-import { getMedia, getMediaMeta } from '@/media/query';
+import { getMedia, getMediaMeta, getMediaPage, type MediaPage } from '@/media/query';
 import BackLink from '@/components/BackLink';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 import { getShuffleSeed } from '@/media/sort/shuffle';
@@ -45,8 +45,12 @@ export default async function SearchPage({
     query,
   } as const;
 
-  const [photos, { count }] = await Promise.all([
-    getMedia({ ...options, limit: INFINITE_SCROLL_GRID_INITIAL }),
+  const initialOptions = { ...options, limit: INFINITE_SCROLL_GRID_INITIAL };
+  const initialPage: Promise<Partial<MediaPage> & Pick<MediaPage, 'photos'>> = shuffleSeed
+    ? getMediaPage(initialOptions)
+    : getMedia(initialOptions).then(photos => ({ photos }));
+  const [{ photos, hasMore, shuffleAfterId }, { count }] = await Promise.all([
+    initialPage,
     getMediaMeta(options),
   ]);
 
@@ -55,6 +59,8 @@ export default async function SearchPage({
       cacheKey={`page-search-${encodeURIComponent(query)}`}
       photos={photos}
       count={count}
+      initialHasMore={hasMore}
+      initialShuffleAfterId={shuffleAfterId}
       query={query}
       sortBy={sortOptions.sortBy}
       sortWithPriority={sortOptions.sortWithPriority}

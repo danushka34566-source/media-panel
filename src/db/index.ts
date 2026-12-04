@@ -50,6 +50,7 @@ export type MediaQueryOptions = {
   sortBy?: SortBy
   sortWithPriority?: boolean
   shuffleSeed?: string
+  shuffleAfterId?: string
   limit?: number
   offset?: number
   query?: string
@@ -238,6 +239,9 @@ export const getWheresFromOptions = (
   };
 };
 
+export const getShuffleRankSql = (seed: unknown, idExpression: string) =>
+  `md5('${isShuffleSeed(seed) ? seed : ''}' || ${idExpression})`;
+
 export const getOrderByFromOptions = (
   options: MediaQueryOptions,
   { leadingClauses = [], tableAlias }: {
@@ -256,9 +260,8 @@ export const getOrderByFromOptions = (
 
   switch (sortBy) {
     case 'shuffle': {
-      const seed = isShuffleSeed(options.shuffleSeed) ? options.shuffleSeed : '';
       const id = tableAlias ? `${tableAlias}.id` : 'id';
-      return `ORDER BY ${[...leadingClauses, `md5('${seed}' || ${id})`, id].join(', ')}`;
+      return `ORDER BY ${[...leadingClauses, getShuffleRankSql(options.shuffleSeed, id), id].join(', ')}`;
     }
     case 'takenAt':
       return sortWithPriority

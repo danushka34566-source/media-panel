@@ -31,6 +31,7 @@ export default function MediaGridContainer({
   photos,
   count,
   initialHasMore,
+  initialShuffleAfterId,
   sortBy,
   sortWithPriority,
   shuffleSeed,
@@ -44,6 +45,7 @@ export default function MediaGridContainer({
   cacheKey: string
   count: number
   initialHasMore?: boolean
+  initialShuffleAfterId?: string
   sortBy?: SortBy
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
@@ -74,6 +76,7 @@ export default function MediaGridContainer({
               cacheKey,
               initialPhotos: photos,
               initialOffset: photos.length,
+              initialShuffleAfterId,
               sortBy,
               sortWithPriority,
               shuffleSeed,

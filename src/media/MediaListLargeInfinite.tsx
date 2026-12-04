@@ -8,6 +8,7 @@ import { SortBy } from './sort';
 
 export default function MediaListLargeInfinite({
   initialOffset,
+  initialShuffleAfterId,
   itemsPerPage,
   sortBy,
   shuffleSeed,
@@ -15,6 +16,7 @@ export default function MediaListLargeInfinite({
   excludeFromFeeds,
 }: {
   initialOffset: number
+  initialShuffleAfterId?: string
   itemsPerPage: number
   sortBy: SortBy
   shuffleSeed?: string
@@ -25,6 +27,7 @@ export default function MediaListLargeInfinite({
     <InfiniteMediaScroll
       cacheKey={`page-${PATH_FULL_INFERRED}`}
       initialOffset={initialOffset}
+      initialShuffleAfterId={initialShuffleAfterId}
       itemsPerPage={itemsPerPage}
       sortBy={sortBy}
       shuffleSeed={shuffleSeed}

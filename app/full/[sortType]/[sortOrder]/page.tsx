@@ -26,7 +26,7 @@ export async function generateMetadata({
 export default async function FullPageSort({ params }: SortProps) {
   const sortOptions = await getSortOptionsFromParams(params);
   const shuffleSeed = await getShuffleSeed(sortOptions.sortBy);
-  const { photos, hasMore } = await getMediaPage(
+  const { photos, hasMore, shuffleAfterId } = await getMediaPage(
     sortOptions.sortBy,
     sortOptions.sortWithPriority,
     shuffleSeed,
@@ -38,6 +38,7 @@ export default async function FullPageSort({ params }: SortProps) {
         photos,
         photosCount: hasMore ? photos.length + 1 : photos.length,
         initialHasMore: hasMore,
+          initialShuffleAfterId: shuffleAfterId,
         ...sortOptions,
           shuffleSeed,
       }} />

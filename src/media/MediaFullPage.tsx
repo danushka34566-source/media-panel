@@ -16,6 +16,7 @@ export default function MediaFullPage({
   photos,
   photosCount,
   initialHasMore,
+  initialShuffleAfterId,
   sortBy,
   sortWithPriority,
   shuffleSeed,
@@ -23,6 +24,7 @@ export default function MediaFullPage({
   photos: Media[]
   photosCount: number
   initialHasMore?: boolean
+  initialShuffleAfterId?: string
   sortBy: SortBy
   sortWithPriority: boolean
   shuffleSeed?: string
@@ -53,6 +55,7 @@ export default function MediaFullPage({
         <MediaListLargeInfinite
           key={shuffleSeed}
           initialOffset={initialOffset}
+          initialShuffleAfterId={initialShuffleAfterId}
           itemsPerPage={INFINITE_SCROLL_FULL_MULTIPLE}
           sortBy={sortBy}
           shuffleSeed={shuffleSeed}

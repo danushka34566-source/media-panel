@@ -271,16 +271,19 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('carries the shuffle seed across all grid page requests', async () => {
+  it('resumes from the raw shuffle cursor, even when the last row is not displayed', async () => {
     const originalFetch = globalThis.fetch;
     const shuffleSeed = '1234567890abcdef'.repeat(2);
     const fetchGrid = jest.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => page(['shuffle-first'], true) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({
+        ...page(['shuffle-first'], true), shuffleAfterId: 'raw-page-boundary',
+      }) })
       .mockResolvedValueOnce({ ok: true, json: async () => page(['shuffle-last']) });
     globalThis.fetch = fetchGrid;
     try {
       render(<SWRConfig value={{ provider: () => new Map() }}>
         <InfiniteMediaScroll cacheKey="shuffled" initialOffset={48}
+          initialShuffleAfterId="raw-initial-boundary"
           itemsPerPage={2} sortBy="shuffle" shuffleSeed={shuffleSeed}
           startImmediately readPublicGridPage>
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
@@ -292,8 +295,8 @@ describe('infinite media scroll restoration', () => {
 
       const requests = fetchGrid.mock.calls.map(([url]) =>
         JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!));
-      expect(requests).toEqual([48, 50].map(offset => expect.objectContaining({
-        offset, sortBy: 'shuffle', shuffleSeed,
+      expect(requests).toEqual(['raw-initial-boundary', 'raw-page-boundary'].map(shuffleAfterId => expect.objectContaining({
+        offset: 0, sortBy: 'shuffle', shuffleSeed, shuffleAfterId,
       })));
     } finally {
       globalThis.fetch = originalFetch;
