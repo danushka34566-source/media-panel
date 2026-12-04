@@ -161,18 +161,42 @@ function useNearbyGridBatches(
   const ref = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(INITIAL_MEDIA_BAND);
   const lastMeasuredRange = useRef(INITIAL_MEDIA_BAND);
+  const committedTileCount = useRef(tileCount);
+  const scheduleMeasurement = useRef<(() => void) | undefined>(undefined);
+  const windowMedia = Boolean(aspectRatio) && tileCount > GRID_WINDOW_THRESHOLD;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    committedTileCount.current = tileCount;
+    scheduleMeasurement.current?.();
+  }, [tileCount]);
+
+  useLayoutEffect(() => {
     const grid = ref.current;
-    if (!aspectRatio || tileCount <= GRID_WINDOW_THRESHOLD || !grid) { return; }
-    const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
+    if (!windowMedia || !grid) { return; }
     let frame: number | undefined;
     let measuredScrollTop: number | undefined;
+    let measuredTileCount = 0;
+    let measuredWidth = -1;
+    let measuredHeight = -1;
     const bounds = new Map<number, { top: number, bottom: number }>();
     const update = () => {
       frame = undefined;
       measuredScrollTop = window.scrollY;
-      const gridTop = grid.getBoundingClientRect().top;
+      const tileCount = committedTileCount.current;
+      const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
+      const { top: gridTop, width, height } = grid.getBoundingClientRect();
+      if (width !== measuredWidth || tileCount < measuredTileCount ||
+          (tileCount === measuredTileCount && height !== measuredHeight) ||
+          (!groupFixedTiles && tileCount !== measuredTileCount)) {
+        bounds.clear();
+      } else if (tileCount > measuredTileCount && measuredTileCount % GRID_RENDER_BATCH_SIZE) {
+        // Appending fixed-ratio cards can extend the last partial batch.
+        // Earlier batches end on a row boundary at every grid breakpoint.
+        bounds.delete(Math.floor(measuredTileCount / GRID_RENDER_BATCH_SIZE));
+      }
+      measuredTileCount = tileCount;
+      measuredWidth = width;
+      measuredHeight = height;
       let gridLayoutTop: number | undefined;
       // Measure only the batches tested by the boundary searches. Reading
       // every batch on Back or after an append forces layout across the feed.
@@ -237,18 +261,20 @@ function useNearbyGridBatches(
       bounds.clear();
       schedule();
     };
+    scheduleMeasurement.current = schedule;
     schedule();
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('resize', onResize, { passive: true });
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onResize);
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
     resize?.observe(grid);
     return () => {
+      scheduleMeasurement.current = undefined;
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
       resize?.disconnect();
     };
-  }, [aspectRatio, columnsClass, groupFixedTiles, tileCount]);
+  }, [aspectRatio, columnsClass, groupFixedTiles, windowMedia]);
 
   return { ref, range };
 }

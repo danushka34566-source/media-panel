@@ -321,7 +321,9 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     const group = tiles[0].parentElement!;
     const grid = group.parentElement!;
     expect(group.classList.contains('grid-flow-row-dense')).toBe(false);
-    const measureGrid = jest.fn(() => new DOMRect(0, -scroll, 200, 144000));
+    let gridWidth = 200;
+    let gridHeight = 144000;
+    const measureGrid = jest.fn(() => new DOMRect(0, -scroll, gridWidth, gridHeight));
     grid.getBoundingClientRect = measureGrid;
     nextFrame();
     const measuredTiles = measurements.filter(({ readTop }) => readTop.mock.calls.length);
@@ -410,15 +412,37 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
 
-    const appended = Array.from({ length: 24 }, (_, index) => ({ id: String(720 + index) }) as Media);
+    const appended = Array.from({ length: 23 }, (_, index) => ({ id: String(720 + index) }) as Media);
     view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended]} /></>);
     appended.forEach((photo, index) => measureTile(photo, photos.length + index));
     const rendersAfterAppend = mockSelectMedia.mock.calls.length;
     const measurementsAfterAppend = measureGrid.mock.calls.length;
+    gridHeight += appended.length * 200;
     nextFrame();
     expect(measureGrid).toHaveBeenCalledTimes(measurementsAfterAppend + 1);
+    expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
     expect(mockSelectMedia).toHaveBeenCalledTimes(rendersAfterAppend);
-    expect(view.container.querySelector('a[data-media-id="743"]')).not.toBeNull();
+    expect(view.container.querySelector('a[data-media-id="742"]')).not.toBeNull();
+
+    gridWidth = 240;
+    fireEvent.scroll(view.container);
+    nextFrame();
+    expect(measurements[0].readTop).toHaveBeenCalledTimes(3);
+
+    // Prime the partial tail's bounds, then append across its row boundary.
+    scroll = 742 * 200;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    const tail = Array.from({ length: 25 }, (_, index) => ({ id: String(743 + index) }) as Media);
+    view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended, ...tail]} /></>);
+    tail.forEach((photo, index) => measureTile(photo, photos.length + appended.length + index));
+    gridHeight += tail.length * 200;
+    scroll = 743 * 200 + 2600 + 100;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.getByTestId('743').dataset.observeMedia).toBe('true');
 
     scroll = 500 * 200;
     viewportScroll.replaceValue(scroll);
