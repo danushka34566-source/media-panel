@@ -195,10 +195,17 @@ describe('infinite media scroll restoration', () => {
   });
 
   it('loads every remaining batch sequentially without input', async () => {
+    const initialGridPhotos = [media('server-first'), media('server-first')];
     const load = jest.mocked(getMediaPageAction);
     load.mockReset()
-      .mockResolvedValueOnce(page(['automatic-first'], true))
-      .mockResolvedValueOnce(page(['automatic-next'], true))
+      .mockResolvedValueOnce({
+        photos: [media('server-first', '/changed-url'), media('automatic-first')],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        photos: [media('duplicate-storage', '/CHANGED-url'), media('automatic-next')],
+        hasMore: true,
+      })
       .mockResolvedValueOnce(page(['automatic-end']));
     render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll
@@ -208,18 +215,20 @@ describe('infinite media scroll restoration', () => {
         initialItemsPerPage={288}
         startImmediately
         autoLoadRemaining
-        coalescePages
+        initialGridPhotos={initialGridPhotos}
         useCachedMedia={false}
       >
-        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        {({ key, photos }) => <div key={key} data-testid="continuous-grid">
+          {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </div>}
       </InfiniteMediaScroll>
     </SWRConfig>);
     const onExhausted = jest.fn(() => Boolean(screen.queryByText('automatic-end')));
     window.addEventListener('media-feed-exhausted', onExhausted);
     try {
       expect(await screen.findByText('automatic-end')).toBeTruthy();
-      expect(screen.getByText('automatic-first')).toBeTruthy();
-      expect(screen.getByText('automatic-next')).toBeTruthy();
+      expect(Array.from(screen.getByTestId('continuous-grid').children, item => item.textContent))
+        .toEqual(['server-first', 'automatic-first', 'automatic-next', 'automatic-end']);
       expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
         .toEqual([[0, 288], [288, 864], [1152, 864]]);
       expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();

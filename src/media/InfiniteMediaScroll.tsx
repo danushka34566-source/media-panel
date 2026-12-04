@@ -190,7 +190,7 @@ export default function InfiniteMediaScroll({
   film,
   focal,
   wrapMoreButtonInGrid,
-  coalescePages = false,
+  initialGridPhotos,
   autoLoadRemaining = false,
   readPublicGridPage = false,
   loadAheadViewports = 2,
@@ -213,7 +213,7 @@ export default function InfiniteMediaScroll({
   excludeIds?: string[]
   cacheKey: string
   wrapMoreButtonInGrid?: boolean
-  coalescePages?: boolean
+  initialGridPhotos?: Media[]
   autoLoadRemaining?: boolean
   readPublicGridPage?: boolean
   loadAheadViewports?: number
@@ -401,7 +401,7 @@ export default function InfiniteMediaScroll({
   // SWR updates are synchronous external-store notifications. Let React yield
   // while reconciling large, automatically appended grids. The first page and
   // cached Back-navigation pages are available on their first render.
-  const deferGridAppends = coalescePages && autoLoadRemaining;
+  const deferGridAppends = initialGridPhotos !== undefined && autoLoadRemaining;
   const deferredPages = useDeferredValue(deferGridAppends ? pages : undefined);
   const visiblePages = deferGridAppends && deferredPages?.length ? deferredPages : pages;
   const gridCommitPending = visiblePages !== pages;
@@ -434,20 +434,34 @@ export default function InfiniteMediaScroll({
     }
   }, [cache, pages, restoreCachedPagesOnRemount, feedKey]);
 
-  const renderedPages = useMemo(() => {
+  const displayPages = useMemo(() => {
     const seenStorageUrls = new Set<string>();
-    return visiblePages.map(({ photos }) => photos.filter(photo => {
+    const isNewStorageUrl = (photo: Media) => {
       const storageUrl = photo.url.toLowerCase();
       if (seenStorageUrls.has(storageUrl)) { return false; }
       seenStorageUrls.add(storageUrl);
       return true;
-    }));
-  }, [visiblePages]);
-
-  const displayPages = useMemo(() => coalescePages
-    ? [renderedPages.flat()]
-    : renderedPages,
-  [coalescePages, renderedPages]);
+    };
+    if (initialGridPhotos === undefined) {
+      return visiblePages.map(({ photos }) => photos.filter(isNewStorageUrl));
+    }
+    const seenIds = new Set<string>();
+    const gridPhotos: Media[] = [];
+    const append = (photo: Media) => {
+      if (seenIds.has(photo.id)) { return; }
+      seenIds.add(photo.id);
+      gridPhotos.push(photo);
+    };
+    // Keep server-rendered cards first. Storage URL deduplication applies
+    // across fetched pages, even if a fetched card's ID is already present.
+    initialGridPhotos.forEach(append);
+    for (const { photos } of visiblePages) {
+      for (const photo of photos) {
+        if (isNewStorageUrl(photo)) { append(photo); }
+      }
+    }
+    return [gridPhotos];
+  }, [initialGridPhotos, visiblePages]);
 
   const isFinished = pages.at(-1)?.hasMore === false;
   useEffect(() => {
@@ -684,7 +698,7 @@ export default function InfiniteMediaScroll({
     <>
       {displayPages.map((photos, index) => (
         children({
-          key: coalescePages ? `${cacheKey}-continuous` : `${cacheKey}-${index}`,
+          key: initialGridPhotos !== undefined ? `${cacheKey}-continuous` : `${cacheKey}-${index}`,
           photos, 
           onLastMediaVisible: index === displayPages.length - 1
             ? advance

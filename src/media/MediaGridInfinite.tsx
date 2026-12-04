@@ -6,37 +6,22 @@ import MediaGrid from './MediaGrid';
 import { ComponentProps, memo, useMemo } from 'react';
 import { SortBy } from './sort';
 
-const combineUniqueMedia = (initial: Media[], loaded: Media[]) => {
-  const seenIds = new Set<string>();
-  return [...initial, ...loaded].filter(photo => {
-    if (seenIds.has(photo.id)) { return false; }
-    seenIds.add(photo.id);
-    return true;
-  });
-};
-
 const EMPTY_INITIAL_MEDIA: Media[] = [];
 
 const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
-  initialPhotos,
   photos,
   sortBy,
   shuffleSeed,
   query,
   ...categories
 }: {
-  initialPhotos: Media[]
   photos: Media[]
   sortBy?: SortBy
   shuffleSeed?: string
   query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
-  const combinedPhotos = useMemo(
-    () => combineUniqueMedia(initialPhotos, photos),
-    [initialPhotos, photos],
-  );
   return <MediaGrid {...{
-    photos: combinedPhotos,
+    photos,
     prioritizeInitialPosters: true,
     ...categories,
     sortBy,
@@ -67,6 +52,10 @@ export default function MediaGridInfinite({
   excludeFromFeeds?: boolean
   query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
+  const excludeIds = useMemo(
+    () => shuffleSeed ? undefined : initialPhotos?.map(photo => photo.id),
+    [initialPhotos, shuffleSeed],
+  );
   return (
     <InfiniteMediaScroll
       cacheKey={cacheKey}
@@ -78,10 +67,10 @@ export default function MediaGridInfinite({
       // use the last ranked row as a cursor across catalog updates.
       initialOffset={shuffleSeed ? initialOffset : initialPhotos?.length ? 0 : initialOffset}
       initialShuffleAfterId={initialShuffleAfterId}
-      excludeIds={shuffleSeed ? undefined : initialPhotos?.map(photo => photo.id)}
+      excludeIds={excludeIds}
       itemsPerPage={GRID_METADATA_PAGE_SIZE}
       initialItemsPerPage={GRID_METADATA_FIRST_PAGE_SIZE}
-      coalescePages
+      initialGridPhotos={initialPhotos ?? EMPTY_INITIAL_MEDIA}
       autoLoadRemaining
       readPublicGridPage
       startImmediately
@@ -100,7 +89,6 @@ export default function MediaGridInfinite({
     >
       {({ key, photos }) => <InfiniteMediaGridResults
         key={key}
-        initialPhotos={initialPhotos ?? EMPTY_INITIAL_MEDIA}
         photos={photos}
         {...categories}
         sortBy={sortBy}
