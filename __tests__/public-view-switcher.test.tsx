@@ -52,10 +52,6 @@ jest.mock('../src/media/sort/SortMenu', () => () => null);
 jest.mock('../src/auth/actions', () => ({
   setMediaSortPreferenceAction: jest.fn(),
 }));
-jest.mock('../src/utility/useScrollDirection', () => () => ({
-  scrollDirection: 'down',
-  scrollY: 240,
-}));
 
 function renderSwitcher(currentSelection?: SwitcherSelection) {
   return render(<AppViewSwitcher
@@ -121,9 +117,18 @@ it('keeps unavailable sort controls inert on routes without sorting', () => {
 
 it('reveals the hidden sticky navigation when a control receives focus', () => {
   const nav = document.createElement('nav');
-  const { result } = renderHook(() => useStickyNav({ current: nav }));
-  const classes = result.current.classNameStickyNav.split(' ');
+  const ref = { current: nav };
+  Object.defineProperty(nav, 'clientHeight', { value: 60 });
+  const scrollY = jest.replaceProperty(window, 'scrollY', 0);
+  try {
+    const { result } = renderHook(() => useStickyNav(ref));
+    scrollY.replaceValue(240);
+    fireEvent.scroll(window);
 
-  expect(classes).toContain('translate-y-[-100%]');
-  expect(classes).toContain('focus-within:translate-y-0');
+    const classes = result.current.classNameStickyNav.split(' ');
+    expect(classes).toContain('translate-y-[-100%]');
+    expect(classes).toContain('focus-within:translate-y-0');
+  } finally {
+    scrollY.restore();
+  }
 });
