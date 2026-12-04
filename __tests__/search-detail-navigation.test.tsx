@@ -93,9 +93,12 @@ jest.mock('../src/media/MediaLarge', () =>
     </div>;
   });
 jest.mock('../src/media/InfiniteMediaScroll', () =>
-  ({ children }: {
+  ({ initialGridPhotos = [], children }: {
+    initialGridPhotos?: Media[]
     children: (page: { key: string, photos: Media[] }) => ReactNode
-  }) => children({ key: 'more', photos: [{ id: 'additional' } as Media] }));
+  }) => children({
+    key: 'more', photos: [...initialGridPhotos, { id: 'additional' } as Media],
+  }));
 jest.mock('../src/media/MediaGrid', () =>
   function MediaGrid({ photos, sortBy, shuffleSeed, query }: {
     photos: Media[]
