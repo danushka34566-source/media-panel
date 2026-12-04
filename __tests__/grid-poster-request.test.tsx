@@ -68,10 +68,17 @@ it('skips stale work after a fling and starts cards near the new viewport', () =
     expect(view.getByTestId('old').dataset.requested).toBe('false');
     expect(view.getByTestId('near').dataset.requested).toBe('true');
 
+    bounds.mockClear();
+    act(() => jest.advanceTimersByTime(10_000));
+    expect(bounds).not.toHaveBeenCalled();
+
     view.rerender(<>
-      <Card key="old" id="old" top={25} immediate />
+      <Card key="old" id="old" top={viewportBottom + 80} />
       <Card key="near" id="near" top={viewportBottom + 100} />
     </>);
+    expect(view.getByTestId('old').dataset.requested).toBe('false');
+    act(() => window.dispatchEvent(new Event('scroll')));
+    act(() => jest.advanceTimersByTime(20));
     expect(view.getByTestId('old').dataset.requested).toBe('true');
   } finally {
     view.unmount();

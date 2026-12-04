@@ -40,10 +40,10 @@ const schedule = () => {
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
     const candidates = [...queued].flatMap(request => {
-      const { top, bottom, left, right } = request.tile.getBoundingClientRect();
+      const { top, bottom, left, right, width, height: tileHeight } = request.tile.getBoundingClientRect();
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
-      if (bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
+      if (width <= 0 || tileHeight <= 0 || bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
           top >= height + GRID_POSTER_PRELOAD_AHEAD_PX ||
           left >= window.innerWidth || right <= 0) { return []; }
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
@@ -56,14 +56,16 @@ const schedule = () => {
       request.start();
     }
     // A slow download or browser decode must not hold up later rows.
-    if (queued.size > 0) {
+    if (candidates.length > BACKGROUND_POSTERS_PER_BATCH) {
       nextBatchTimer = window.setTimeout(() => {
         nextBatchTimer = undefined;
         schedule();
       }, BACKGROUND_BATCH_INTERVAL_MS);
-    } else {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+    } else if (queued.size === 0) {
+      removeQueueListeners();
     }
+    // Wait for scroll, resize, or a new observer entry when the queue only
+    // contains cards outside the live preload window. Polling cannot help.
   });
 };
 
@@ -83,11 +85,23 @@ const onVisibilityChange = () => {
   else { schedule(); }
 };
 
+const addQueueListeners = () => {
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('scroll', schedule, { passive: true, capture: true });
+  window.addEventListener('resize', schedule, { passive: true });
+};
+
+const removeQueueListeners = () => {
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  window.removeEventListener('scroll', schedule, true);
+  window.removeEventListener('resize', schedule);
+};
+
 const remove = (request: PosterRequest) => {
   queued.delete(request);
   if (queued.size > 0) { return; }
   cancelScheduledBatch();
-  document.removeEventListener('visibilitychange', onVisibilityChange);
+  removeQueueListeners();
 };
 
 export default function useGridPosterRequest({
@@ -133,7 +147,7 @@ export default function useGridPosterRequest({
       remove(request);
     } else if (!request.started && nearby) {
       if (queued.size === 0) {
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        addQueueListeners();
       }
       queued.add(request);
       schedule();
