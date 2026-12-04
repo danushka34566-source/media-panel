@@ -4,13 +4,12 @@ import {
   titleForMedia,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
 import {
-  PATH_ROOT,
   absolutePathForMedia,
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
+import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
   getMediaMetaCached,
   getMediaNearIdCached,
@@ -76,14 +75,21 @@ export default async function MediaLensPage({
 }: LensMediaProps) {
   const { photoId, make, model } = await getLensMediaFromParams(params);
 
-  const { photo, photos, photosGrid, indexNumber } =
-    await getMediaNearIdCachedCached(photoId, make, model);
-
-  if (!photo) { redirect(PATH_ROOT); }
+  const routeLens = formatLensParams({ make, model });
+  const { photo, photos, photosGrid, indexNumber, count, dateRange } =
+    await resolveCollectionMediaDetail(
+      getMediaNearIdCachedCached(photoId, make, model),
+      getMediaMetaCached({ lens: routeLens }),
+      photo => {
+        const lens = lensFromMedia(photo, { make, model });
+        const canonical = formatLensParams(lens);
+        if (canonical.make !== routeLens.make || canonical.model !== routeLens.model) {
+          return getMediaMetaCached({ lens });
+        }
+      },
+    );
 
   const lens = lensFromMedia(photo, { make, model });
-
-  const { count, dateRange } = await getMediaMetaCached({ lens });
 
   return (
     <MediaDetailPage {...{

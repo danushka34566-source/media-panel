@@ -1,14 +1,18 @@
 import MediaCategoryPage from '../app/category/[category]/[photoId]/page';
-import { getMediaMetaCached } from '@/media/cache';
+import MediaCameraPage from '../app/shot-on/[make]/[model]/[photoId]/page';
+import MediaLensPage from '../app/lens/[make]/[model]/[photoId]/page';
+import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { getStringEntityMediaNearIdCached } from '@/media/stringEntityPage';
 import type { Media } from '@/media';
 
 jest.mock('next/navigation', () => ({
   redirect: (path: string) => { throw new Error(`Redirected to ${path}`); },
 }));
-jest.mock('../src/app/path', () => ({ PATH_ROOT: '/' }));
-jest.mock('../src/media', () => ({}));
-jest.mock('../src/media/cache', () => ({ getMediaMetaCached: jest.fn() }));
+jest.mock('../src/app/path', () => ({ PATH_ROOT: '/', MISSING_FIELD: '-' }));
+jest.mock('../src/media', () => ({ RELATED_GRID_MEDIA_TO_SHOW: 12 }));
+jest.mock('../src/media/cache', () => ({
+  getMediaMetaCached: jest.fn(), getMediaNearIdCached: jest.fn(),
+}));
 jest.mock('../src/media/stringEntityPage', () => ({
   getStringEntityMediaNearIdCached: jest.fn(),
   getStringEntityPath: jest.fn(),
@@ -53,4 +57,41 @@ it('reports the metadata error when the requested media exists', async () => {
   loadMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
 
   await expect(openCategory()).rejects.toThrow('Metadata unavailable');
+});
+
+it('loads camera counts in parallel and keeps the original camera label', async () => {
+  const camera = { make: 'Sony Corporation', model: 'Alpha 7' };
+  let resolveNearby!: (value: typeof validMedia) => void;
+  jest.mocked(getMediaNearIdCached).mockReturnValueOnce(new Promise(resolve => {
+    resolveNearby = resolve;
+  }));
+  loadMetadata.mockResolvedValueOnce({ count: 25, dateRange: undefined });
+
+  const page = MediaCameraPage({ params: Promise.resolve({
+    photoId: 'selected', make: 'sony-corporation', model: 'alpha-7',
+  }) });
+  await Promise.resolve();
+  expect(loadMetadata).toHaveBeenCalledWith({
+    camera: { make: 'sony-corporation', model: 'alpha-7' },
+  });
+  resolveNearby({ ...validMedia, photo: { ...photo, ...camera } });
+
+  await expect(page).resolves.toMatchObject({ props: { camera, count: 25 } });
+  expect(loadMetadata).toHaveBeenCalledTimes(1);
+});
+
+it('uses canonical lens counts when a stale route omits the actual lens make', async () => {
+  const lens = { make: 'SIGMA', model: '30mm F1.4' };
+  jest.mocked(getMediaNearIdCached).mockResolvedValueOnce({
+    ...validMedia, photo: { ...photo, lensMake: lens.make, lensModel: lens.model },
+  });
+  loadMetadata.mockRejectedValueOnce(new Error('Old collection unavailable'))
+    .mockResolvedValueOnce({ count: 17, dateRange: undefined });
+
+  await expect(MediaLensPage({ params: Promise.resolve({
+    photoId: 'selected', make: '-', model: '30mm-f1.4',
+  }) })).resolves.toMatchObject({ props: { lens, count: 17 } });
+  expect(loadMetadata.mock.calls).toEqual([
+    [{ lens: { make: undefined, model: '30mm-f1.4' } }], [{ lens }],
+  ]);
 });
