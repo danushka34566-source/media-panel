@@ -16,6 +16,7 @@ import {
 } from 'react';
 import Spinner from '../Spinner';
 import { isImageLoaded } from './image-loading';
+import { queueVisibleImageProbe } from './visible-image-probe';
 
 // Briefly remember failed transforms across card remounts. Retry the optimizer
 // after a cooldown so a transient failure does not pin a card to storage.
@@ -225,30 +226,24 @@ export default function ImageWithFallback({
     if (!recoverVisibleImage || !isLoading || placeholderOnly || unoptimized ||
       isDirectFallback || !directFallbackSrc || !/^https?:\/\//i.test(directFallbackSrc)) { return; }
     const getImage = () => refProp?.current ?? ref.current;
+    const canProbe = () => !document.hidden && navigator.onLine &&
+      !hasLoadedRef.current && !isImageLoaded(getImage());
     let timer: number | undefined;
-    let directImage: HTMLImageElement | undefined;
+    let cancelProbe: (() => void) | undefined;
     const cancel = () => {
       window.clearTimeout(timer);
-      if (!directImage) { return; }
-      directImage.onload = null;
-      if (!directImage.complete) { directImage.removeAttribute('src'); }
-      directImage = undefined;
+      cancelProbe?.();
+      cancelProbe = undefined;
     };
     const schedule = () => {
       cancel();
-      if (document.hidden || !navigator.onLine || isImageLoaded(getImage())) { return; }
+      if (!canProbe()) { return; }
       timer = window.setTimeout(() => {
-        if (document.hidden || !navigator.onLine || hasLoadedRef.current || isImageLoaded(getImage())) {
-          return;
-        }
         // Keep the optimized request alive. Only switch after the direct
         // response is usable, and never treat slowness as an optimizer failure.
-        directImage = new window.Image();
-        directImage.fetchPriority = 'high';
-        directImage.onload = () => {
+        cancelProbe = queueVisibleImageProbe(directFallbackSrc, canProbe, () => {
           if (!hasLoadedRef.current && !isImageLoaded(getImage())) { setIsDirectFallback(true); }
-        };
-        directImage.src = directFallbackSrc;
+        });
       }, VISIBLE_IMAGE_FALLBACK_MS);
     };
     schedule();

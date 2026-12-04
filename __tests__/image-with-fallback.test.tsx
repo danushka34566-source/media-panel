@@ -163,6 +163,43 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('limits simultaneous stalled-image probes and drops cards that leave view', () => {
+    jest.useFakeTimers();
+    const requested: HTMLImageElement[] = [];
+    const createImage = jest.spyOn(window, 'Image').mockImplementation(() => {
+      const image = document.createElement('img');
+      requested.push(image);
+      return image;
+    });
+    try {
+      const renderCards = (visible: number[]) => visible.map(id => (
+        <ImageWithFallback key={id} src={`https://storage.example/stalled-${id}.jpg`}
+          width={300} height={200} alt={`Poster ${id}`}
+          fallbackToUnoptimized recoverVisibleImage
+        />
+      ));
+      const view = render(renderCards([1, 2, 3, 4, 5]));
+      act(() => { jest.advanceTimersByTime(4_000); });
+      expect(createImage).toHaveBeenCalledTimes(3);
+
+      view.rerender(renderCards([1, 2, 3, 5]));
+      fireEvent.error(requested[0]);
+      expect(createImage).toHaveBeenCalledTimes(4);
+      expect(requested[3].src).toBe('https://storage.example/stalled-5.jpg');
+
+      view.rerender(renderCards([1, 2, 3, 5, 6]));
+      act(() => { jest.advanceTimersByTime(4_000); });
+      expect(createImage).toHaveBeenCalledTimes(4);
+      act(() => { jest.advanceTimersByTime(1_000); });
+      expect(requested[1].hasAttribute('src')).toBe(false);
+      expect(requested[4].src).toBe('https://storage.example/stalled-6.jpg');
+      view.unmount();
+    } finally {
+      createImage.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('tries the optimizer on remount if the direct fallback also failed', () => {
     const src = 'https://storage.example/recover-transform.jpg';
     const poster = <ImageWithFallback src={src} width={300} height={200}
