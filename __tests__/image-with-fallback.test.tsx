@@ -8,6 +8,7 @@ jest.mock('next/image', () => ({
     className,
     onError,
     onLoad,
+    ref,
     src,
     unoptimized,
   }: {
@@ -15,9 +16,11 @@ jest.mock('next/image', () => ({
     className?: string
     onError?: React.ReactEventHandler<HTMLImageElement>
     onLoad?: React.ReactEventHandler<HTMLImageElement>
+    ref?: React.Ref<HTMLImageElement>
     src: string
     unoptimized?: boolean
   }) => <img
+    ref={ref}
     alt={alt}
     className={className}
     src={unoptimized
@@ -29,6 +32,12 @@ jest.mock('next/image', () => ({
 }));
 
 describe('optimized image fallback', () => {
+  beforeEach(() => {
+    jest.spyOn(HTMLImageElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 100, 300, 200));
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
   it('renders only the inline blur during the remote image cooldown', () => {
     const tiny = 'data:image/jpeg;base64,dGlueQ==';
     const src = 'https://storage.example/cooling-poster.jpg';
@@ -196,6 +205,22 @@ describe('optimized image fallback', () => {
       view.unmount();
     } finally {
       createImage.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('skips a pending fallback when a scroll moves the image out of view', () => {
+    jest.useFakeTimers();
+    const createImage = jest.spyOn(window, 'Image');
+    try {
+      const view = render(<ImageWithFallback src="https://storage.example/moved.jpg"
+        width={300} height={200} alt="Poster" fallbackToUnoptimized recoverVisibleImage />);
+      Object.defineProperty(view.getByAltText('Poster'), 'getBoundingClientRect', {
+        value: () => new DOMRect(0, -400, 300, 200),
+      });
+      act(() => { jest.advanceTimersByTime(4_000); });
+      expect(createImage).not.toHaveBeenCalled();
+    } finally {
       jest.useRealTimers();
     }
   });

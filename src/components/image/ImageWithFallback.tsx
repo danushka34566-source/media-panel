@@ -225,9 +225,16 @@ export default function ImageWithFallback({
   useEffect(() => {
     if (!recoverVisibleImage || !isLoading || placeholderOnly || unoptimized ||
       isDirectFallback || !directFallbackSrc || !/^https?:\/\//i.test(directFallbackSrc)) { return; }
-    const getImage = () => refProp?.current ?? ref.current;
-    const canProbe = () => !document.hidden && navigator.onLine &&
-      !hasLoadedRef.current && !isImageLoaded(getImage());
+    const canRecover = () => !document.hidden && navigator.onLine &&
+      !hasLoadedRef.current && !isImageLoaded(refProp?.current ?? ref.current);
+    const isStillVisible = () => {
+      if (!canRecover()) { return false; }
+      const image = refProp?.current ?? ref.current;
+      if (!image?.isConnected) { return false; }
+      const { top, bottom, left, right } = image.getBoundingClientRect();
+      return right > left && bottom > top && top < window.innerHeight &&
+        bottom > 0 && left < window.innerWidth && right > 0;
+    };
     let timer: number | undefined;
     let cancelProbe: (() => void) | undefined;
     const cancel = () => {
@@ -237,12 +244,14 @@ export default function ImageWithFallback({
     };
     const schedule = () => {
       cancel();
-      if (!canProbe()) { return; }
+      if (!canRecover()) { return; }
       timer = window.setTimeout(() => {
         // Keep the optimized request alive. Only switch after the direct
         // response is usable, and never treat slowness as an optimizer failure.
-        cancelProbe = queueVisibleImageProbe(directFallbackSrc, canProbe, () => {
-          if (!hasLoadedRef.current && !isImageLoaded(getImage())) { setIsDirectFallback(true); }
+        // The viewport observer can still hold the previous frame's value.
+        // Recheck geometry at request start and before swapping the image.
+        cancelProbe = queueVisibleImageProbe(directFallbackSrc, isStillVisible, () => {
+          if (isStillVisible()) { setIsDirectFallback(true); }
         });
       }, VISIBLE_IMAGE_FALLBACK_MS);
     };
