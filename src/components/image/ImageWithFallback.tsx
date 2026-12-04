@@ -24,6 +24,7 @@ import { isImageLoaded } from './image-loading';
 const MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES = 512;
 const directFallbackSources = new Map<string, number>();
 const OPTIMIZER_COOLDOWN_MS = 30_000;
+const VISIBLE_IMAGE_FALLBACK_MS = 4_000;
 let optimizerUnavailableUntil = 0;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
@@ -136,6 +137,7 @@ export default function ImageWithFallback({
   priority,
   unoptimized = false,
   fallbackToUnoptimized = false,
+  recoverVisibleImage = false,
   revealBeforeHydration = false,
   onLoad: onImageLoad,
   onError: onImageError,
@@ -148,6 +150,7 @@ export default function ImageWithFallback({
   classNameImage?: string
   classNameFallback?: string
   fallbackToUnoptimized?: boolean
+  recoverVisibleImage?: boolean
   revealBeforeHydration?: boolean
   showLoadingIndicator?: boolean
   placeholderOnly?: boolean
@@ -217,6 +220,47 @@ export default function ImageWithFallback({
       cancelFallback();
     };
   }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly, refProp]);
+
+  useEffect(() => {
+    if (!recoverVisibleImage || !isLoading || placeholderOnly || unoptimized ||
+      isDirectFallback || !directFallbackSrc || !/^https?:\/\//i.test(directFallbackSrc)) { return; }
+    const getImage = () => refProp?.current ?? ref.current;
+    let timer: number | undefined;
+    let directImage: HTMLImageElement | undefined;
+    const cancel = () => {
+      window.clearTimeout(timer);
+      if (!directImage) { return; }
+      directImage.onload = null;
+      if (!directImage.complete) { directImage.removeAttribute('src'); }
+      directImage = undefined;
+    };
+    const schedule = () => {
+      cancel();
+      if (document.hidden || !navigator.onLine || isImageLoaded(getImage())) { return; }
+      timer = window.setTimeout(() => {
+        if (document.hidden || !navigator.onLine || hasLoadedRef.current || isImageLoaded(getImage())) {
+          return;
+        }
+        // Keep the optimized request alive. Only switch after the direct
+        // response is usable, and never treat slowness as an optimizer failure.
+        directImage = new window.Image();
+        directImage.fetchPriority = 'high';
+        directImage.onload = () => {
+          if (!hasLoadedRef.current && !isImageLoaded(getImage())) { setIsDirectFallback(true); }
+        };
+        directImage.src = directFallbackSrc;
+      }, VISIBLE_IMAGE_FALLBACK_MS);
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('online', schedule);
+    return () => {
+      cancel();
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('online', schedule);
+    };
+  }, [directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, recoverVisibleImage, refProp, unoptimized]);
+
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
       hasLoadedRef.current = false;

@@ -194,6 +194,7 @@ function VideoCard({
         unoptimized={preferDirectPoster}
         placeholderOnly={recovery?.attempt === 'failed'}
         fallbackToUnoptimized={!generatedDrivePoster}
+        recoverVisibleImage={visible}
         revealBeforeHydration
         aspectRatio={aspectRatio}
         alt={altTextForMedia(photo)}
@@ -416,6 +417,7 @@ function MediaMedium({
                 blurDataURL={photo.blurData}
                 blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
                 revealBeforeHydration
+                recoverVisibleImage={isVisible}
                 className="flex object-cover w-full h-full"
                 classNameImage="object-cover w-full h-full"
                 alt={altTextForMedia(photo)}
