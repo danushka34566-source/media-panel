@@ -569,6 +569,11 @@ html {
   contain: layout paint;
 }
 
+.media-grid-dormant-group {
+  /* The positioned group keeps the same offset parent when it wakes up. */
+  contain: layout;
+}
+
 .media-grid-defer-paint {
   /* Fixed-ratio tiles already reserve their space in the grid. */
   content-visibility: auto;

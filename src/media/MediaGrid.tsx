@@ -793,8 +793,11 @@ const MediaGridContent = memo(function MediaGridContent({
       >
         {groupFixedTiles ? Array.from({ length: layoutGroupCount }, (_, group) => {
           const start = group * GRID_BATCHES_PER_LAYOUT_GROUP;
-          return <div key={group} data-media-grid-layout-group="" className={tileGridClassName}>
-            {tileBatches.slice(start, start + GRID_BATCHES_PER_LAYOUT_GROUP)
+          const end = start + GRID_BATCHES_PER_LAYOUT_GROUP;
+          const dormant = windowMedia && (start > nearbyBatches.last || end <= nearbyBatches.first);
+          return <div key={group} data-media-grid-layout-group=""
+            className={clsx(tileGridClassName, 'relative', dormant && 'media-grid-dormant-group')}>
+            {tileBatches.slice(start, end)
               .map((batch, index) => renderBatch(batch, start + index))}
           </div>;
         }) : tileBatches.map(renderBatch)}

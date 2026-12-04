@@ -350,6 +350,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     const measureGrid = jest.fn(() => new DOMRect(0, -scroll, gridWidth, gridHeight));
     grid.getBoundingClientRect = measureGrid;
     nextFrame();
+    const deepGroup = tiles[500].parentElement!;
+    expect(group.classList.contains('media-grid-dormant-group')).toBe(false);
+    expect(deepGroup.classList.contains('media-grid-dormant-group')).toBe(true);
+    expect(deepGroup.classList.contains('relative')).toBe(true);
     const measuredTiles = measurements.filter(({ readTop }) => readTop.mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
     expect(observed.size).toBe(12);
@@ -389,6 +393,9 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     fireEvent.scroll(window);
     nextFrame();
     expect(observed.size).toBe(48);
+    expect(group.classList.contains('media-grid-dormant-group')).toBe(true);
+    expect(deepGroup.classList.contains('media-grid-dormant-group')).toBe(false);
+    expect(deepGroup.classList.contains('relative')).toBe(true);
     expect(observed.has(tiles[13])).toBe(false);
     expect(observed.has(tiles[500])).toBe(true);
     expect(observed.has(tiles[510])).toBe(true);
