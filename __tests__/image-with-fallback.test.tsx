@@ -38,6 +38,61 @@ describe('optimized image fallback', () => {
   });
   afterEach(() => { jest.restoreAllMocks(); });
 
+  it('reads the optimizer cooldown once across repeated image mounts', () => {
+    const getItem = jest.spyOn(Storage.prototype, 'getItem');
+    for (const offset of [0, 24]) {
+      const view = render(<>{Array.from({ length: 24 }, (_, index) => (
+        <ImageWithFallback key={index} src={`/poster-${offset + index}.jpg`}
+          alt="Poster" width={300} height={200} fallbackToUnoptimized />
+      ))}</>);
+      view.unmount();
+    }
+    expect(getItem.mock.calls.filter(([key]) => key === 'media-panel:image-optimizer-unavailable'))
+      .toHaveLength(1);
+  });
+
+  it('releases image resize observations after load or DOM recovery', () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observe = jest.fn();
+    const unobserve = jest.fn();
+    const disconnect = jest.fn();
+    let notify!: ResizeObserverCallback;
+    const observer = { observe, unobserve, disconnect } as unknown as ResizeObserver;
+    globalThis.ResizeObserver = jest.fn(callback => {
+      notify = callback;
+      return observer;
+    }) as unknown as typeof ResizeObserver;
+    jest.useFakeTimers();
+    const view = render(<>
+      <ImageWithFallback src="/loaded.jpg" alt="Loaded" width={300} height={200} />
+      <ImageWithFallback src="/resized.jpg" alt="Resized" width={300} height={200} />
+    </>);
+    try {
+      const loaded = view.getByAltText('Loaded');
+      const resized = view.getByAltText('Resized');
+      expect(observe).toHaveBeenCalledTimes(2);
+      fireEvent.load(loaded);
+      expect(unobserve).toHaveBeenCalledWith(loaded);
+      expect(unobserve).not.toHaveBeenCalledWith(resized);
+      expect(disconnect).not.toHaveBeenCalled();
+
+      Object.defineProperties(resized, {
+        complete: { value: true },
+        naturalWidth: { value: 300 },
+      });
+      act(() => {
+        notify([{ target: resized } as ResizeObserverEntry], observer);
+        jest.advanceTimersToNextFrame();
+      });
+      expect(unobserve).toHaveBeenCalledWith(resized);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      globalThis.ResizeObserver = originalResizeObserver;
+      jest.useRealTimers();
+    }
+  });
+
   it('renders only the inline blur during the remote image cooldown', () => {
     const tiny = 'data:image/jpeg;base64,dGlueQ==';
     const src = 'https://storage.example/cooling-poster.jpg';

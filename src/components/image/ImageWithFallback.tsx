@@ -26,7 +26,7 @@ const MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES = 512;
 const directFallbackSources = new Map<string, number>();
 const OPTIMIZER_COOLDOWN_MS = 30_000;
 const VISIBLE_IMAGE_FALLBACK_MS = 4_000;
-let optimizerUnavailableUntil = 0;
+let optimizerUnavailableUntil: number | undefined;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
   'media-panel:image-optimizer-unavailable';
@@ -87,7 +87,7 @@ const observeImageState = (
 
 const recordOptimizerFailure = (source: string) => {
   const now = Date.now();
-  if (optimizerUnavailableUntil > now) { return; }
+  if ((optimizerUnavailableUntil ?? 0) > now) { return; }
   const previous = lastConfirmedOptimizerFailure;
   lastConfirmedOptimizerFailure = { source, at: now };
   // One bad transform can be specific to a file or requested size.
@@ -104,18 +104,18 @@ const recordOptimizerFailure = (source: string) => {
 };
 
 const wasImageOptimizerUnavailableInSession = () => {
-  const now = Date.now();
-  if (optimizerUnavailableUntil > now) { return true; }
-  try {
-    const expiresAt = Number(window.sessionStorage.getItem(
-      IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY,
-    ));
-    if (Number.isFinite(expiresAt) && expiresAt > now) {
-      optimizerUnavailableUntil = expiresAt;
-      return true;
-    }
-  } catch { /* storage can be unavailable in privacy mode */ }
-  return false;
+  if (optimizerUnavailableUntil === undefined) {
+    // The single document-wide value is updated in memory when a new
+    // failure is confirmed. Repeated card mounts can reuse that snapshot.
+    optimizerUnavailableUntil = 0;
+    try {
+      const expiresAt = Number(window.sessionStorage.getItem(
+        IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY,
+      ));
+      if (Number.isFinite(expiresAt)) { optimizerUnavailableUntil = expiresAt; }
+    } catch { /* storage can be unavailable in privacy mode */ }
+  }
+  return optimizerUnavailableUntil > Date.now();
 };
 
 const rememberDirectFallbackSource = (src: string) => {
@@ -295,7 +295,9 @@ export default function ImageWithFallback({
   );
 
   useEffect(() => {
+    if (!isLoading || placeholderOnly) { return; }
     const image = refProp?.current ?? ref.current;
+    if (!image) { return; }
     const syncLoadedState = () => {
       if (isImageLoaded(image)) {
         setIsLoading(false);
@@ -305,15 +307,15 @@ export default function ImageWithFallback({
       // Eager offscreen images can finish before React attaches onLoad. Sync
       // from the DOM so their fallback cannot remain over a decoded image.
       setIsLoading(false);
+      return;
     }
 
     // Grid-mode changes resize already-mounted lazy images. Some mobile
     // compositors decode those images during the geometry change without
     // delivering another React load event, leaving the opaque fallback over
-    // a valid bitmap until refresh. Reconcile from the actual image element
-    // whenever its rendered box changes.
-    return image ? observeImageState(image, syncLoadedState) : undefined;
-  }, [placeholderOnly, refProp]);
+    // a valid bitmap until refresh. Track size only until the image is ready.
+    return observeImageState(image, syncLoadedState);
+  }, [isLoading, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {
