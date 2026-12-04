@@ -6,13 +6,14 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 const MAX_BACKGROUND_POSTERS = 4;
 const BACKGROUND_BATCH_INTERVAL_MS = 250;
 const BACKGROUND_SLOT_TIMEOUT_MS = 4_000;
+const VIEWPORT_RECHECK_DISTANCE_PX = 160;
 const SCROLL_SAMPLE_WINDOW_MS = BACKGROUND_BATCH_INTERVAL_MS * 2;
 export const GRID_POSTER_PRELOAD_AHEAD_PX = 1600;
 export const GRID_POSTER_RELEASE_BEHIND_PX = 850;
 
 type PosterRequest = {
   tile: HTMLElement
-  start: () => void
+  start: (visible?: boolean) => void
   started: boolean
 };
 
@@ -24,9 +25,12 @@ let previousScrollSample: { top: number, time: number } | undefined;
 let scrollDirection = 0;
 let lastScrollTime = -Infinity;
 
-const schedule = () => {
-  if (document.hidden || frame !== undefined || nextBatchTimer !== undefined ||
-    queued.size === 0 || activeBackground.size >= MAX_BACKGROUND_POSTERS) { return; }
+const hasBackgroundCapacity = () => nextBatchTimer === undefined &&
+  activeBackground.size < MAX_BACKGROUND_POSTERS;
+
+const schedule = (checkViewport = false) => {
+  if (document.hidden || frame !== undefined || queued.size === 0 ||
+    (!checkViewport && !hasBackgroundCapacity())) { return; }
   frame = window.requestAnimationFrame(time => {
     frame = undefined;
     if (document.hidden) { return; }
@@ -50,11 +54,18 @@ const schedule = () => {
           top >= height + GRID_POSTER_PRELOAD_AHEAD_PX ||
           left >= window.innerWidth || right <= 0) { return []; }
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
-      const penalty = side !== 0 && side === -direction ? behindPenalty : 0;
+      if (side === 0) {
+        // Scroll can outrun the observer callback. Start live viewport
+        // posters at high priority without consuming a background slot.
+        queued.delete(request);
+        request.start(true);
+        return [];
+      }
+      const penalty = side === -direction ? behindPenalty : 0;
       return [{ request, distance: Math.max(top - height, -bottom, 0) + penalty }];
     });
     candidates.sort((a, b) => a.distance - b.distance);
-    const available = MAX_BACKGROUND_POSTERS - activeBackground.size;
+    const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
     for (const { request } of candidates.slice(0, available)) {
       queued.delete(request);
       const timeout = window.setTimeout(() => releaseBackground(request), BACKGROUND_SLOT_TIMEOUT_MS);
@@ -62,12 +73,13 @@ const schedule = () => {
       request.start();
     }
     // A slow download or browser decode must not hold up later rows.
-    if (candidates.length > available) {
+    if (available > 0 && candidates.length > available) {
       nextBatchTimer = window.setTimeout(() => {
         nextBatchTimer = undefined;
         schedule();
       }, BACKGROUND_BATCH_INTERVAL_MS);
     } else if (queued.size === 0) {
+      cancelScheduledBatch();
       removeQueueListeners();
     }
     // Wait for scroll, resize, or a new observer entry when the queue only
@@ -96,19 +108,29 @@ const cancelScheduledBatch = () => {
 
 const onVisibilityChange = () => {
   if (document.hidden) { cancelScheduledBatch(); }
-  else { schedule(); }
+  else { schedule(true); }
 };
+
+const onScroll = (event: Event) => {
+  // Scrolls of unrelated menus cannot move the queued cards. Native
+  // intersection tracking handles small moves and nested scrollers.
+  if (event.target instanceof Element) { return; }
+  const moved = Math.abs(window.scrollY - (previousScrollSample?.top ?? -Infinity));
+  schedule(moved >= VIEWPORT_RECHECK_DISTANCE_PX);
+};
+
+const onResize = () => schedule(true);
 
 const addQueueListeners = () => {
   document.addEventListener('visibilitychange', onVisibilityChange);
-  window.addEventListener('scroll', schedule, { passive: true, capture: true });
-  window.addEventListener('resize', schedule, { passive: true });
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.addEventListener('resize', onResize, { passive: true });
 };
 
 const removeQueueListeners = () => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
-  window.removeEventListener('scroll', schedule, true);
-  window.removeEventListener('resize', schedule);
+  window.removeEventListener('scroll', onScroll, true);
+  window.removeEventListener('resize', onResize);
 };
 
 const remove = (request: PosterRequest) => {
@@ -132,7 +154,7 @@ export default function useGridPosterRequest({
   immediate: boolean
 }) {
   const requestRef = useRef<PosterRequest | undefined>(undefined);
-  const [startedSource, setStartedSource] = useState<string>();
+  const [startedPoster, setStartedPoster] = useState<{ source: string, visible: boolean }>();
 
   useEffect(() => {
     const anchor = tileRef.current;
@@ -141,9 +163,9 @@ export default function useGridPosterRequest({
     const request: PosterRequest = {
       tile,
       started: false,
-      start: () => {
+      start: (visible = false) => {
         request.started = true;
-        setStartedSource(source);
+        setStartedPoster({ source, visible });
       },
     };
     requestRef.current = request;
@@ -174,7 +196,14 @@ export default function useGridPosterRequest({
 
   const onPosterSettled = useCallback(() => {
     const request = requestRef.current;
-    if (request) { releaseBackground(request); }
+    if (!request) { return; }
+    releaseBackground(request);
+    setStartedPoster(poster => poster?.visible ? { ...poster, visible: false } : poster);
   }, []);
-  return { canRequestPoster: !limited || immediate || startedSource === source, onPosterSettled };
+  const hasStarted = startedPoster?.source === source;
+  return {
+    canRequestPoster: !limited || immediate || hasStarted,
+    prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
+    onPosterSettled,
+  };
 }

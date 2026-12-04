@@ -1,12 +1,51 @@
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
 import useGridPosterRequest from '@/media/useGridPosterRequest';
 
 function Card({ id, top, immediate = false }: { id: string, top: number, immediate?: boolean }) {
   const tileRef = useRef<HTMLAnchorElement>(null);
-  const { canRequestPoster } = useGridPosterRequest({ source: `/${id}`, tileRef, limited: true, nearby: true, immediate });
-  return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster} />;
+  const { canRequestPoster, prioritizePoster, onPosterSettled } = useGridPosterRequest({
+    source: `/${id}`, tileRef, limited: true, nearby: true, immediate,
+  });
+  return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster}
+    data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled} />;
 }
+
+it('starts all newly visible posters on a scroll jump while the background slots are full', () => {
+  jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
+  const height = window.innerHeight;
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+    });
+  const view = render(<>
+    {Array.from({ length: 4 }, (_, index) => <Card key={index} id={`warm-${index}`} top={height + 20} />)}
+    <Card id="fresh-1" top={height + 600} />
+    <Card id="fresh-2" top={height + 640} />
+    <Card id="still-offscreen" top={height + 1500} />
+  </>);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('warm-3').dataset.requested).toBe('true');
+    expect(view.getByTestId('fresh-1').dataset.requested).toBe('false');
+    scroll.replaceValue(height + 550);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+    for (const id of ['fresh-1', 'fresh-2']) {
+      expect(view.getByTestId(id).dataset.requested).toBe('true');
+      expect(view.getByTestId(id).dataset.priority).toBe('high');
+    }
+    expect(view.getByTestId('still-offscreen').dataset.requested).toBe('false');
+    fireEvent.click(view.getByTestId('fresh-1'));
+    expect(view.getByTestId('fresh-1').dataset.priority).toBe('low');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    scroll.restore();
+    jest.useRealTimers();
+  }
+});
 
 it('warms posters in the current scroll direction and lets visible images start immediately', () => {
   jest.useFakeTimers();

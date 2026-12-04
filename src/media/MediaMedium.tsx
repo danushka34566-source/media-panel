@@ -310,20 +310,21 @@ function MediaMedium({
     shouldLoadMediaImage || isVisible || Boolean(smartPreviewSelected) || isHovered;
   // Keep preparing upcoming rows, but let the browser service the visible
   // cards first when a scroll jump or Back exposes a new set of posters.
-  const fetchPriority = priority || (prioritizePoster && !deferOffscreenMedia) ||
+  const requestedPriority = priority || (prioritizePoster && !deferOffscreenMedia) ||
     isVisible || previewStartupPriority
     ? 'high'
     : initiallyLoadPreviewImage ? 'auto' : 'low';
   const isVideo = isVideoMedia(photo);
   // Share one speculative request budget across all poster delivery paths.
   // A visible card bypasses the queue even while earlier rows are loading.
-  const { canRequestPoster, onPosterSettled } = useGridPosterRequest({
+  const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled } = useGridPosterRequest({
     source: isVideo ? getMediaPosterUrl(photo) : photo.url,
     tileRef: ref,
     limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
     nearby: isInRange,
-    immediate: fetchPriority === 'high' || smartPreviewSelected || isHovered,
+    immediate: requestedPriority === 'high' || smartPreviewSelected || isHovered,
   });
+  const fetchPriority = visibleInQueue ? 'high' : requestedPriority;
 
   useVisibility({
     ref,
