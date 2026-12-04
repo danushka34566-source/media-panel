@@ -1,5 +1,10 @@
 import ImageWithFallback from '@/components/image/ImageWithFallback';
+import { ImageFallbackDebugContext } from '@/components/image/ImageFallbackDebugContext';
+import { AppStateContext } from '@/app/AppState';
+import { INITIAL_UPLOAD_STATE } from '@/admin/upload';
 import { act, fireEvent, render } from '@testing-library/react';
+
+const mockImageRender = jest.fn();
 
 jest.mock('next/image', () => ({
   __esModule: true,
@@ -19,16 +24,19 @@ jest.mock('next/image', () => ({
     ref?: React.Ref<HTMLImageElement>
     src: string
     unoptimized?: boolean
-  }) => <img
-    ref={ref}
-    alt={alt}
-    className={className}
-    src={unoptimized
-      ? src
-      : `/_next/image?url=${encodeURIComponent(src)}&w=640&q=75`}
-    onError={onError}
-    onLoad={onLoad}
-  />,
+  }) => {
+    mockImageRender();
+    return <img
+      ref={ref}
+      alt={alt}
+      className={className}
+      src={unoptimized
+        ? src
+        : `/_next/image?url=${encodeURIComponent(src)}&w=640&q=75`}
+      onError={onError}
+      onLoad={onLoad}
+    />;
+  },
 }));
 
 describe('optimized image fallback', () => {
@@ -97,6 +105,29 @@ describe('optimized image fallback', () => {
       globalThis.ResizeObserver = originalResizeObserver;
       jest.useRealTimers();
     }
+  });
+
+  it('updates a loaded image for fallback debugging without rerendering it on menu changes', () => {
+    const image = <ImageWithFallback src="/poster.jpg" alt="Poster" width={300} height={200} />;
+    const tree = (isCommandKOpen: boolean, debug = false) => <AppStateContext
+      value={{ uploadState: INITIAL_UPLOAD_STATE, isCommandKOpen, shouldDebugImageFallbacks: debug }}
+    >
+      <ImageFallbackDebugContext value={debug}>{image}</ImageFallbackDebugContext>
+    </AppStateContext>;
+    const view = render(tree(false));
+    const poster = view.getByAltText('Poster');
+    const placeholder = poster.nextElementSibling;
+    fireEvent.load(poster);
+    expect(placeholder?.classList.contains('opacity-0')).toBe(true);
+
+    mockImageRender.mockClear();
+    view.rerender(tree(true));
+    expect(mockImageRender).not.toHaveBeenCalled();
+
+    view.rerender(tree(true, true));
+    expect(placeholder?.classList.contains('opacity-100')).toBe(true);
+    view.rerender(tree(true));
+    expect(placeholder?.classList.contains('opacity-0')).toBe(true);
   });
 
   it('renders only the inline blur during the remote image cooldown', () => {

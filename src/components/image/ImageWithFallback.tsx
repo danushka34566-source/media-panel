@@ -2,12 +2,12 @@
 
 /* eslint-disable jsx-a11y/alt-text */
 import { BLUR_ENABLED } from '@/app/config';
-import { useAppState } from '@/app/AppState';
 import { clsx}  from 'clsx/lite';
 import Image, { ImageProps } from 'next/image';
 import {
   RefObject,
   SyntheticEvent,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import Spinner from '../Spinner';
+import { ImageFallbackDebugContext } from './ImageFallbackDebugContext';
 import { isImageLoaded } from './image-loading';
 import { queueVisibleImageProbe } from './visible-image-probe';
 
@@ -160,7 +161,7 @@ export default function ImageWithFallback({
   const hasLoadedRef = useRef(false);
   const failedTransformSource = useRef<string | undefined>(undefined);
 
-  const { shouldDebugImageFallbacks } = useAppState();
+  const shouldDebugImageFallbacks = useContext(ImageFallbackDebugContext);
 
   const [isLoading, setIsLoading] = useState(true);
   const [didError, setDidError] = useState(false);

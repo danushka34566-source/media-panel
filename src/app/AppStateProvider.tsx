@@ -46,6 +46,7 @@ import {
 } from '@/swr';
 import useSupportsHover from '@/utility/useSupportsHover';
 import ConfirmModal from '@/components/ConfirmModal';
+import { ImageFallbackDebugContext } from '@/components/image/ImageFallbackDebugContext';
 import { ConfirmDialogOptions } from './AppState';
 
 const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
@@ -441,13 +442,15 @@ export default function AppStateProvider({
         setShouldDebugRecipeOverlays,
       }}
     >
-      {children}
-      {confirmDialogState &&
-        <ConfirmModal
-          options={confirmDialogState.options}
-          onCancel={() => closeConfirmDialog(false)}
-          onConfirm={() => closeConfirmDialog(true)}
-        />}
+      <ImageFallbackDebugContext value={shouldDebugImageFallbacks}>
+        {children}
+        {confirmDialogState &&
+          <ConfirmModal
+            options={confirmDialogState.options}
+            onCancel={() => closeConfirmDialog(false)}
+            onConfirm={() => closeConfirmDialog(true)}
+          />}
+      </ImageFallbackDebugContext>
     </AppStateContext.Provider>
   );
 };
