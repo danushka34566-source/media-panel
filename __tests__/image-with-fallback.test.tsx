@@ -81,7 +81,13 @@ describe('optimized image fallback', () => {
         naturalWidth: { value: 300 },
       });
       act(() => {
-        notify([{ target: resized } as ResizeObserverEntry], observer);
+        notify([{
+          target: resized,
+          borderBoxSize: [],
+          contentBoxSize: [],
+          contentRect: resized.getBoundingClientRect(),
+          devicePixelContentBoxSize: [],
+        }], observer);
         jest.advanceTimersToNextFrame();
       });
       expect(unobserve).toHaveBeenCalledWith(resized);
