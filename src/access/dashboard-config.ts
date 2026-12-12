@@ -1,0 +1,1 @@
+export const NILEFRAME_DASHBOARD_ORIGIN = '';

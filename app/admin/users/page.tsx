@@ -1,6 +1,7 @@
 import { auth } from '@/auth/server';
 import { findUserById, getUsersPage, type AppUser } from '@/auth/users';
 import { canManageRole, hasCapability } from '@/auth/permissions';
+import { isVerifiedSession } from '@/auth/session';
 import AdminUsersClient from '@/admin/AdminUsersClient';
 import { getAdminPageNumber } from '@/admin/pagination';
 import { redirect } from 'next/navigation';
@@ -8,6 +9,7 @@ import {
   PATH_ACCESS_DENIED,
   PATH_ADMIN_USERS,
   PATH_SIGN_IN,
+  PATH_VERIFY_LOGIN,
 } from '@/app/path';
 
 const USERS_PAGE_SIZE = 20;
@@ -20,7 +22,10 @@ export default async function AdminUsersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const session = await auth();
-  if (!session?.user) { redirect(PATH_SIGN_IN); }
+  if (session?.user?.twoFactorPending) {
+    redirect(`${PATH_VERIFY_LOGIN}?${new URLSearchParams({ callbackUrl: PATH_ADMIN_USERS })}`);
+  }
+  if (!isVerifiedSession(session)) { redirect(PATH_SIGN_IN); }
   if (!hasCapability(session.user.role, 'manage-users')) {
     redirect(PATH_ACCESS_DENIED);
   }

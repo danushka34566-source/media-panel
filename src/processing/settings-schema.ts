@@ -1,5 +1,6 @@
 export const PROCESSING_SETTINGS_DEFAULTS = {
   orchestratorEnabled: true,
+  separateWorkerEnabled: true,
   registrationEnabled: true,
   processorRegistrationEnabled: false,
   processorOnlyRegistration: false,

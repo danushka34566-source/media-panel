@@ -86,7 +86,8 @@ it('keeps draft fields through failed saves until a save succeeds', async () => 
     { code: '23505', constraint: 'auth_users_email_key' },
   )).mockResolvedValueOnce(user);
   render(editorFor());
-  const name = screen.getByLabelText<HTMLInputElement>('Name');
+  const firstName = screen.getByLabelText<HTMLInputElement>('First name');
+  const lastName = screen.getByLabelText<HTMLInputElement>('Last name');
   const email = screen.getByLabelText<HTMLInputElement>('Email');
   const password = screen.getByLabelText<HTMLInputElement>('Password');
   const username = screen.getByLabelText<HTMLInputElement>('Username');
@@ -94,7 +95,8 @@ it('keeps draft fields through failed saves until a save succeeds', async () => 
   const save = screen.getByRole('button', { name: 'Create user' });
 
   expect(password.form?.method).toBe('post');
-  fireEvent.change(name, { target: { value: 'New user' } });
+  fireEvent.change(firstName, { target: { value: 'New' } });
+  fireEvent.change(lastName, { target: { value: 'User' } });
   fireEvent.change(email, { target: { value: 'new@example.com' } });
   fireEvent.change(username, { target: { value: 'new-user' } });
   fireEvent.change(mobile, { target: { value: '771234567' } });
@@ -112,7 +114,8 @@ it('keeps draft fields through failed saves until a save succeeds', async () => 
   expect((await screen.findByRole('alert')).textContent).toBe(
     'That email address is already in use.',
   );
-  expect(name.value).toBe('New user');
+  expect(firstName.value).toBe('New');
+  expect(lastName.value).toBe('User');
   expect(email.value).toBe('new@example.com');
   expect(username.value).toBe('new-user');
   expect(mobile.value).toBe('771234567');
@@ -129,6 +132,8 @@ it('keeps draft fields through failed saves until a save succeeds', async () => 
   expect(revalidatePath).toHaveBeenCalledWith('/admin/users');
   expect(revalidateTag).toHaveBeenCalledWith('auth-users', 'max');
   expect(createUser).toHaveBeenLastCalledWith(expect.objectContaining({
+    firstName: 'New',
+    lastName: 'User',
     email: 'available@example.com',
     mobileNumber: '+94771234567',
   }));
@@ -140,18 +145,18 @@ it('keeps unsaved edits after a confirmed delete fails', async () => {
     .mockRejectedValueOnce(new Error('raw database details'))
     .mockResolvedValueOnce(undefined);
   render(editorFor(user));
-  const name = screen.getByLabelText<HTMLInputElement>('Name');
+  const firstName = screen.getByLabelText<HTMLInputElement>('First name');
   const remove = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Delete user',
   });
 
   expect(remove.form?.method).toBe('post');
-  fireEvent.change(name, { target: { value: 'Unsaved edit' } });
+  fireEvent.change(firstName, { target: { value: 'Unsaved edit' } });
   fireEvent.click(remove);
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Unable to delete the user. Try again.',
   );
-  expect(name.value).toBe('Unsaved edit');
+  expect(firstName.value).toBe('Unsaved edit');
   expect(mockReplace).not.toHaveBeenCalled();
   expect(mockRefresh).not.toHaveBeenCalled();
   expect(revalidatePath).not.toHaveBeenCalled();
@@ -172,9 +177,10 @@ it('leaves a newer editor open when an earlier save succeeds', async () => {
   jest.mocked(createUser).mockReturnValueOnce(saveResult);
   const { rerender } = render(editorFor());
 
-  fireEvent.change(screen.getByLabelText('Name'), {
-    target: { value: 'New user' },
+  fireEvent.change(screen.getByLabelText('First name'), {
+    target: { value: 'New' },
   });
+  fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'User' } });
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'new@example.com' },
   });
@@ -187,8 +193,8 @@ it('leaves a newer editor open when an earlier save succeeds', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close user options' }));
   expect(mockReplace).toHaveBeenCalledTimes(1);
   rerender(editorFor(user));
-  const name = screen.getByLabelText<HTMLInputElement>('Name');
-  fireEvent.change(name, { target: { value: 'Later draft' } });
+  const firstName = screen.getByLabelText<HTMLInputElement>('First name');
+  fireEvent.change(firstName, { target: { value: 'Later draft' } });
 
   await act(async () => {
     finishSave?.();
@@ -197,5 +203,5 @@ it('leaves a newer editor open when an earlier save succeeds', async () => {
   expect(revalidatePath).toHaveBeenCalledWith('/admin/users');
   expect(mockReplace).toHaveBeenCalledTimes(1);
   expect(mockRefresh).not.toHaveBeenCalled();
-  expect(name.value).toBe('Later draft');
+  expect(firstName.value).toBe('Later draft');
 });

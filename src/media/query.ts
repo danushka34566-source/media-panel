@@ -319,8 +319,8 @@ export const createMediaTable = () =>
   `;
 
 // Must provide id as 12-digit media id
-export const insertMedia = (photo: MediaDbInsert) =>
-  safelyQuery(() => sql`
+export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
+  execute`
     INSERT INTO media (
       id,
       url,
@@ -471,7 +471,10 @@ export const insertMedia = (photo: MediaDbInsert) =>
       taken_at_naive=EXCLUDED.taken_at_naive,
       updated_at=now()
     RETURNING id
-  `.then(({ rows }) => rows[0]?.id as string | undefined), 'insertMedia');
+  `.then(({ rows }) => rows[0]?.id as string | undefined);
+
+export const insertMedia = (photo: MediaDbInsert) =>
+  safelyQuery(() => insertMediaWithSql(photo, sql), 'insertMedia');
 
 export const updateMedia = (photo: MediaDbInsert) =>
   safelyQuery(() => sql`

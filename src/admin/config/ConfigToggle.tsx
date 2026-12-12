@@ -56,9 +56,7 @@ export default function ConfigToggle({
               'after:transition-transform',
               'peer-checked:bg-blue-600 dark:peer-checked:bg-blue-500',
               'peer-checked:after:translate-x-4',
-              'peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500',
-              'peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-white',
-              'dark:peer-focus-visible:ring-offset-black',
+              'peer-focus-visible:opacity-80',
             )}
           />
         </span>

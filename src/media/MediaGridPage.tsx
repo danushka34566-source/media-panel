@@ -3,7 +3,7 @@ import MediaGridPageClient from './MediaGridPageClient';
 import { PAGE_ABOUT } from '@/app/config';
 import { GRID_METADATA_FIRST_PAGE_SIZE } from '.';
 import { getPublicFeedPageUrl } from './public-feed-page-url';
-import { SHUFFLE_GRID_PRELOAD } from './sort/reload';
+import ShuffleGridPreload from './ShuffleGridPreload';
 
 export default function MediaGridPage(
   props: ComponentProps<typeof MediaGridPageClient>,
@@ -38,10 +38,8 @@ export default function MediaGridPage(
   }) : undefined;
 
   return <>
-    {nextPage && (shuffle ? <script
-      data-grid-next-page={nextPage}
-      dangerouslySetInnerHTML={{ __html: SHUFFLE_GRID_PRELOAD }}
-    /> : <link rel="preload" as="fetch" crossOrigin="anonymous"
+    {nextPage && (shuffle ? <ShuffleGridPreload href={nextPage} shuffleSeed={shuffleSeed} />
+      : <link rel="preload" as="fetch" crossOrigin="anonymous"
       fetchPriority="low" href={nextPage}
     />)}
     <MediaGridPageClient {...props} aboutText={aboutText} />

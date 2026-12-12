@@ -390,7 +390,7 @@ export default function AppViewSwitcher({
         className={clsx(
           GAP_CLASS_RIGHT,
           // Apply offset due to outline strategy
-          'translate-x-px',
+          'relative left-px',
         )}
       >
         {GRID_HOMEPAGE_ENABLED ? renderItemGrid : renderItemFull}
@@ -510,11 +510,10 @@ export default function AppViewSwitcher({
                   : appText.sort.viewOldest,
               }}}
               width="narrow"
-              noPadding
             />}
         </Switcher>
       </motion.div>
-      <Switcher type="borderless" className="ml-1 sm:ml-1.5 gap-1 divide-x-0">
+      <Switcher type="borderless" className="ml-1 sm:ml-1.5 gap-1">
         {accessoryAfter}
       </Switcher>
     </div>

@@ -46,7 +46,6 @@ const NumberSetting = ({
         className={clsx(
           'h-9 min-w-0 grow rounded-lg border-medium bg-main px-3',
           'text-right text-main outline-hidden transition-colors',
-          'focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20',
         )}
       />
       {suffix && <span className="min-w-[2.75rem] text-xs text-dim">{suffix}</span>}
@@ -84,7 +83,6 @@ const TextSetting = ({
     className={clsx(
       'h-9 min-w-0 w-full rounded-lg border-medium bg-main px-3',
       'text-main outline-hidden transition-colors',
-      'focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20',
     )}
   />
 </label>;
@@ -108,6 +106,7 @@ export default function ProcessingConfigurationForm({
   const [orchestratorEnabled, setOrchestratorEnabled] = useState(
     settings.orchestratorEnabled,
   );
+  const [separateWorker, setSeparateWorker] = useState(settings.separateWorkerEnabled);
   const [registrationEnabled, setRegistrationEnabled] = useState(
     settings.registrationEnabled,
   );
@@ -134,6 +133,13 @@ export default function ProcessingConfigurationForm({
         </p>
       </div>
       <div className="divide-y divide-medium px-3 sm:px-4">
+        <ConfigToggle
+          name="separateWorkerEnabled"
+          label="Use separate orchestration worker"
+          description="When disabled, this panel runs registration, recovery, cleanup and queue coordination. Dedicated video processors continue to process videos."
+          checked={separateWorker}
+          onChange={setSeparateWorker}
+        />
         <TextSetting
           name="orchestratorBaseUrl"
           label="Orchestrator URL"

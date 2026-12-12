@@ -1,0 +1,59 @@
+# Nileframe desktop and connected access
+
+Nileframe Dashboard is a separate Next.js service. This repository contains the hosted media panel, its connector, the Windows app under `desktop/`, and both backend services under `workers/`.
+
+## Configuration
+
+1. Configure the dashboard origin in `src/access/dashboard-config.ts` or set `NILEFRAME_ACCESS_ORIGIN`. The connector automatically reuses the panel's existing app URL, including its Vercel production/preview URL, or its existing `AUTH_URL` when pinned. No separate panel-origin variable is needed. The production dashboard verifies the panel on HTTPS port 443. A reverse proxy can forward this to the panel's internal port.
+2. As a panel admin, open **Nileframe Access settings**, enable **Dashboard sync**, and save. Approve on the dashboard's **Connect a panel** page. The dashboard verifies the panel's origin, issues a key, and the panel starts syncing automatically. Use **Desktop uploads** to control the Windows upload API.
+3. Under **Processing**, enable **Use separate orchestration worker** to use the remote worker. Disable it to run its scheduling, registration, recovery, cleanup, status, and log handlers inside the panel using the existing database and storage configuration.
+4. Configure dedicated video processors with `MEDIA_PANEL_BASE_URL=https://panel.example.com` and the panel's processor credential. The processor uses the same website address after either orchestration mode is selected. Existing processors configured directly against the worker still accept the legacy `BACKEND_ORCHESTRATOR_BASE_URL`. Move their configuration to the website before switching modes.
+5. To develop the Windows app, use Node 22.18 or newer and run `pnpm install` in `desktop/`. Set `NILEFRAME_DESKTOP_ORIGIN` to your dashboard origin and run `pnpm dev`. For a Windows installer, set that variable to the dashboard's HTTPS origin and run `pnpm package:win`. The command validates the address before preparing the video tools and embeds it in the app. Configure your signing certificate in the packaging environment if distributing signed installers.
+
+The Windows x64 build downloads and checks the SHA-256 digest of the pinned FFmpeg Essentials archive, then bundles FFmpeg, FFprobe, and their license. A dedicated processor can use explicitly configured `FFMPEG_PATH` and `FFPROBE_PATH` binaries. [Windows build release and source](https://github.com/GyanD/codexffmpeg/releases/tag/9.1)
+
+## Windows workflow
+
+Electron opens the selected installation in an isolated browser view. The local launcher manages the account, protected sessions, file picker, upload journal, and portable processor controls. The panel has the final say on local permissions.
+
+Use the compact window toolbar to open **My Panels**, **Uploads**, or **Sign out**. While viewing a panel, **Switch panel** in its profile menu opens the Windows picker when another linked panel is available. The encrypted directory session remains valid across app restarts until it expires or is revoked. The launcher reopens the last panel if it is still linked. After first sign-in, it opens the only linked panel or shows the picker if several panels are available. An empty picker shows **Connect an existing panel** with setup instructions.
+
+Opening Nileframe again brings the existing window forward. Each Windows profile has one process managing its upload queue. [Electron application lifecycle](https://www.electronjs.org/docs/latest/api/app#apprequestsingleinstancelockadditionaldata)
+
+My Panels lets you search by name or address, refresh the directory, and open or link a panel. The top toolbar's **View** menu provides reload, zoom, actual size, full screen, minimize, and exit. Zoom applies to the visible panel or launcher page. **Theme** lets you follow Windows or use Light or Dark. The app restores your theme and normal window size when it opens. It fits the window within the current display's work area. At narrow widths, **Return to panel** and **Sign out** are in the **View** menu.
+
+Open a panel, then use **Uploads** to manage the local queue. **Add files** and **Add folder** use the selected destination and its upload settings. Uploads send original bytes directly to Drive or R2. Enable **Register after upload** to submit files once storage confirms them, or register manually from the queue. Registration creates the catalog entry through the selected panel and sends videos to the dedicated processor queue.
+
+For R2 uploads, the app computes a checksum from each file part and the panel signs it into the storage grant. R2 verifies the bytes during transfer. A restarted multipart upload reuses saved receipts and requests fresh grants for outstanding parts. [Cloudflare R2 S3 compatibility](https://developers.cloudflare.com/r2/api/s3/api/#object-level-operations)
+
+If dashboard access changes while a file picker is open, reopen the picker after your access is restored. If access changes during a transfer, the queue saves any completed part receipt and pauses before requesting another part or registering the upload. Reconnect and select **Retry** to continue from the saved receipts.
+
+An active admin or superadmin can enable **Process video on this PC** in Upload settings. The launcher starts the same processor code used by the standalone processor and assigns the admin's submitted video jobs to it. Device credentials expire and are checked against the current panel role on every request. Disabling the device stops the child process and revokes the credential. An offline device's pending assignments become eligible for other processors after the heartbeat grace period. Update the external orchestrator to a version that advertises processor device support before pairing with it.
+
+## Versioned API
+
+All application endpoints use the neutral `/api/v1` prefix. The dashboard and selected panel supply their own origins. Credentials are scoped to the service and purpose below.
+
+| Service | Method and path | Function |
+| --- | --- | --- |
+| Dashboard | `GET /api/v1/panels` | Discover panels for a signed-in browser or Windows account. |
+| Dashboard | `POST /api/v1/connector/sync` | Reconcile an installation snapshot or report that the panel paused discovery. |
+| Dashboard | `POST /api/v1/connector/enrollment` | Verify an approval and issue the installation credential. |
+| Dashboard | `POST /api/v1/connector/handoffs` | Redeem a single-use, installation-bound handoff. |
+| Dashboard | `POST /api/v1/connector/panels` | Check whether a local account can switch to another linked panel. |
+| Dashboard | `POST, DELETE /api/v1/desktop/session` | Exchange a native code or revoke a desktop directory token. |
+| Dashboard | `POST /api/v1/desktop/handoffs` | Issue an authorized panel handoff bound to the desktop session proof. |
+| Panel | `GET /api/v1/web/start`, `GET /api/v1/web/complete` | Establish a browser session or link a previously verified local account. |
+| Panel | `GET /api/v1/web/panels` | Show Switch panel for the current verified local session when another linked panel is available. |
+| Panel | `GET /api/v1/web/enrollment`, `GET /api/v1/connector/enrollment-proof` | Complete dashboard approval and validate the panel's canonical origin. |
+| Panel | `GET, POST /api/v1/desktop/session` | Bind Electron's isolated browser partition to a panel session. |
+| Panel | `GET /api/v1/capabilities`, `GET /api/v1/albums` | Discover authorized features and available upload destinations. |
+| Panel | `POST /api/v1/uploads`, `GET, DELETE /api/v1/uploads/{jobId}` | Create or reopen a stable upload job, read its status, or cancel it. |
+| Panel | `POST /api/v1/uploads/{jobId}/parts` | Grant a transfer for an exact job asset and part. |
+| Panel | `POST /api/v1/uploads/{jobId}/completion`, `POST /api/v1/uploads/{jobId}/registration` | Verify stored bytes and register a media entry. |
+| Panel | `POST, DELETE /api/v1/processor/devices` | Pair or revoke a processor device with an active local admin session. |
+| Panel | `/api/v1/processor/{operation}` | Forward the existing processor operations to the selected orchestration backend. |
+
+Directory tokens, connector keys, processor device credentials, local browser sessions, and upload grants have distinct lifetimes and scopes. A panel can suspend a local account immediately. Existing local browser sessions use that panel's normal session policy after a dashboard disconnect.
+
+When a panel moves to a new address, an administrator approves reconnection from its new origin using its existing connector credential. The installation retains its membership and dashboard permissions. Desktop panel sessions are keyed by origin, so the launcher opens a new isolated session at the updated address.

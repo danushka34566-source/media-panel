@@ -39,7 +39,7 @@ export default function MediaLightbox({
             className={clsx(
               'flex flex-col items-center justify-center',
               'gap-0.5',
-              'text-[1.1rem] lg:text-[1.25rem]',
+              'text-[1.1rem]',
               // Optically adjust for leading '+' character
               'translate-x-[-1px]',
             )}

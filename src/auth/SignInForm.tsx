@@ -33,14 +33,17 @@ import { getAuthCallbackPath } from './redirects';
 import { useAppState } from '@/app/AppState';
 import { clsx } from 'clsx/lite';
 import { PATH_ROOT } from '@/app/path';
-import IconMedia from '@/components/icons/IconMedia';
-import AuthHeading from './AuthHeading';
+import AuthEntryLayout from './AuthEntryLayout';
 import AuthCodeField from './AuthCodeField';
 import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
 import { useAppText } from '@/i18n/state/client';
 import LinkWithStatus from '@/components/LinkWithStatus';
-import { FiRefreshCw, FiShield } from 'react-icons/fi';
+import { FiRefreshCw } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
+import { Button } from '@/components/ui/button';
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import AuthSubmitButton from './AuthSubmitButton';
 
 const prepareGoogleSignInConnection = () => preconnect('https://accounts.google.com');
 
@@ -67,6 +70,7 @@ export default function SignInForm({
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordStep, setPasswordStep] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorChallenge, setTwoFactorChallenge] =
     useState<ReturnType<typeof parseTwoFactorResponse>>();
@@ -75,12 +79,16 @@ export default function SignInForm({
   const [response, action, isActionPending] = useActionState(signInAction, undefined);
 
   const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const twoFactorCodeRef = useRef<HTMLInputElement>(null);
   const resendRequestedRef = useRef(false);
   useEffect(() => {
     const timeout = setTimeout(() => emailRef.current?.focus(), 100);
     return () => clearTimeout(timeout);
   }, []);
+  useEffect(() => {
+    if (passwordStep) passwordRef.current?.focus();
+  }, [passwordStep]);
 
   useEffect(() => {
     if (response === KEY_CREDENTIALS_SUCCESS) {
@@ -164,42 +172,87 @@ export default function SignInForm({
     }
   }, [needsTwoFactor, showCode, twoFactorMethod]);
 
+  if (includeTitle) return <AuthEntryLayout className={className}
+      title={needsTwoFactor ? appText.auth.verifyTitle : 'Welcome to Nileframe'}
+      description={needsTwoFactor ? verificationInstruction : undefined}
+      action={!needsTwoFactor && (passwordStep
+        ? <>Continue as{' '}<bdi className="break-all font-medium text-foreground">{email.trim()}</bdi></>
+        : newRegistrationsEnabled ? <>Don’t have an account?{' '}
+          <LinkWithStatus href="/sign-up" className="underline underline-offset-4">Sign up</LinkWithStatus>
+        </> : undefined)}>
+    <form action={passwordStep || needsTwoFactor ? action : undefined}
+      onSubmit={event => {
+        if (!passwordStep && !needsTwoFactor) {
+          event.preventDefault();
+          if (email.trim()) setPasswordStep(true);
+        }
+      }}>
+      <FieldGroup>
+        {signInError && <ErrorNote>{signInError}</ErrorNote>}
+        {shouldRedirect && <input type="hidden" name={KEY_CALLBACK_URL} value={callbackPath} />}
+        {needsTwoFactor ? <>
+          <input type="hidden" name="email" value={email} />
+          <input type="hidden" name="password" value={password} />
+          <AuthVerificationMethodPicker method={twoFactorMethod} availableMethods={twoFactorMethods}
+            onChange={method => { setSelectedTwoFactorMethod(method); setTwoFactorCode(''); resendRequestedRef.current = false; }}>
+            <FieldGroup>
+              {showCode && <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode}
+                inputRef={twoFactorCodeRef} value={twoFactorCode} onChange={setTwoFactorCode} />}
+              <AuthSubmitButton disabled={showCode && !isFormValid}>
+                {showCode ? appText.auth.verifyCode : twoFactorMethod === 'sms' ? 'Send SMS code' : 'Send email code'}
+              </AuthSubmitButton>
+              {showCode && twoFactorMethod !== 'authenticator' && <AuthSubmitButton variant="outline" name="intent" value="resend-2fa"
+                onClick={() => { resendRequestedRef.current = true; }}>
+                <FiRefreshCw data-icon="inline-start" />{appText.auth.resendCode}
+              </AuthSubmitButton>}
+            </FieldGroup>
+          </AuthVerificationMethodPicker>
+        </> : passwordStep ? <>
+          <input type="hidden" name="email" value={email} />
+          <Field>
+            <FieldLabel htmlFor="password">{appText.auth.password}</FieldLabel>
+            <Input ref={passwordRef} id="password" name="password" type="password" autoComplete="current-password"
+              value={password} onChange={event => setPassword(event.target.value)} readOnly={isActionPending} required />
+            <FieldDescription className="text-right">
+              <LinkWithStatus href="/password-reset" className="underline underline-offset-4">{appText.auth.forgotPassword}</LinkWithStatus>
+            </FieldDescription>
+          </Field>
+          <AuthSubmitButton disabled={!isFormValid}>{appText.auth.signIn}</AuthSubmitButton>
+        </> : <>
+          <Field>
+            <FieldLabel htmlFor="email">{appText.auth.email}</FieldLabel>
+            <Input ref={emailRef} id="email" name="email" type="text" autoComplete="username" autoCapitalize="none"
+              placeholder="m@example.com" value={email} onChange={event => setEmail(event.target.value)} required />
+          </Field>
+          <Button type="submit" disabled={!email.trim()}>Continue</Button>
+        </>}
+      </FieldGroup>
+    </form>
+    {!needsTwoFactor && googleSignInEnabled && <>
+      <FieldSeparator>{appText.auth.or}</FieldSeparator>
+      <form action={signInWithGoogleAction}>
+        {shouldRedirect && <input type="hidden" name={KEY_CALLBACK_URL} value={callbackPath} />}
+        <Field>
+          <AuthSubmitButton variant="outline" onFocus={prepareGoogleSignInConnection} onPointerEnter={prepareGoogleSignInConnection}>
+            <FcGoogle data-icon="inline-start" />{appText.auth.continueWithGoogle}
+          </AuthSubmitButton>
+        </Field>
+      </form>
+    </>}
+  </AuthEntryLayout>;
+
   return (
     <Container
-      color={includeTitle ? 'auth' : 'gray-border'}
+      color="gray-border"
       className={clsx(
-        'w-full max-w-sm',
-        includeTitle
-          ? 'auth-flow-card rounded-lg bg-content p-5 sm:p-6'
-          : 'rounded-2xl bg-content px-6 py-7 shadow-lg sm:px-8',
+        'w-full max-w-sm rounded-2xl bg-content px-6 py-7 shadow-lg sm:px-8',
         className,
       )}
     >
-      {includeTitle &&
-        <AuthHeading
-          icon={needsTwoFactor
-            ? <FiShield size={21} />
-            : <IconMedia size={23} />}
-          title={needsTwoFactor ? appText.auth.verifyTitle : appText.auth.signIn}
-          description={needsTwoFactor && showCode
-            ? verificationInstruction
-            : undefined}
-          action={!needsTwoFactor && newRegistrationsEnabled
-            ? <LinkWithStatus
-              href="/sign-up"
-              className="font-medium text-main underline underline-offset-4"
-            >
-              {appText.auth.createAccount}
-            </LinkWithStatus>
-            : undefined}
-        />}
       <form action={action} className="w-full">
-        <div className={clsx(
-          'space-y-5 w-full',
-          includeTitle && 'mt-2',
-        )}>
+        <div className="space-y-5 w-full">
           {signInError && <ErrorNote>{signInError}</ErrorNote>}
-          {needsTwoFactor && !includeTitle && showCode && !signInError &&
+          {needsTwoFactor && showCode && !signInError &&
             <Note>
               {codeSent
                 ? codeSentMessage
@@ -229,15 +282,6 @@ export default function SignInForm({
                     value={password}
                     onChange={setPassword}
                   />
-                  {includeTitle &&
-                    <div className="mt-1.5 text-right font-sans text-xs">
-                      <LinkWithStatus
-                        href="/password-reset"
-                        className="text-medium underline underline-offset-4"
-                      >
-                        {appText.auth.forgotPassword}
-                      </LinkWithStatus>
-                    </div>}
                 </div>
               </>}
             {shouldRedirect &&
@@ -254,7 +298,7 @@ export default function SignInForm({
               onChange={method => {
                 setSelectedTwoFactorMethod(method);
                 setTwoFactorCode('');
-                  resendRequestedRef.current = false;
+                resendRequestedRef.current = false;
               }}
             >
               <div className="space-y-4">
@@ -268,8 +312,8 @@ export default function SignInForm({
                 <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
                   <SubmitButtonWithStatus
                     disabled={showCode && !isFormValid}
-                    primary={!includeTitle}
-                    className={includeTitle ? 'auth-flow-button w-full justify-center' : 'w-full justify-center rounded-lg'}
+                    primary
+                    className="w-full justify-center rounded-lg"
                   >
                     {showCode
                       ? appText.auth.verifyCode
@@ -291,8 +335,8 @@ export default function SignInForm({
             </AuthVerificationMethodPicker>
             : <SubmitButtonWithStatus
               disabled={!isFormValid}
-              primary={!includeTitle}
-              className={includeTitle ? 'auth-flow-button w-full justify-center' : 'w-full justify-center rounded-lg'}
+              primary
+              className="w-full justify-center rounded-lg"
             >
               {appText.auth.signIn}
             </SubmitButtonWithStatus>}
@@ -323,7 +367,7 @@ export default function SignInForm({
           </SubmitButtonWithStatus>
         </form>
       </>}
-      {!needsTwoFactor && !includeTitle &&
+      {!needsTwoFactor &&
         <div className={clsx(
           'flex w-full gap-3 text-sm',
           newRegistrationsEnabled ? 'justify-between' : 'justify-end',

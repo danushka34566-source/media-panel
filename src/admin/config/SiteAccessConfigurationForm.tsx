@@ -42,7 +42,6 @@ export default function SiteAccessConfigurationForm({
           className={clsx(
             'h-9 w-full rounded-lg border-medium bg-main px-3',
             'text-main outline-hidden transition-colors',
-            'focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20',
           )}
         >
           <option value="public">Public</option>

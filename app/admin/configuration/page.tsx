@@ -21,6 +21,9 @@ export default async function AdminAppConfigurationPage() {
         />
       }
     >
+      <a href="/admin/configuration/access" className="underline">
+        Nileframe Access settings
+      </a>
       <AdminAppConfiguration />
     </AdminInfoPage>
   );

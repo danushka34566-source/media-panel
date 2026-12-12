@@ -1,13 +1,7 @@
-import { getProcessingSettingsSafe } from './settings';
-import { getProcessingConnectionSettingsSafe } from './connection-settings';
+import { getProcessingTransport, processingRequest } from './transport';
 
-export const hasProcessingOrchestrator = async () => {
-  const settings = await getProcessingConnectionSettingsSafe();
-  return Boolean(
-    settings.orchestratorBaseUrl &&
-    settings.orchestratorSharedSecret,
-  );
-};
+export const hasProcessingOrchestrator = async () =>
+  getProcessingTransport().then(transport => transport.ready).catch(() => false);
 
 export type ProcessingOrchestratorRunResult = {
   triggered: boolean
@@ -21,203 +15,71 @@ export type ProcessingOrchestratorRecoveryResult =
     statusMessage?: string
   };
 
-export const runProcessingOrchestrator = async () => {
-  const [settings, connection] = await Promise.all([
-    getProcessingSettingsSafe(),
-    getProcessingConnectionSettingsSafe(),
-  ]);
-  if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
-    return { triggered: false } satisfies ProcessingOrchestratorRunResult;
-  }
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return { triggered: false } satisfies ProcessingOrchestratorRunResult;
-  }
+type Transport = Awaited<ReturnType<typeof getProcessingTransport>>;
 
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/run`, {
+async function command<T>(transport: Transport, path: string, body?: unknown): Promise<T> {
+  const response = await processingRequest(transport, path, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(110_000),
   });
   if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(
-      text || `Backend Orchestrator failed (${response.status})`,
-    );
+    const info = await response.text().catch(() => '');
+    throw new Error(info || `Processing request failed (${response.status})`);
   }
+  return response.json().catch(() => ({})) as Promise<T>;
+}
 
-  const data = await response.json().catch(() => ({})) as Omit<
-    ProcessingOrchestratorRunResult,
-    'triggered'
-  >;
-  return {
-    triggered: true,
-    ...data,
-  } satisfies ProcessingOrchestratorRunResult;
+const runPass = (transport: Transport) =>
+  command(transport, '/internal/scheduled-registration', { cron: '* * * * *' });
+
+export const runProcessingOrchestrator = async (): Promise<ProcessingOrchestratorRunResult> => {
+  const transport = await getProcessingTransport();
+  if (!transport.ready || !transport.settings.orchestratorEnabled ||
+      !transport.settings.registrationEnabled) return { triggered: false };
+  const state = await command<Omit<ProcessingOrchestratorRunResult, 'triggered'>>(transport, '/run');
+  return { ...state, triggered: true };
 };
 
-export const runProcessingOrchestratorRecovery = async () => {
-  const [settings, connection] = await Promise.all([
-    getProcessingSettingsSafe(),
-    getProcessingConnectionSettingsSafe(),
-  ]);
-  if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
-    return { triggered: false } satisfies ProcessingOrchestratorRecoveryResult;
-  }
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return { triggered: false } satisfies ProcessingOrchestratorRecoveryResult;
-  }
-
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/recovery`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-    },
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(
-      text || `Backend Orchestrator recovery failed (${response.status})`,
-    );
-  }
-  const recovery = await response.json().catch(() => ({})) as
-    ProcessingOrchestratorRecoveryResult;
-  // Requeue is committed before work starts. Keep the HTTP request connected
-  // while the Worker performs one resumable pass; if this request is cut off,
-  // the durable rows remain eligible for the next cron dispatch.
-  const scanResponse = await fetch(
-    `${baseUrl}/internal/scheduled-registration`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ cron: '* * * * *' }),
-      signal: AbortSignal.timeout(110_000),
-    },
-  );
-  if (!scanResponse.ok) {
-    const text = await scanResponse.text().catch(() => '');
-    throw new Error(
-      text ||
-      `Backend Orchestrator recovery pass failed (${scanResponse.status})`,
-    );
-  }
+export const runProcessingOrchestratorRecovery = async (): Promise<ProcessingOrchestratorRecoveryResult> => {
+  const transport = await getProcessingTransport();
+  if (!transport.ready || !transport.settings.orchestratorEnabled ||
+      !transport.settings.registrationEnabled) return { triggered: false };
+  const state = await command<ProcessingOrchestratorRecoveryResult>(transport, '/recovery');
+  await runPass(transport);
   return {
-    ...recovery,
-    triggered: true,
-    scanStarted: true,
-    statusMessage: recovery.requeued
-      ? `${recovery.requeued} incomplete registration${
-        recovery.requeued === 1 ? '' : 's'
-      } requeued; recovery pass completed`
+    ...state, triggered: true, scanStarted: true,
+    statusMessage: state.requeued
+      ? `${state.requeued} incomplete registrations requeued; recovery pass completed`
       : 'Recovery pass completed',
-  } satisfies ProcessingOrchestratorRecoveryResult;
-};
-
-export const retryWorkerRegistration = async ({
-  url,
-  sourceUrl,
-}: {
-  url: string
-  sourceUrl?: string
-}) => {
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return { triggered: false };
-  }
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/registration/retry`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ url, sourceUrl }),
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(text || `Registration retry failed (${response.status})`);
-  }
-  const recovery = await response.json().catch(() => ({}));
-  const scanResponse = await fetch(
-    `${baseUrl}/internal/scheduled-registration`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ cron: '* * * * *' }),
-      signal: AbortSignal.timeout(110_000),
-    },
-  );
-  if (!scanResponse.ok) {
-    const text = await scanResponse.text().catch(() => '');
-    throw new Error(
-      text || `Registration retry pass failed (${scanResponse.status})`,
-    );
-  }
-  return {
-    ...recovery,
-    triggered: true,
-    scanStarted: true,
   };
 };
 
-export const retryAllFailedProcessing = async () => {
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return { triggered: false, requeued: 0 };
-  }
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/processing/retry-failed`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${connection.orchestratorSharedSecret}` },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Unable to retry failed processing jobs');
-  return { ...data, triggered: true };
+export const retryWorkerRegistration = async (
+  input: { url: string; sourceUrl?: string },
+): Promise<ProcessingOrchestratorRecoveryResult> => {
+  const transport = await getProcessingTransport();
+  if (!transport.ready) return { triggered: false };
+  const state = await command<ProcessingOrchestratorRecoveryResult>(transport, '/registration/retry', input);
+  await runPass(transport);
+  return { ...state, triggered: true, scanStarted: true };
 };
 
-export const retryAllFailedRegistrations = async () => {
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return { triggered: false, requeued: 0 };
-  }
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/registration/retry-all`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${connection.orchestratorSharedSecret}` },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Unable to retry failed registrations');
-  return { ...data, triggered: true };
-};
+async function retryAll(path: string) {
+  const transport = await getProcessingTransport();
+  if (!transport.ready) return { triggered: false, requeued: 0 };
+  const state = await command<{ requeued?: number }>(transport, path);
+  return { ...state, triggered: true };
+}
 
-export const triggerProcessingOrchestrator = async () => {
-  const result = await runProcessingOrchestrator();
-  return result.triggered;
-};
+export const retryAllFailedProcessing = () => retryAll('/processing/retry-failed');
+export const retryAllFailedRegistrations = () => retryAll('/registration/retry-all');
+export const triggerProcessingOrchestrator = async () => (await runProcessingOrchestrator()).triggered;
 
 export const triggerDeletionOrchestrator = async () => {
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl || !connection.orchestratorSharedSecret) {
-    return false;
-  }
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}/deletions/run`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-    },
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(
-      text || `Backend deletion queue failed (${response.status})`,
-    );
-  }
+  const transport = await getProcessingTransport();
+  if (!transport.ready) return false;
+  await command(transport, '/deletions/run');
   return true;
 };

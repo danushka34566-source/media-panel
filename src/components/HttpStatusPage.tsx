@@ -18,7 +18,7 @@ export default function HttpStatusPage({
         'flex flex-col items-center justify-center gap-3',
       )}>
         <h1 className={clsx(
-          'text-[100px] sm:text-[120px] leading-none',
+          'text-[100px] leading-none',
           'text-gray-800 dark:text-gray-200',
         )}>
           {status}

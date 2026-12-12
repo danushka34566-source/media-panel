@@ -1,5 +1,4 @@
-// Upload-key validation does not depend on generated IDs; the ESM-only
-// runtime package is incidental to the module's import graph.
+jest.mock('../src/platforms/storage', () => ({}));
 jest.mock('nanoid', () => ({
   customAlphabet: () => () => 'test-id',
   nanoid: () => 'test-id',

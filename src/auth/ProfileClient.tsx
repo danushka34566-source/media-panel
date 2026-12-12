@@ -94,7 +94,9 @@ export default function ProfileClient({
 }) {
   const { videoPreviewMode = 'smart', setVideoPreviewMode } = useAppState();
   const router = useRouter();
-  const [name, setName] = useState(user.name);
+  const [firstName, setFirstName] = useState(user.firstName ?? '');
+  const [lastName, setLastName] = useState(user.lastName ?? '');
+  const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ') || user.name;
   const [email, setEmail] = useState(user.email);
   const [username, setUsername] = useState(user.username ?? '');
   const [profileImageUrl, setProfileImageUrl] =
@@ -334,7 +336,8 @@ export default function ProfileClient({
                 <div className="sm:col-span-2">
                   <ErrorNote>{profileResponse}</ErrorNote>
                 </div>}
-              <FieldsetWithStatus label="Name" value={name} onChange={setName} />
+              <FieldsetWithStatus name="firstName" label="First name" autoComplete="given-name" value={firstName} onChange={setFirstName} required />
+              <FieldsetWithStatus name="lastName" label="Last name" autoComplete="family-name" value={lastName} onChange={setLastName} required />
               <FieldsetWithStatus
                 label="Email"
                 type="email"

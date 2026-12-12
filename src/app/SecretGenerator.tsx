@@ -24,18 +24,18 @@ export default function SecretGenerator({
   }, []);
 
   return (
-    <div className="flex items-center gap-2">
-      <Container className="my-1.5 inline-flex" padding="tight">
+    <div className="flex min-w-0 items-center gap-2">
+      <Container className="my-1.5 inline-flex min-w-0" padding="tight">
         <div className={clsx(
-          'flex flex-nowrap items-center gap-2 leading-none -mx-1',
+          'flex min-w-0 items-center gap-2 leading-none -mx-1',
         )}>
-          {secret ? <span>{secret}</span> : <Spinner />}
-          <div className="flex items-center gap-0.5 translate-y-[-0.5px]">
+          {secret ? <span className="min-w-0 break-all">{secret}</span> : <Spinner />}
+          <div className="flex shrink-0 items-center gap-0.5 translate-y-[-0.5px]">
             <CopyButton label="Secret" text={secret} />
           </div>
         </div>
       </Container>
-      {secret && <div className="flex items-center justify-center w-6">
+      {secret && <div className="flex shrink-0 items-center justify-center w-6">
         {isLoading
           ? <Spinner />
           : <BiRefresh

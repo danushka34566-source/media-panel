@@ -12,6 +12,7 @@ import {
   getCanonicalAdminMediaPath,
   PATH_FAVORITES,
   PATH_PROFILE,
+  PATH_SETUP,
   isPathAdmin,
   isPathFull,
   isPathGrid,
@@ -31,6 +32,7 @@ import {
   IoChevronDown,
   IoArrowBack,
   IoChevronUp,
+  IoGridOutline,
   IoHeartOutline,
   IoPersonOutline,
 } from 'react-icons/io5';
@@ -49,11 +51,13 @@ const BACK_TAP_MOVE_TOLERANCE_PX = 8;
 export default function NavClient({
   navTitle,
   navCaption,
+  accessDashboard,
   animate,
   user,
 }: {
   navTitle: string
   navCaption?: string
+  accessDashboard?: string
   animate: boolean
   user?: {
     name?: string
@@ -68,7 +72,8 @@ export default function NavClient({
 
   const pathname = usePathname();
   const router = useRouter();
-  const showNav = !isPathSignIn(pathname) && pathname !== '/verify-login';
+  const showNav = !isPathSignIn(pathname) && pathname !== '/verify-login' &&
+    pathname !== '/sign-up' && pathname !== PATH_SETUP;
   const hasAdminBreadcrumb = /^\/admin\/(?:[^/]+\/[^/]+\/edit|uploads\/[^/]+|(?:media|photos)\/updates)\/?$/.test(pathname);
   const backHref = useSyncExternalStore(
     subscribeToHeaderBackChanges, getHeaderBackHref, () => undefined,
@@ -127,6 +132,17 @@ export default function NavClient({
   const avatarReady = showAvatarIcon || Boolean(imageState?.loaded);
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
+  const [canSwitchPanel, setCanSwitchPanel] = useState(false);
+  useEffect(() => {
+    if (!isAvatarMenuOpen || !isSignedIn || !accessDashboard) return;
+    const controller = new AbortController();
+    void fetch('/api/v1/web/panels', { cache: 'no-store', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(result => {
+        if (!controller.signal.aborted) setCanSwitchPanel(result?.switchable === true);
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [isAvatarMenuOpen, isSignedIn, accessDashboard]);
   useEffect(() => {
     // The menu stays visible for its selected spinner until navigation lands.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -153,7 +169,7 @@ export default function NavClient({
         }
       }}
       aria-busy={activeAvatarAction === href}
-      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-dim"
+      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-dim data-highlighted:bg-dim"
     >
       {({ isLoading }) => <>
         <span className="flex size-4 items-center justify-center">
@@ -169,6 +185,7 @@ export default function NavClient({
   const avatarDropdown = <DropdownMenu.Root
     open={isAvatarMenuOpen}
     onOpenChange={isOpen => {
+      setCanSwitchPanel(false);
       setIsAvatarMenuOpen(isOpen);
       if (isOpen) { setIsAdminMenuOpen(false); }
       if (!isOpen && !isSigningOut) { setActiveAvatarAction(undefined); }
@@ -180,7 +197,6 @@ export default function NavClient({
         className={clsx(
           'site-header-avatar relative flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
           'border-0 py-0 text-main hover:text-main shadow-none',
-          'focus:outline-none',
           'transition-colors duration-150',
           isAvatarMenuOpen && avatarReady ? 'bg-dim' : 'bg-transparent',
         )}
@@ -204,10 +220,10 @@ export default function NavClient({
               onImageStateChange={setAvatarImage}
             />
             : showAvatarIcon && <FiUser aria-hidden="true" size={17} strokeWidth={1.6}
-              className="site-header-avatar-icon text-dim" />}
+              className="site-header-avatar-icon text-dim md:text-medium-dark" />}
         </span>
         <span
-          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim"
+          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim md:text-medium-dark"
         >
           <span
             className="site-header-avatar-directions flex flex-col"
@@ -225,7 +241,7 @@ export default function NavClient({
         sideOffset={10}
         className={clsx(
           'z-50 min-w-56 overflow-hidden rounded-xl border border-medium bg-main p-1.5',
-          'shadow-xl shadow-black/10 dark:shadow-black/30',
+          'shadow-sm shadow-black/10 dark:shadow-black/25',
           'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
@@ -248,7 +264,7 @@ export default function NavClient({
                 <span className="block truncate text-sm font-semibold">
                   {effectiveUser?.name || 'Account'}
                 </span>
-                <span className="block truncate text-xs text-dim">
+                <span className="block truncate text-xs text-dim md:text-medium-dark">
                   {effectiveUser?.email}
                 </span>
               </span>
@@ -264,6 +280,12 @@ export default function NavClient({
               'Profile',
               <IoPersonOutline aria-hidden="true" size={16} className="text-dim" />,
             )}
+            {canSwitchPanel && accessDashboard && <DropdownMenu.Item asChild>
+              <a href={accessDashboard} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-dim data-highlighted:bg-dim">
+                <IoGridOutline aria-hidden="true" size={16} className="text-dim" />
+                <span>Switch panel</span>
+              </a>
+            </DropdownMenu.Item>}
             <DropdownMenu.Separator className="my-1 h-px bg-medium" />
             <DropdownMenu.Item
               asChild
@@ -273,7 +295,7 @@ export default function NavClient({
                 type="button"
                 disabled={Boolean(activeAvatarAction)}
                 aria-busy={isSigningOut}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-red-500 hover:bg-red-500/10"
+                className="flex w-full items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-red-500 shadow-none hover:bg-red-500/10 data-highlighted:bg-red-500/10"
                 onClick={async () => {
                   setActiveAvatarAction('sign-out');
                   if (await signOutAndRefresh?.()) { setIsAvatarMenuOpen(false); }
@@ -325,7 +347,7 @@ export default function NavClient({
                 'w-full flex items-center bg-main',
                 NAV_HEIGHT_CLASS,
                 // Enlarge nav to ensure it fully masks underlying content
-                'md:w-[calc(100%+8px)] md:translate-x-[-4px] md:px-[4px]',
+                'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
                 classNameStickyNav,
               )}>
               <div className="site-header-back" data-open={showBack}
@@ -396,7 +418,7 @@ export default function NavClient({
                 {navCaption &&
                   <div className={clsx(
                     'hidden sm:block truncate overflow-hidden',
-                    'leading-tight text-dim',
+                    'leading-tight text-dim md:text-medium-dark',
                   )}>
                     {navCaption}
                   </div>}

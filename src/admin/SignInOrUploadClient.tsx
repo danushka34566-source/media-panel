@@ -8,9 +8,11 @@ import { useAppText } from '@/i18n/state/client';
 
 export default function SignInOrUploadClient({
   shouldResize,
+  googleSignInEnabled,
   onLastUpload,
 }: {
   shouldResize: boolean
+  googleSignInEnabled: boolean
   onLastUpload: () => Promise<void>
 }) {
   const { isUserSignedIn, canUpload, isCheckingAuth } = useAppState();
@@ -36,6 +38,7 @@ export default function SignInOrUploadClient({
           <SignInForm
             className="max-w-[90%] sm:max-w-none"
             includeTitle={false}
+            googleSignInEnabled={googleSignInEnabled}
             shouldRedirect={false}
           />
         </div>}

@@ -19,6 +19,8 @@ import { isSessionAuthorized } from '@/auth/api';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { getPageAccessForAuthorization } from '@/auth/site-access';
 import { VerificationCodeCooldownError } from '@/auth/login-verification';
+import AuthHomeLink from '@/auth/AuthHomeLink';
+import { Children, isValidElement } from 'react';
 import { clearGoogleAccountLink, getGoogleAccountLink } from '@/auth/google-link';
 import {
   createSmsVerificationCode,
@@ -103,9 +105,15 @@ jest.mock('../src/auth/google-link', () => ({
 jest.mock('../src/auth/google-setup', () => ({
   isGoogleSuperAdminSetup: async () => false,
 }));
+jest.mock('../src/auth/panel-setup-code', () => ({
+  announcePanelSetupCode: jest.fn(),
+  verifyPanelSetupCode: jest.fn(),
+}));
 jest.mock('../src/auth/CompleteSignInVerificationForm', () => () => null);
 jest.mock('../src/auth/AuthPageShell', () => () => null);
-jest.mock('../src/i18n/state/server', () => ({}));
+jest.mock('../src/i18n/state/server', () => ({
+  getAppText: async () => ({ nav: { home: 'Home' } }),
+}));
 jest.mock('../src/utility/usePrefersReducedMotion', () => () => true);
 jest.mock('../src/auth/site-access', () => ({
   getPageAccessForAuthorization: jest.fn(),
@@ -125,7 +133,7 @@ jest.mock('../src/auth/users', () => ({
   getGoogleSignInState: jest.fn(),
   getUserLoginVerificationOptions: jest.fn(async () => ({ authenticator: false, sms: false })),
   getUserMediaSortBy: jest.fn(),
-  hasActiveSuperAdmin: async () => true,
+  hasSuperAdmin: async () => true,
   isEmail: (value: string) => value.includes('@'),
   sendVerificationEmail: jest.fn(),
   sendSmsVerificationCode: jest.fn(),
@@ -149,7 +157,7 @@ const verifiedSession: Session = {
   user: { ...pendingSession.user, twoFactorPending: false },
 };
 const openPageAccess = {
-  hasActiveSuperAdmin: true,
+  hasSuperAdmin: true,
   siteAccess: {
     siteVisibility: 'public', newRegistrationsEnabled: true,
     loginVerificationRequired: false,
@@ -250,7 +258,7 @@ it.each([false, true])('refreshes session preferences with verification pending:
   const mediaDisplayPreferences = { wideGridEnabled: true, videoPreviewMode: 'all' as const };
   jest.mocked(findUserSessionStateById).mockResolvedValueOnce({
     id: 'account', name: 'Account', email: 'account@example.test',
-    role: 'superadmin', status: 'active', hasActiveSuperAdmin: true,
+    role: 'superadmin', status: 'active', hasSuperAdmin: true,
     mediaSortBy: 'createdAtAsc', mediaDisplayPreferences, loginVerificationNonce,
   });
 
@@ -288,6 +296,47 @@ it('requires completed verification in API session checks', async () => {
   await expect(isSessionAuthorized('upload')).resolves.toBe(false);
   mockAuth.mockResolvedValue(verifiedSession);
   await expect(isSessionAuthorized('upload')).resolves.toBe(true);
+});
+
+it.each([SignInPage, SignUpPage])('limits the auth Home link to public access on %p', async page => {
+  mockAuth.mockResolvedValue(null);
+  for (const siteVisibility of ['private', 'public'] as const) {
+    jest.mocked(getPageAccessForAuthorization).mockResolvedValue({
+      ...openPageAccess,
+      siteAccess: { ...openPageAccess.siteAccess, siteVisibility },
+    });
+    const result = await page({ searchParams: Promise.resolve({}) });
+    const link = Children.toArray(result.props.children).find(
+      child => isValidElement(child) && child.type === AuthHomeLink,
+    );
+    expect(isValidElement<{ siteVisibility: typeof siteVisibility }>(link)).toBe(true);
+    if (!isValidElement<{ siteVisibility: typeof siteVisibility }>(link)) throw new Error('Missing shared Home policy');
+    expect(link.props.siteVisibility).toBe(siteVisibility);
+    const rendered = await AuthHomeLink(link.props);
+    if (siteVisibility === 'private') expect(rendered).toBeNull();
+    else expect(rendered?.props.href).toBe('/');
+  }
+});
+
+it.each(['/terms', '/privacy'])('allows anonymous legal reads before setup at %s', async pathname => {
+  jest.mocked(getPageAccessForAuthorization).mockRejectedValue(new Error('Database unavailable'));
+  for (const method of ['GET', 'HEAD']) {
+    await expect(routeAuthorization({ auth: null,
+      request: new NextRequest(`https://panel.example${pathname}`, { method }),
+    })).resolves.toBe(true);
+  }
+  expect(getPageAccessForAuthorization).not.toHaveBeenCalled();
+});
+
+it.each(['/terms/private', '/privacy-other'])('keeps unrelated private routes protected at %s', async pathname => {
+  jest.mocked(getPageAccessForAuthorization).mockResolvedValue({
+    ...openPageAccess,
+    siteAccess: { ...openPageAccess.siteAccess, siteVisibility: 'private' },
+  });
+  const response = await routeAuthorization({ auth: null,
+    request: new NextRequest(`https://panel.example${pathname}`),
+  }) as Response;
+  expect(new URL(response.headers.get('location')!).pathname).toBe('/sign-in');
 });
 
 it('keeps a pending session on the exact verification route', async () => {
@@ -618,7 +667,7 @@ it.each(['test-nonce', 'newer-nonce', undefined])(
       ...account, twoFactorEnabled: Boolean(loginVerificationNonce), loginVerificationNonce,
     } as AppUser);
     jest.mocked(findUserSessionStateById).mockResolvedValueOnce({
-      ...account, hasActiveSuperAdmin: true, loginVerificationNonce: storedNonce,
+      ...account, hasSuperAdmin: true, loginVerificationNonce: storedNonce,
     });
 
     const token = await jwt({
@@ -660,7 +709,7 @@ it('starts validating the sign-in session before the site access read finishes',
 
 it('uses the setup redirect even if the concurrent sign-in session lookup fails', async () => {
   jest.mocked(getPageAccessForAuthorization).mockResolvedValueOnce({
-    ...openPageAccess, hasActiveSuperAdmin: false,
+    ...openPageAccess, hasSuperAdmin: false,
   });
   mockAuth.mockRejectedValueOnce(new Error('Session read failed'));
   await expect(SignInPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({

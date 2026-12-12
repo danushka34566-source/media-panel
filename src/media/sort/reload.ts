@@ -12,9 +12,12 @@ export const SHUFFLE_GRID_PRELOAD = `(() => {
   if (document.documentElement.hasAttribute('${SHUFFLE_RELOAD_PENDING}')) return;
   const href = document.currentScript?.getAttribute('data-grid-next-page');
   if (!href) return;
+  const url = new URL(href, document.baseURI).href;
+  if (Array.from(document.head.querySelectorAll('link[rel="preload"][as="fetch"]'))
+    .some(link => link.href === url)) return;
   const link = document.createElement('link');
   link.rel = 'preload';
-  link.as = 'fetch';
+  link.setAttribute('as', 'fetch');
   link.crossOrigin = 'anonymous';
   link.setAttribute('fetchpriority', 'low');
   link.href = href;

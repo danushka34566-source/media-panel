@@ -32,6 +32,7 @@ import { FavoriteSaveRecovery } from '@/auth/usePersonalFavorite';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPanel';
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
+import InlineDocumentScript from '@/components/InlineDocumentScript';
 
 import '../tailwind.css';
 import { Geist, IBM_Plex_Mono } from "next/font/google";
@@ -122,7 +123,7 @@ export default async function RootLayout({
         // Center on large screens
         '3xl:flex flex-col items-center',
       )}>
-        <script dangerouslySetInnerHTML={{ __html: SHUFFLE_RELOAD_BEFORE_PAINT }} />
+        <InlineDocumentScript id="shuffle-reload-bootstrap" html={SHUFFLE_RELOAD_BEFORE_PAINT} />
         <AppStateProvider
           areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}
         >

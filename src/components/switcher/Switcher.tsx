@@ -12,11 +12,10 @@ export default function Switcher({
 }) {
   return (
     <div className={clsx(
-      'flex divide-x overflow-hidden',
+      'flex overflow-hidden',
       'rounded-[5px]',
-      'divide-medium',
       type === 'regular' &&
-        'outline-medium shadow-[0_2px_4px_rgba(0,0,0,0.07)]',
+        'switcher-dividers outline-medium shadow-[0_2px_4px_rgba(0,0,0,0.07)]',
       className,
     )}>
       {children}

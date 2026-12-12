@@ -60,7 +60,10 @@ export const clearAuthEmailCookie = () =>
 export const isCredentialsSignInError = (error?: any) =>
   (error?.message || `${error}`).includes(KEY_CREDENTIALS_SIGN_IN_ERROR);
 
-export const generateAuthSecret = () => fetch(
-  'https://generate-secret.vercel.app/32',
-  { cache: 'no-cache' },
-).then(res => res.text());
+export const generateAuthSecret = async () => {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  return globalThis.btoa(String.fromCharCode(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+};

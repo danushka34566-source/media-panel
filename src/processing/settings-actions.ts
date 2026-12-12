@@ -22,6 +22,7 @@ export const saveProcessingSettingsAction = async (
         formData.entries(),
       );
       values.orchestratorEnabled = formData.has('orchestratorEnabled');
+      values.separateWorkerEnabled = formData.has('separateWorkerEnabled');
       values.registrationEnabled = formData.has('registrationEnabled');
       values.processorRegistrationEnabled = formData.has('processorRegistrationEnabled');
       values.processorOnlyRegistration = formData.has('processorOnlyRegistration');

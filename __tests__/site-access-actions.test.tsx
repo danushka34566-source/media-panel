@@ -7,7 +7,7 @@ import { SITE_ACCESS_SETTINGS_DEFAULTS } from '@/auth/site-access-schema';
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 jest.mock('../src/app/path', () => ({
-  PATH_ADMIN_CONFIGURATION: '/admin/configuration',
+  PATH_ROOT: '/',
 }));
 jest.mock('../src/auth/server', () => ({
   runAuthenticatedAdminServerAction: (callback: () => Promise<unknown>) =>
@@ -125,7 +125,7 @@ it.each(['RESEND_FROM_EMAIL', 'RESEND_FROM'] as const)(
       newRegistrationsEnabled: false,
       loginVerificationRequired: true,
     });
-    expect(revalidatePath).toHaveBeenCalledWith('/admin/configuration');
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
   },
 );
 

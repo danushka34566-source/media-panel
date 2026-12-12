@@ -1,70 +1,40 @@
-import { NextRequest, NextResponse } from 'next/server';
-import {
-  getProcessingConnectionSettingsSafe,
-} from '@/processing/connection-settings';
+import { timingSafeEqual } from 'node:crypto';
+import { getProcessingTransport, processingRequest } from '@/processing/transport';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-const ALLOWED_CRONS = new Set(['* * * * *', '*/2 * * * *']);
+const allowedCrons = new Set(['* * * * *', '*/2 * * * *']);
 
-export async function POST(request: NextRequest) {
-  const connection = await getProcessingConnectionSettingsSafe();
-  const bearer = request.headers.get('authorization')
-    ?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!connection.orchestratorBaseUrl ||
-    !connection.orchestratorSharedSecret ||
-    bearer !== connection.orchestratorSharedSecret) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function POST(request: Request) {
+  const token = request.headers.get('authorization')?.match(/^Bearer ([^ ]{1,512})$/)?.[1];
+  if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  const transport = await getProcessingTransport();
+  const key = transport.connection.orchestratorSharedSecret;
+  const provided = Buffer.from(token);
+  const expected = Buffer.from(key ?? '');
+  if (!key || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
+  if (transport.mode !== 'worker') {
+    return Response.json({ skipped: true, mode: 'panel' });
+  }
   const body = await request.json().catch(() => ({})) as { cron?: unknown };
   const cron = typeof body.cron === 'string' ? body.cron : '';
-  if (!ALLOWED_CRONS.has(cron)) {
-    return NextResponse.json(
-      { error: 'Unsupported registration schedule' },
-      { status: 400 },
-    );
-  }
+  if (!allowedCrons.has(cron)) return Response.json({ error: 'Unsupported schedule' }, { status: 400 });
 
-  const baseUrl = connection.orchestratorBaseUrl.replace(/\/+$/, '');
-  // The same minute-level schedule also recovers failed or abandoned deletion
-  // claims. The worker starts the durable drain with waitUntil and returns
-  // immediately, so deletion retries do not hold up registration scans.
   try {
-    const deletionResponse = await fetch(
-      `${baseUrl}/deletions/run`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
-    if (!deletionResponse.ok) {
-      console.warn('Scheduled deletion queue trigger failed', {
-        status: deletionResponse.status,
-      });
-    }
-  } catch (error) {
-    console.warn('Scheduled deletion queue trigger failed', error);
-  }
-  const response = await fetch(
-    `${baseUrl}/internal/scheduled-registration`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ cron }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(110_000),
-    },
-  );
+    const deletion = await processingRequest(transport, '/deletions/run', {
+      method: 'POST', signal: AbortSignal.timeout(10_000),
+    });
+    if (!deletion.ok) console.warn('Scheduled deletion pass will retry.');
+  } catch { console.warn('Scheduled deletion pass will retry.'); }
+  const response = await processingRequest(transport, '/internal/scheduled-registration', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cron }), signal: AbortSignal.timeout(110_000),
+  });
   const data = await response.json().catch(() => ({}));
-  return NextResponse.json(data, { status: response.status });
+  return Response.json(data, { status: response.status });
 }

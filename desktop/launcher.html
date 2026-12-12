@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nileframe</title>
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+    <symbol id="icon-panels" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18m-12 0v12"/></symbol>
+    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h6"/></symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/></symbol>
+    <symbol id="icon-view" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="icon-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 1 0 16Z"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  </svg>
+  <header class="titlebar">
+    <div class="titlebar-content">
+      <span class="wordmark" aria-label="Nileframe"><img src="nileframe-transparent.png" alt="" width="22" height="22"><span>Nileframe</span></span>
+      <nav id="toolbar" aria-label="Nileframe" data-signed-in="false">
+        <button type="button" data-command="panels" aria-label="My Panels" title="My Panels"><svg aria-hidden="true"><use href="#icon-panels"></use></svg><span class="toolbar-label">My Panels</span></button>
+        <button type="button" data-command="uploads" aria-label="Uploads" title="Uploads"><svg aria-hidden="true"><use href="#icon-upload"></use></svg><span class="toolbar-label">Uploads</span></button>
+        <button type="button" data-command="view" aria-label="View controls" aria-haspopup="menu" title="View controls"><svg aria-hidden="true"><use href="#icon-view"></use></svg><span class="toolbar-label">View</span></button>
+        <button type="button" data-command="theme" aria-label="Appearance" aria-haspopup="menu" title="Appearance"><svg aria-hidden="true"><use href="#icon-theme"></use></svg><span class="toolbar-label">Theme</span></button>
+        <button type="button" data-command="return" id="return-panel" hidden>Return to panel</button>
+        <button type="button" data-command="signout">Sign out</button>
+      </nav>
+    </div>
+  </header>
+  <main id="directory" class="signed-out">
+    <div class="workspace-heading directory-heading">
+      <div>
+        <img id="signin-mark" src="nileframe-transparent.png" alt="" width="44" height="44">
+        <h1 id="page-title">Sign in to Nileframe</h1>
+        <p id="status" role="status">Checking your session…</p>
+      </div>
+      <div id="directory-tools" class="directory-tools" hidden>
+        <label id="panel-search" class="search-field">
+          <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+          <input id="panel-filter" type="search" aria-label="Find a panel by name or address" placeholder="Find a panel">
+        </label>
+        <button class="button icon-button" id="refresh-panels" type="button" aria-label="Refresh panels" title="Refresh panels">
+          <svg aria-hidden="true"><use href="#icon-refresh"></use></svg>
+        </button>
+      </div>
+    </div>
+    <button id="signin" class="button primary" type="button" hidden>Continue with Nileframe</button>
+    <section id="panel-directory" aria-label="Connected panels" hidden>
+      <div class="panel-list-header" aria-hidden="true"><span>Panel</span><span>Access</span></div>
+      <div id="panels"></div>
+      <p id="panel-no-results" class="directory-no-results" role="status" hidden>No panels match your search.</p>
+    </section>
+    <section id="panel-empty" class="empty-state" hidden aria-labelledby="panel-empty-title">
+        <span class="icon-tile"><svg aria-hidden="true"><use href="#icon-panels"></use></svg></span>
+      <h2 id="panel-empty-title">No panels linked yet</h2>
+      <p>Connected panels appear here when they recognize your Nileframe account.</p>
+      <details id="panel-setup">
+        <summary>Connect an existing panel</summary>
+        <p>Ask your panel admin to enable <strong>Dashboard sync</strong> in Nileframe Access. Once connected, sign in with the same email you use on the panel.</p>
+      </details>
+    </section>
+  </main>
+  <main id="upload-page" hidden>
+    <div class="workspace-heading">
+      <div>
+        <h1>Uploads</h1>
+        <p id="upload-status" role="status"></p>
+      </div>
+      <div id="upload-options" class="actions" hidden>
+        <button id="folders" class="button" type="button"><svg aria-hidden="true"><use href="#icon-folder"></use></svg>Add folder</button>
+        <button id="files" class="button primary" type="button"><svg aria-hidden="true"><use href="#icon-upload"></use></svg>Add files</button>
+      </div>
+    </div>
+    <section id="upload-unavailable" class="empty-state" hidden aria-labelledby="upload-unavailable-title">
+      <span class="icon-tile"><svg aria-hidden="true"><use href="#icon-upload"></use></svg></span>
+      <h2 id="upload-unavailable-title">Choose a destination panel</h2>
+      <p id="upload-unavailable-description">Open a panel to start a new upload.</p>
+      <button id="choose-panel" class="button" type="button">Go to My Panels<svg aria-hidden="true"><use href="#icon-arrow"></use></svg></button>
+    </section>
+    <div class="upload-workspace">
+      <section class="queue-section" aria-labelledby="queue-title">
+        <div class="queue-heading">
+          <h2 id="queue-title">Queue</h2>
+          <span id="queue-count" class="badge" hidden></span>
+        </div>
+        <div id="queue-empty" class="empty-state queue-empty">
+          <span class="icon-tile"><svg aria-hidden="true"><use href="#icon-file"></use></svg></span>
+          <div><h3>No uploads yet</h3><p>Files you add and their progress will appear here.</p></div>
+        </div>
+        <ul id="queue"></ul>
+      </section>
+      <details id="upload-settings" class="surface publish-settings" open hidden>
+        <summary>Upload settings<svg aria-hidden="true"><use href="#icon-chevron"></use></svg></summary>
+        <div class="settings-content">
+          <div class="destination">
+            <svg aria-hidden="true"><use href="#icon-panels"></use></svg>
+            <div><span>Destination</span><strong id="upload-panel-name"></strong></div>
+          </div>
+          <label class="field" for="tags">Tags
+            <input id="tags" type="text" placeholder="Separate tags with commas">
+          </label>
+          <fieldset class="field">
+            <legend>Albums</legend>
+            <div id="albums" class="album-list"></div>
+            <p id="albums-empty" class="field-hint">This panel has no albums.</p>
+          </fieldset>
+          <div class="switch-list">
+            <label class="switch-row">
+              <span>Hidden media</span><input class="switch" type="checkbox" role="switch" id="hidden-media">
+            </label>
+            <label class="switch-row">
+              <span>Register after upload</span><input class="switch" type="checkbox" role="switch" id="auto-register" checked>
+            </label>
+            <label class="switch-row">
+              <span>Process video on this PC<small>Starts a dedicated video processor.</small></span>
+              <input class="switch" type="checkbox" role="switch" id="local-processor">
+            </label>
+          </div>
+        </div>
+      </details>
+    </div>
+  </main>
+  <script src="launcher.js"></script>
+</body>
+</html>

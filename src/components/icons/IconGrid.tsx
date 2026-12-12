@@ -27,35 +27,12 @@ export default function IconGrid({
       {includeTitle && <title>Grid</title>}
       {variant === 'wide'
         ? <>
-          <rect
-            x="4.75"
-            y="7.125"
-            width="18.5"
-            height="9.75"
-            rx="1"
-            strokeWidth="1.25"
-          />
-          <line x1="14" y1="7.5" x2="14" y2="17" strokeWidth="1.25" />
-          <line x1="5" y1="12" x2="23" y2="12" strokeWidth="1.25" />
+          <rect x="4.5" y="7.5" width="19" height="9" rx="1" />
+          <path d="M4.5 12.5h19M13.5 7.5v9" />
         </>
         : <>
-          <rect
-            x="5.625"
-            y="6.625"
-            width="16.75"
-            height="10.75"
-            rx="1"
-            strokeWidth="1.25"
-          />
-          <line x1="11.375" y1="7" x2="11.375" y2="18" strokeWidth="1.25" />
-          <line x1="16.875" y1="7" x2="16.875" y2="18" strokeWidth="1.25" />
-          <line
-            x1="5"
-            y1="12.0417"
-            x2="22.3333"
-            y2="12.0417"
-            strokeWidth="1.25"
-          />
+          <rect x="5.5" y="6.5" width="17" height="11" rx="1" />
+          <path d="M5.5 12.5h17M11.5 6.5v11M16.5 6.5v11" />
         </>}
     </svg>
   );

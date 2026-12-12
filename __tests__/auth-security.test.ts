@@ -4,12 +4,25 @@ import {
   KEY_2FA_REQUIRED,
   KEY_2FA_CODE_AVAILABLE,
   parseTwoFactorResponse,
+  generateAuthSecret,
 } from '@/auth';
 import { hashPassword, passwordMatches } from '@/auth/password';
 import { canManageRole, hasCapability } from '@/auth/permissions';
 import { AUTH_CODE_TTL_MINUTES } from '@/auth';
 import { roleForNewGoogleUser } from '@/auth/google-role';
 import { getTotpIssuerFromDomain } from '@/auth/totp';
+
+it('creates 256-bit URL-safe secrets without contacting another service', async () => {
+  const fetch = jest.spyOn(globalThis, 'fetch');
+  try {
+    const first = await generateAuthSecret();
+    const second = await generateAuthSecret();
+    expect(first).toMatch(/^[a-zA-Z0-9_-]{43}$/);
+    expect(Buffer.from(first, 'base64url')).toHaveLength(32);
+    expect(second).not.toBe(first);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally { fetch.mockRestore(); }
+});
 
 describe('password storage', () => {
   it('creates salted scrypt hashes and verifies them', () => {

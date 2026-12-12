@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import ffmpeg from 'fluent-ffmpeg';
+import ffmpeg from './video-tooling.js';
 import type { FfmpegProgress } from './progress.js';
 
 export type HlsArtifact = { key: string, filePath: string, contentType: string, size: number };

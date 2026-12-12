@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import ffmpeg from 'fluent-ffmpeg';
+import ffmpeg from './video-tooling.js';
 const SEGMENT_SECONDS = 6;
 const ffmpegErrorWithDiagnostics = (error, stderr, command) => {
     const diagnosticLines = stderr?.trim().split(/\r?\n/).slice(-16).join('\n');

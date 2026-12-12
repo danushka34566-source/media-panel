@@ -19,20 +19,14 @@ import os from 'os';
 import path from 'path';
 import sleep from '@/utility/sleep';
 import {
-  GENERATE_STREAM_DERIVATIVES,
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
-import { getProcessingConnectionSettingsSafe } from '@/processing/connection-settings';
 import { mapWithConcurrency } from '@/utility/concurrency';
-import sharp from 'sharp';
 
 const VIDEO_EXTENSIONS = new Set([
   'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
   'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
 ]);
-const PREVIEW_DURATION_SECONDS = 10;
-const PREVIEW_MAX_DURATION_RATIO = 0.3;
-const PREVIEW_MAX_WIDTH = 720;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 type FfmpegModule = typeof import('fluent-ffmpeg');
 
@@ -192,42 +186,6 @@ type VideoMetadata = {
   mediaHeight?: number
 };
 
-const getPreviewWindow = (durationSeconds?: number) => {
-  const safeDuration = (
-    typeof durationSeconds === 'number' &&
-    Number.isFinite(durationSeconds) &&
-    durationSeconds > 0
-  ) ? durationSeconds : 0;
-  const desiredStart = 60;
-  const desiredEnd = 300;
-  const windowStart = safeDuration >= desiredStart
-    ? desiredStart
-    : Math.max(safeDuration * 0.5, 0);
-  const windowEnd = safeDuration >= desiredEnd
-    ? desiredEnd
-    : Math.max(windowStart, safeDuration);
-  const midpoint = Math.max(
-    windowStart + (windowEnd - windowStart) / 2,
-    0,
-  );
-  const previewDuration = safeDuration > 0
-    ? Math.min(
-      PREVIEW_DURATION_SECONDS,
-      Math.max(1, safeDuration * PREVIEW_MAX_DURATION_RATIO),
-    )
-    : PREVIEW_DURATION_SECONDS;
-  const previewSeek = Math.min(
-    Math.max(midpoint - previewDuration / 2, 0),
-    Math.max(safeDuration - previewDuration, 0),
-  );
-
-  return {
-    midpoint,
-    previewSeek,
-    previewDuration,
-  };
-};
-
 type ConvertUploadToMediaArgs = {
   uploadUrl: string
   fileBytes?: ArrayBuffer
@@ -266,161 +224,6 @@ const withTempDir = async <T>(callback: (tempDir: string) => Promise<T>) => {
   }
 };
 
-const probeVideo = async (
-  inputPath: string,
-  ffmpegInstance: FfmpegModule,
-): Promise<VideoMetadata> =>
-  new Promise((resolve, reject) => {
-    ffmpegInstance(inputPath).ffprobe((error, data) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      const videoStream = data.streams?.find(stream => stream.codec_type === 'video');
-      const parseMaybeNumber = (v: unknown): number | undefined => {
-        if (typeof v === 'number') { return Number.isFinite(v) ? v : undefined; }
-        if (typeof v === 'string') {
-          const n = parseFloat(v);
-          return Number.isFinite(n) ? n : undefined;
-        }
-        return undefined;
-      };
-      const durationSeconds =
-        parseMaybeNumber((videoStream as any)?.duration) ??
-        parseMaybeNumber((data as any)?.format?.duration);
-      const frameRateRaw = videoStream?.avg_frame_rate;
-      let frameRate: number | undefined;
-      if (frameRateRaw && frameRateRaw !== '0/0') {
-        const [numerator, denominator] = frameRateRaw.split('/');
-        const numeratorNumber = Number(numerator);
-        const denominatorNumber = Number(denominator);
-        frameRate = denominatorNumber !== 0
-          ? numeratorNumber / denominatorNumber
-          : undefined;
-      }
-      resolve({
-        durationSeconds,
-        frameRate,
-        mediaWidth: videoStream?.width,
-        mediaHeight: videoStream?.height,
-      });
-    });
-  });
-
-const generateVideoDerivatives = async ({
-  tempDir,
-  inputPath,
-  fileNameBase,
-  durationSeconds,
-  ffmpegInstance,
-}: {
-  tempDir: string
-  inputPath: string
-  fileNameBase: string
-  durationSeconds?: number
-  ffmpegInstance: FfmpegModule
-}) => {
-  const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
-  // We'll choose preview extension dynamically based on successful codec
-  let previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
-  const {
-    midpoint,
-    previewDuration,
-    previewSeek,
-  } = getPreviewWindow(durationSeconds);
-  // Generate poster (JPEG)
-  await new Promise<void>((resolve, reject) => {
-    ffmpegInstance(inputPath)
-      .seekInput(midpoint)
-      .frames(1)
-      .outputOptions(['-qscale:v 2'])
-      .output(posterFilePath)
-      .on('end', () => resolve())
-      .on('error', reject)
-      .run();
-  });
-  // Try to create a short preview clip with fallbacks
-  const tryPreview = async (): Promise<string | undefined> => {
-    // Attempt MP4 (H.264)
-    try {
-      await new Promise<void>((resolve, reject) => {
-        ffmpegInstance(inputPath)
-          .seekInput(previewSeek)
-          .duration(previewDuration)
-          .videoCodec('libx264')
-          .noAudio()
-          .outputOptions([
-            '-movflags', 'faststart',
-            '-preset', 'veryfast',
-            '-pix_fmt', 'yuv420p',
-            `-vf`,
-            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
-          ])
-          .output(previewFilePath)
-          .on('end', () => resolve())
-          .on('error', reject)
-          .run();
-      });
-      return previewFilePath;
-    } catch {}
-
-    // Attempt MP4 (H.265)
-    try {
-      previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
-      await new Promise<void>((resolve, reject) => {
-        ffmpegInstance(inputPath)
-          .seekInput(previewSeek)
-          .duration(previewDuration)
-          .videoCodec('libx265')
-          .noAudio()
-          .outputOptions([
-            '-movflags', 'faststart',
-            '-preset', 'veryfast',
-            '-pix_fmt', 'yuv420p',
-            `-vf`,
-            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
-          ])
-          .output(previewFilePath)
-          .on('end', () => resolve())
-          .on('error', reject)
-          .run();
-      });
-      return previewFilePath;
-    } catch {}
-
-    // Attempt WebM (VP9)
-    try {
-      previewFilePath = path.join(tempDir, `${fileNameBase}-preview.webm`);
-      await new Promise<void>((resolve, reject) => {
-        ffmpegInstance(inputPath)
-          .seekInput(previewSeek)
-          .duration(previewDuration)
-          .videoCodec('libvpx-vp9')
-          .noAudio()
-          .outputOptions([
-            `-vf`,
-            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
-            '-deadline', 'realtime',
-          ])
-          .output(previewFilePath)
-          .on('end', () => resolve())
-          .on('error', reject)
-          .run();
-      });
-      return previewFilePath;
-    } catch {}
-
-    return undefined;
-  };
-
-  const preview = await tryPreview().catch(() => undefined);
-  return {
-    posterFilePath,
-    previewFilePath: preview,
-  };
-};
-
-// Build and store a JSON manifest of available subtitle sidecars for a given base
 const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
   const existing = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
   const tracks = existing
@@ -435,24 +238,6 @@ const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
     () => putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`),
     { label: `store subtitles manifest ${fileNameBase}` },
   ).catch(() => undefined);
-};
-
-const getVideoSidecarUrls = async (fileNameBase: string) => {
-  const existing = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
-  const posterUrl = existing.find(({ url }) => {
-    const { fileName } = getFileNamePartsFromStorageUrl(url);
-    return fileName.toLowerCase() === `${fileNameBase}-poster.jpg`.toLowerCase();
-  })?.url;
-  const previewUrl = existing.find(({ url }) => {
-    const { fileName } = getFileNamePartsFromStorageUrl(url);
-    return /^.+-preview\.(mp4|webm)$/i.test(fileName) &&
-      fileName.toLowerCase().startsWith(`${fileNameBase}-preview.`);
-  })?.url;
-
-  return {
-    posterUrl,
-    previewUrl,
-  };
 };
 
 // Convert arbitrary subtitle uploads to WebVTT and store
@@ -472,7 +257,10 @@ export const storeUploadedSubtitles = async ({
   await withTempDir(async (tempDir) => {
     const written: string[] = [];
     for (const f of files) {
-      const local = path.join(tempDir, f.name);
+      const name = path.basename(f.name);
+      if (name !== f.name || !/\.(?:srt|vtt|ass|ssa|sub|idx|smi|ttml)$/i.test(name) ||
+          f.bytes.byteLength > 25 * 1024 * 1024) throw new Error('Unsupported subtitle file');
+      const local = path.join(tempDir, name);
       await fs.writeFile(local, Buffer.from(f.bytes));
       written.push(local);
     }
@@ -546,7 +334,6 @@ const convertUploadToMediaInternal = async ({
   originalFileName,
   overwriteTarget,
   preferredFileNameBase,
-  deferTranscode,
   skipVideoProcessing,
   processingError,
   registerOnly,
@@ -741,12 +528,7 @@ const convertUploadToMediaInternal = async ({
     });
   };
 
-  const shouldTransferOnlyVideo =
-    mediaType === 'video' && Boolean(skipVideoProcessing);
-  const shouldFetchBytesFromHost =
-    mediaType === 'photo' ||
-    Boolean(shouldStripGpsData) ||
-    !shouldTransferOnlyVideo;
+  const shouldFetchBytesFromHost = mediaType === 'photo';
   const fileBytes = providedFileBytes ??
     (registerOnly || !shouldFetchBytesFromHost
       ? undefined
@@ -798,7 +580,7 @@ const convertUploadToMediaInternal = async ({
       ? moveFile(uploadUrl, fileName)
       : copyFile(uploadUrl, fileName);
 
-  if (registerOnly) {
+  if (registerOnly || mediaType === 'video') {
     let url = uploadUrl;
     let transferFailed = false;
     if (!isUploadAlreadyAtDestination) {
@@ -828,284 +610,46 @@ const convertUploadToMediaInternal = async ({
     return {
       url,
       mediaType,
-      transcodeStatus: 'pending',
-      transcodeError: 'Processing queued',
+      transcodeStatus: skipVideoProcessing ? 'failed' : 'pending',
+      transcodeError: skipVideoProcessing ? processingError : 'Queued for a dedicated video processor',
     };
   }
 
-  if (mediaType === 'photo') {
-    let destinationUrl: string;
-    if (shouldStripGpsData) {
-      const fileWithoutGps = await removeGpsData(fileBytes as ArrayBuffer);
-      destinationUrl = await withRetry(
-        () => putFile(fileWithoutGps, fileName),
-        { label: `store stripped photo ${fileName}` },
-      );
-      if (shouldDeleteOrigin || shouldRenameUniqueStorageObject) {
-        await withRetry(
-          () => deleteFile(uploadUrl),
-          { label: `cleanup original upload ${fileName}`, attempts: 2 },
-        ).catch(() => undefined);
-      }
-    } else {
-      if (overwriteTarget?.url && overwriteTarget.url !== uploadUrl) {
-        await deleteFile(overwriteTarget.url).catch(() => undefined);
-      }
-      destinationUrl = isUploadAlreadyAtDestination
-        ? uploadUrl
-        : await withRetry(
-          transferUploadToDestination,
-          { label: `transfer photo upload ${fileName}` },
-        );
-    }
-    assertUniqueDestination(destinationUrl);
-    await renameExistingSidecars();
-    const url = await storeOptimizedMedia(destinationUrl, fileBytes as ArrayBuffer);
-    await cleanupStalePrefixes();
-    return {
-      url,
-      mediaType,
-      transcodeStatus: 'ready',
-    };
-  }
-
-  const url = isUploadAlreadyAtDestination
-    ? uploadUrl
-    : await withRetry(
-      transferUploadToDestination,
-      { label: `transfer media upload ${fileName}` },
+  let destinationUrl: string;
+  if (shouldStripGpsData) {
+    const fileWithoutGps = await removeGpsData(fileBytes as ArrayBuffer);
+    destinationUrl = await withRetry(
+      () => putFile(fileWithoutGps, fileName),
+      { label: `store stripped photo ${fileName}` },
     );
-  assertUniqueDestination(url);
+    if (shouldDeleteOrigin || shouldRenameUniqueStorageObject) {
+      await withRetry(
+        () => deleteFile(uploadUrl),
+        { label: `cleanup original upload ${fileName}`, attempts: 2 },
+      ).catch(() => undefined);
+    }
+  } else {
+    if (overwriteTarget?.url && overwriteTarget.url !== uploadUrl) {
+      await deleteFile(overwriteTarget.url).catch(() => undefined);
+    }
+    destinationUrl = isUploadAlreadyAtDestination
+      ? uploadUrl
+      : await withRetry(
+        transferUploadToDestination,
+        { label: `transfer photo upload ${fileName}` },
+      );
+  }
+  assertUniqueDestination(destinationUrl);
   await renameExistingSidecars();
+  const url = await storeOptimizedMedia(destinationUrl, fileBytes as ArrayBuffer);
   await cleanupStalePrefixes();
-
-  if (shouldTransferOnlyVideo) {
-    return {
-      url,
-      mediaType,
-      posterUrl: undefined,
-      previewUrl: undefined,
-      transcodeStatus: 'failed',
-      transcodeError:
-        processingError ||
-        'Video metadata generation failed; manual sync required',
-    };
-  }
-
-  const videoTooling = await getVideoTooling();
-  const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
-  const processingConnection = await getProcessingConnectionSettingsSafe();
-  const shouldQueueForExternalProcessor =
-    !canProcessVideo &&
-    Boolean(
-      processingConnection.orchestratorBaseUrl &&
-      processingConnection.orchestratorSharedSecret,
-    );
-  const shouldTranscodeNow = !deferTranscode && canProcessVideo;
-
-  let posterUrl: string | undefined;
-  let previewUrl: string | undefined;
-  let blurData: string | undefined;
-  let transcodeStatus: ConvertUploadToMediaResult['transcodeStatus'] =
-    shouldTranscodeNow
-      ? 'processing'
-      : ((canProcessVideo || shouldQueueForExternalProcessor) ? 'pending' : 'failed');
-  let transcodeError: string | undefined =
-    shouldTranscodeNow
-      ? undefined
-      : (
-        canProcessVideo
-          ? 'Transcoding deferred'
-          : (
-            shouldQueueForExternalProcessor
-              ? 'Queued for background processing'
-              : 'Video processing unavailable'
-          )
-      );
-  let metadata: VideoMetadata = {};
-
-  if (canProcessVideo && videoTooling.ffmpeg) {
-    try {
-      metadata = await withTempDir(async (tempDir) => {
-        const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);
-        await fs.writeFile(inputPath, Buffer.from(fileBytes as ArrayBuffer));
-        const probed = await probeVideo(inputPath, videoTooling.ffmpeg!);
-        if (!shouldTranscodeNow) {
-          return probed;
-        }
-        try {
-          const { posterFilePath, previewFilePath } = await generateVideoDerivatives({
-            tempDir,
-            inputPath,
-            fileNameBase,
-            durationSeconds: probed.durationSeconds,
-            ffmpegInstance: videoTooling.ffmpeg!,
-          });
-          const posterBuffer = await fs.readFile(posterFilePath);
-          try {
-            let inlinePoster = await sharp(posterBuffer)
-              .resize({ width: 640, withoutEnlargement: true })
-              .webp({ quality: 55, effort: 4 })
-              .toBuffer();
-            if (inlinePoster.length > 35_980) {
-              inlinePoster = await sharp(posterBuffer)
-                .resize({ width: 480, withoutEnlargement: true })
-                .webp({ quality: 45, effort: 4 })
-                .toBuffer();
-            }
-            if (inlinePoster.length > 35_980) {
-              inlinePoster = await sharp(posterBuffer)
-                .resize({ width: 320, withoutEnlargement: true })
-                .webp({ quality: 40, effort: 4 })
-                .toBuffer();
-            }
-            if (inlinePoster.length > 35_980) {
-              throw new Error('Inline video poster exceeds the accepted size');
-            }
-            blurData = `data:image/webp;base64,${inlinePoster.toString('base64')}`;
-          } catch (error) {
-            console.warn('Could not prepare inline video poster', error);
-          }
-          posterUrl = await withRetry(
-            () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
-            { label: `store video poster ${fileNameBase}` },
-          );
-          if (previewFilePath) {
-            try {
-              const previewBuffer = await fs.readFile(previewFilePath);
-              const ext = path.extname(previewFilePath).replace(/^\./, '') || 'mp4';
-              previewUrl = await withRetry(
-                () => putFile(previewBuffer, `${fileNameBase}-preview.${ext}`),
-                { label: `store video preview ${fileNameBase}` },
-              );
-            } catch (err) {
-              // Keep going if preview fails; poster is sufficient
-              transcodeError = (err as any)?.message || transcodeError;
-            }
-          } else {
-            transcodeError = transcodeError || 'Video preview generation failed';
-          }
-          if (GENERATE_STREAM_DERIVATIVES) {
-            try {
-              const streamMp4Path = path.join(tempDir, `${fileNameBase}-stream.mp4`);
-              await new Promise<void>((resolve, reject) => {
-                videoTooling.ffmpeg!(inputPath)
-                  .outputOptions(['-movflags', 'faststart'])
-                  .videoCodec('libx264')
-                  .audioCodec('aac')
-                  .outputOptions([
-                    '-preset', 'veryfast',
-                    '-crf', '23',
-                    '-pix_fmt', 'yuv420p',
-                  ])
-                  .output(streamMp4Path)
-                  .on('end', () => resolve())
-                  .on('error', reject)
-                  .run();
-              });
-              const streamMp4Buffer = await fs.readFile(streamMp4Path);
-              await withRetry(
-                () => putFile(streamMp4Buffer, `${fileNameBase}-stream.mp4`),
-                { label: `store stream mp4 ${fileNameBase}` },
-              );
-            } catch {
-              try {
-                const streamWebmPath = path.join(tempDir, `${fileNameBase}-stream.webm`);
-                await new Promise<void>((resolve, reject) => {
-                  videoTooling.ffmpeg!(inputPath)
-                    .videoCodec('libvpx-vp9')
-                    .audioCodec('libopus')
-                    .outputOptions(['-deadline', 'realtime', '-crf', '35'])
-                    .output(streamWebmPath)
-                    .on('end', () => resolve())
-                    .on('error', reject)
-                    .run();
-                });
-                const streamWebmBuffer = await fs.readFile(streamWebmPath);
-                await withRetry(
-                  () => putFile(streamWebmBuffer, `${fileNameBase}-stream.webm`),
-                  { label: `store stream webm ${fileNameBase}` },
-                );
-              } catch {
-                // ignore
-              }
-            }
-          }
-          // Attempt to extract first subtitle track as WebVTT sidecar
-          try {
-            // Probe for subtitle streams and languages
-            await new Promise<void>((resolve, reject) => {
-              videoTooling.ffmpeg!(inputPath).ffprobe(async (err, data) => {
-                if (err) { reject(err); return; }
-                const all = (data.streams || []);
-                // Collect only subtitle streams and assign a 0..n-1 subtitle index
-                const subs = all
-                  .map((s: any, i: number) => ({ s, overallIdx: i }))
-                  .filter(({ s }) => s?.codec_type === 'subtitle')
-                  .map(({ s }, subIdx) => ({ s, subIdx }));
-                for (const { subIdx, s } of subs) {
-                  const lang: string = ((s as any)?.tags?.language || `track${subIdx}`).toString();
-                  const out = path.join(tempDir, `${fileNameBase}-subtitles.${lang}.vtt`);
-                  try {
-                    await new Promise<void>((r, rej) => {
-                      videoTooling.ffmpeg!(inputPath)
-                        .outputOptions(['-map', `0:s:${subIdx}`, '-c:s', 'webvtt'])
-                        .noVideo()
-                        .noAudio()
-                        .format('webvtt')
-                        .output(out)
-                        .on('end', () => r())
-                        .on('error', rej)
-                        .run();
-                    });
-                    const buf = await fs.readFile(out);
-                    await withRetry(
-                      () => putFile(buf, `${fileNameBase}-subtitles.${lang}.vtt`),
-                      { label: `store subtitles ${fileNameBase} (${lang})` },
-                    );
-                  } catch {
-                    // ignore individual subtitle extraction failures
-                  }
-                }
-                resolve();
-              });
-            });
-            await buildAndStoreSubtitlesManifest(fileNameBase);
-          } catch {
-            // No subtitles extracted; ignore
-          }
-          transcodeStatus = posterUrl && previewUrl ? 'ready' : 'failed';
-        } catch (error: any) {
-          // If poster or preview generation fails, mark as failed but try to continue
-          transcodeStatus = 'failed';
-          transcodeError = error?.message || 'Video derivative generation failed';
-        }
-        return probed;
-      });
-    } catch (error: any) {
-      transcodeStatus = 'failed';
-      transcodeError = error?.message || 'Video processing failed';
-    }
-  }
-
-  const existingSidecars = await getVideoSidecarUrls(fileNameBase);
-  posterUrl = posterUrl ?? existingSidecars.posterUrl;
-  previewUrl = previewUrl ?? existingSidecars.previewUrl;
-  if (transcodeStatus === 'failed' && posterUrl && previewUrl) {
-    transcodeStatus = 'ready';
-    transcodeError = undefined;
-  }
-
   return {
     url,
     mediaType,
-    posterUrl: transcodeStatus === 'failed' ? undefined : posterUrl,
-    previewUrl: transcodeStatus === 'failed' ? undefined : previewUrl,
-    blurData: transcodeStatus === 'failed' ? undefined : blurData,
-    transcodeStatus,
-    transcodeError,
-    ...metadata,
+    transcodeStatus: 'ready',
   };
+
+
 };
 
 export const convertUploadToMedia = async (

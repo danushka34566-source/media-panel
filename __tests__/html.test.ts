@@ -16,4 +16,9 @@ describe('HTML', () => {
     expect(htmlHasBrParagraphBreaks('TEXT<br/>')).toBeFalsy();
     expect(htmlHasBrParagraphBreaks('TEXT<br />')).toBeFalsy();
   });
+  it('removes executable scripts and handler attributes from formatted content', () => {
+    const result = safelyParseFormattedHtml('<script>alert(1)</script><b onclick="alert(2)">Safe text</b><a href="javascript:alert(3)">Link</a>');
+    expect(result).toContain('<b>Safe text</b>');
+    expect(result).not.toMatch(/<script|onclick|javascript:|alert\(/i);
+  });
 });

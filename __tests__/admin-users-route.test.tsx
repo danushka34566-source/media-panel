@@ -2,7 +2,7 @@ import AdminUsersPage from '../app/admin/users/page';
 import { findUserById, getUsersPage } from '@/auth/users';
 
 jest.mock('../src/auth/server', () => ({
-  auth: async () => ({ user: { id: 'admin', role: 'superadmin' } }),
+  auth: async () => ({ user: { id: 'admin', role: 'superadmin', status: 'active' } }),
 }));
 jest.mock('../src/auth/users', () => ({
   findUserById: jest.fn(),

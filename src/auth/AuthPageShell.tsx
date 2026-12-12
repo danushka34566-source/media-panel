@@ -12,7 +12,7 @@ export default function AuthPageShell({
   className?: string
 }) {
   const pathname = usePathname();
-  const hasSiteHeader = !isPathSignIn(pathname) && pathname !== '/verify-login';
+  const hasSiteHeader = !isPathSignIn(pathname) && pathname !== '/verify-login' && pathname !== '/sign-up';
 
   return (
     <div className={clsx(

@@ -55,7 +55,7 @@ export default function SwitcherItem({
     isInteractive && 'dark:hover:bg-gray-900/75 dark:active:bg-gray-900',
     active
       ? 'text-black dark:text-white'
-      : 'text-gray-400 dark:text-gray-600',
+      : 'text-gray-400 dark:text-gray-600 md:text-gray-600 md:dark:text-gray-400',
     active
       ? 'hover:text-black dark:hover:text-white'
       : 'hover:text-gray-700 dark:hover:text-gray-400',

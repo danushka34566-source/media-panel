@@ -150,7 +150,7 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
     if (response.ok || response.status < 500 || attempt === DRIVE_UPLOAD_REQUEST_RETRIES) {
       break;
     }
-    await new Promise(resolve => window.setTimeout(resolve, 350 * (attempt + 1)));
+    await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
   }
   if (!response) {
     throw new Error('Unable to create Drive upload URL.');
@@ -909,4 +909,15 @@ export const driveMove = async (originUrl: string, destinationFileName: string) 
   }
   const data = await response.json() as { url: string };
   return data.url;
+};
+
+export const driveServerMultipart = async (body: Record<string, unknown>) => {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/multipart`, {
+    method: 'POST',
+    headers: { ...headers(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, projectId: DRIVE_PROJECT_ID, bucket: DRIVE_BUCKET }),
+    cache: 'no-store',
+  }, DRIVE_MUTATION_TIMEOUT_MS);
+  if (!response.ok) throw new Error(await readDriveError(response, 'Drive multipart request failed.'));
+  return response.json() as Promise<DriveMultipartBridgeResponse>;
 };

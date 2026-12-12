@@ -240,12 +240,23 @@ function UserEditor({
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs text-dim">
-                <span>Name</span>
+                <span>First name</span>
                 <input
-                  name="name"
+                  name="firstName"
                   type="text"
-                  defaultValue={user?.name}
-                  placeholder="Full name"
+                  defaultValue={user?.firstName}
+                  autoComplete="given-name"
+                  className="w-full text-main"
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-xs text-dim">
+                <span>Last name</span>
+                <input
+                  name="lastName"
+                  type="text"
+                  defaultValue={user?.lastName}
+                  autoComplete="family-name"
                   className="w-full text-main"
                   required
                 />

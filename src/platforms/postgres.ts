@@ -210,9 +210,9 @@ export const withPostgresTransaction = async <T>(
   }
 };
 
-export const sql = <T extends QueryResultRow>(
+const compileSql = (
   strings: TemplateStringsArray,
-  ...values: Primitive[]
+  values: Primitive[],
 ) => {
   if (!isTemplateStringsArray(strings) || !Array.isArray(values)) {
     throw new Error('Invalid template literal argument');
@@ -224,8 +224,16 @@ export const sql = <T extends QueryResultRow>(
     result += `$${i}${strings[i] ?? ''}`;
   }
 
-  return query<T>(result, values);
+  return result;
 };
+
+export const sql = <T extends QueryResultRow>(
+  strings: TemplateStringsArray, ...values: Primitive[]
+) => query<T>(compileSql(strings, values), values);
+
+export const sqlInTransaction = (client: PoolClient): typeof sql =>
+  <T extends QueryResultRow>(strings: TemplateStringsArray, ...values: Primitive[]) =>
+    client.query<T>(compileSql(strings, values), values);
 
 const isTemplateStringsArray = (
   strings: unknown,

@@ -1,0 +1,690 @@
+const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } = require('electron');
+const { renameSync, writeFileSync } = require('node:fs');
+const { readFile, writeFile, rename, rm } = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { challenge, opaque, secret, waitForBrowser } = require('./sign-in.cjs');
+const { createQueue } = require('./upload-queue.cjs');
+const API = '/api/v1';
+const titleBarHeight = 38;
+const themes = { system: 'System', light: 'Light', dark: 'Dark' };
+const desktopHeaders = { 'x-nileframe-desktop': '1' };
+
+let persisted;
+let launcher;
+let panelView;
+let activePanel;
+let signingIn;
+let opening;
+let directoryRefresh;
+let uploadsVisible = false;
+let directory = [];
+let uploads;
+let processor;
+let changingProcessor = false;
+let workspaceZoom = 0;
+const partitions = new Map();
+const launchPath = path.join(__dirname, 'launcher.html');
+const launchUrl = pathToFileURL(launchPath).href;
+
+function dashboardOrigin() {
+  const configured = app.isPackaged
+    ? require('./package.json').nileframeDashboardOrigin
+    : process.env.NILEFRAME_DESKTOP_ORIGIN;
+  if (!validOrigin(configured)) throw new Error('Configure the Nileframe dashboard origin.');
+  return new URL(configured).origin;
+}
+
+function validOrigin(raw) {
+  try {
+    const url = new URL(raw);
+    const development = !app.isPackaged && ['localhost', '127.0.0.1'].includes(url.hostname);
+    return (url.protocol === 'https:' || (development && url.protocol === 'http:')) &&
+      !url.username && !url.password && url.href === url.origin + '/';
+  } catch {
+    return false;
+  }
+}
+
+const sessionFile = () => path.join(app.getPath('userData'), 'directory-session.enc');
+const themeFile = () => path.join(app.getPath('userData'), 'appearance');
+const windowSizeFile = () => path.join(app.getPath('userData'), 'window-size.json');
+
+function savePreference(file, value) {
+  writeFileSync(file + '.tmp', value, 'utf8');
+  renameSync(file + '.tmp', file);
+}
+
+async function readWindowSize() {
+  try {
+    const { width, height } = JSON.parse(await readFile(windowSizeFile(), 'utf8'));
+    if (Number.isSafeInteger(width) && width >= 320 && Number.isSafeInteger(height) && height >= 360) {
+      return { width, height };
+    }
+  } catch { /* First launch or a changed preference file. */ }
+  return {};
+}
+
+async function readSession() {
+  try {
+    if (!await safeStorage.isAsyncEncryptionAvailable()) return;
+    const { result } = await safeStorage.decryptStringAsync(await readFile(sessionFile()));
+    const value = JSON.parse(result);
+    if (opaque(value.token) && typeof value.subject === 'string' && value.origin === dashboardOrigin()) {
+      persisted = value;
+    }
+  } catch { /* First run or an expired local key. */ }
+}
+
+async function saveSession() {
+  if (!await safeStorage.isAsyncEncryptionAvailable()) return;
+  const target = sessionFile();
+  const temp = target + '.tmp';
+  await writeFile(temp, await safeStorage.encryptStringAsync(JSON.stringify(persisted)));
+  await rename(temp, target);
+}
+
+async function directoryRequest(route, { method = 'GET', data, authenticated = true, timeout = 15000 } = {}) {
+  const headers = { 'Accept': 'application/json' };
+  if (data) headers['Content-Type'] = 'application/json';
+  if (authenticated && persisted) headers.Authorization = 'Bearer ' + persisted.token;
+  const response = await fetch(new URL(API + route, dashboardOrigin()), {
+    method, headers, body: data && JSON.stringify(data), redirect: 'error',
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (response.status === 204) return;
+  const payload = await response.json();
+  if (response.status === 401 && authenticated) {
+    await disableProcessor();
+    uploads?.detach();
+    persisted = undefined;
+    closePanel();
+    await clearPanelSessions();
+    await rm(sessionFile(), { force: true });
+  }
+  if (!response.ok) throw new Error(payload.error ?? 'Nileframe request failed.');
+  return payload;
+}
+
+async function clearPanelSessions(keep = []) {
+  const cleanup = [];
+  for (const [key, panel] of partitions) {
+    if (keep.some(entry => entry.id === panel.id && entry.origin === panel.origin)) continue;
+    partitions.delete(key);
+    cleanup.push(panel.session.clearStorageData(), panel.session.clearCache());
+  }
+  await Promise.allSettled(cleanup);
+}
+
+function closePanel() {
+  uploadsVisible = false;
+  if (!panelView) return;
+  launcher.contentView.removeChildView(panelView);
+  panelView.webContents.close();
+  panelView = undefined;
+  activePanel = undefined;
+}
+
+function refresh() {
+  if (directoryRefresh && directoryRefresh.account === persisted) return directoryRefresh.task;
+  const task = refreshDirectory().finally(() => {
+    if (directoryRefresh?.task === task) directoryRefresh = undefined;
+  });
+  directoryRefresh = { account: persisted, task };
+  return task;
+}
+
+const hasUploadRole = entry => !entry.requiresLink && ['admin', 'superadmin'].includes(entry.role);
+
+async function refreshDirectory() {
+  if (!persisted) {
+    directory = [];
+    return { signedIn: false, panels: directory };
+  }
+  const account = persisted;
+  try {
+    const data = await directoryRequest('/panels');
+    if (persisted !== account) return { signedIn: Boolean(persisted), panels: directory };
+    const confirmed = data.panels.filter(item => validOrigin(item.origin));
+    const uploadPanels = confirmed.filter(hasUploadRole);
+    directory = [...confirmed, ...(data.pendingPanels ?? []).filter(item => validOrigin(item.origin))];
+    uploads?.reconcile(uploadPanels);
+    if (processor && !uploadPanels.some(item => item.id === processor.connection.id &&
+        item.origin === processor.connection.origin)) await disableProcessor();
+    if (activePanel && !confirmed.some(item => item.id === activePanel.id &&
+        item.origin === activePanel.origin)) closePanel();
+    await clearPanelSessions(confirmed);
+    const startupPanel = account.lastPanelId
+      ? confirmed.find(item => item.id === account.lastPanelId)
+      : confirmed.length === 1 ? confirmed[0] : undefined;
+    return { signedIn: true, panels: directory, startupPanelId: startupPanel?.id };
+  } catch (error) {
+    if (persisted) throw error;
+    return { signedIn: false, panels: directory };
+  }
+}
+
+async function signIn() {
+  if (signingIn) return signingIn;
+  signingIn = (async () => {
+    const grant = await waitForBrowser(shell.openExternal, dashboardOrigin());
+    const data = await directoryRequest('/desktop/session', {
+      method: 'POST', data: grant, authenticated: false,
+    });
+    if (!opaque(data.token) || typeof data.subject !== 'string') throw new Error('Invalid directory session.');
+    persisted = { ...data, origin: dashboardOrigin() };
+    await saveSession();
+    return refresh();
+  })().finally(() => { signingIn = undefined; });
+  return signingIn;
+}
+
+function layout() {
+  if (!panelView || !launcher) return;
+  const [width, height] = launcher.getContentSize();
+  panelView.setBounds({ x: 0, y: titleBarHeight, width, height: Math.max(0, height - titleBarHeight) });
+}
+
+function inside(url, origin) {
+  try {
+    return new URL(url).origin === origin;
+  } catch { return false; }
+}
+
+function showPanelsForDashboardLink(url) {
+  if (!inside(url, dashboardOrigin())) return false;
+  const target = new URL(url);
+  if (target.pathname !== '/' || target.searchParams.get('view') !== 'panels') return false;
+  if (launcher && !launcher.isDestroyed()) launcher.webContents.send('launcher:command', 'panels');
+  return true;
+}
+
+async function openingStep(operation, failure) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError' || error instanceof SyntaxError || error instanceof TypeError) {
+      throw new Error(failure);
+    }
+    throw error;
+  }
+}
+
+async function loadPanelPage(contents, url) {
+  const { promise: documentReady, resolve: markDocumentReady } = Promise.withResolvers();
+  let panelDocumentCommitted = false;
+  const onNavigate = (_event, address, status) => {
+    panelDocumentCommitted = status >= 200 && status < 600 && inside(address, url.origin);
+  };
+  const onDocumentReady = () => {
+    if (panelDocumentCommitted) markDocumentReady();
+  };
+  contents.on('did-navigate', onNavigate);
+  contents.on('dom-ready', onDocumentReady);
+  let timer;
+  try {
+    // The DOM can render while posters and other assets are still loading.
+    await Promise.race([
+      contents.loadURL(url.href),
+      documentReady,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('The panel page took too long to load. Try opening it again.')), 120_000);
+      }),
+    ]);
+    if (!panelDocumentCommitted || contents.isDestroyed() || !inside(contents.getURL(), url.origin)) {
+      throw new Error('The panel did not open at its configured address.');
+    }
+  } finally {
+    clearTimeout(timer);
+    contents.removeListener('did-navigate', onNavigate);
+    contents.removeListener('dom-ready', onDocumentReady);
+  }
+}
+
+async function openPanel(id) {
+  if (opening) throw new Error('A panel is already opening.');
+  const entry = directory.find(item => item.id === id);
+  const account = persisted;
+  if (!entry || !account || !validOrigin(entry.origin)) throw new Error('Panel access unavailable.');
+  if (entry.requiresLink) {
+    await shell.openExternal(new URL('/api/v1/web/start?action=link', entry.origin).href);
+    return null;
+  }
+  opening = true;
+  try {
+    const timeout = app.isPackaged ? 45_000 : 90_000;
+    const partition = 'nileframe-' + challenge(account.subject + ':' + entry.id + ':' + entry.origin);
+    const panelSession = session.fromPartition(partition);
+    panelSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    panelSession.setPermissionCheckHandler(() => false);
+    partitions.set(partition, { id: entry.id, origin: entry.origin, session: panelSession });
+    const endpoint = new URL(API + '/desktop/session', entry.origin).href;
+    const options = {
+      headers: { ...desktopHeaders, 'Content-Type': 'application/json' },
+      credentials: 'include', redirect: 'error',
+    };
+    const { nonce } = await openingStep(async () => {
+      const response = await panelSession.fetch(endpoint, { ...options, signal: AbortSignal.timeout(timeout) });
+      const binding = await response.json();
+      if (!response.ok || !opaque(binding.nonce)) throw new Error('This panel does not have a compatible connector.');
+      return binding;
+    }, 'Could not reach the panel to start sign-in. Try again.');
+    const verifier = secret();
+    const { code } = await openingStep(() => directoryRequest('/desktop/handoffs', {
+      method: 'POST', timeout, data: { installationId: id, challenge: challenge(nonce + '.' + verifier) },
+    }), 'The dashboard could not authorize the panel connection in time. Try again.');
+    if (!opaque(code)) throw new Error('Invalid panel handoff.');
+    const nextPath = await openingStep(async () => {
+      const exchange = await panelSession.fetch(endpoint, {
+        ...options, method: 'POST', body: JSON.stringify({ code, verifier }), signal: AbortSignal.timeout(timeout),
+      });
+      const payload = await exchange.json();
+      if (!exchange.ok || !['/', '/verify-login'].includes(payload.nextPath)) {
+        throw new Error(payload.error || 'The panel rejected the connection.');
+      }
+      return payload.nextPath;
+    }, 'The panel could not finish signing in. Try opening it again.');
+    const view = new WebContentsView({
+      webPreferences: {
+        partition,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+      },
+    });
+    const contents = view.webContents;
+    contents.setZoomMode('isolated');
+    contents.setWindowOpenHandler(({ url }) => {
+      if (!showPanelsForDashboardLink(url) && (inside(url, entry.origin) || inside(url, dashboardOrigin()))) {
+        void shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+    for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) {
+      contents.on(event, (request, details) => {
+        const url = request.url ?? details;
+        if (!inside(url, entry.origin)) {
+          request.preventDefault();
+          if (request.isMainFrame !== false && !showPanelsForDashboardLink(url) && inside(url, dashboardOrigin())) {
+            void shell.openExternal(url);
+          }
+        }
+      });
+    }
+    try {
+      await loadPanelPage(contents, new URL(nextPath, entry.origin));
+      if (launcher.isDestroyed()) throw new Error('The launcher was closed.');
+      if (persisted !== account || !directory.some(item => item.id === id &&
+          item.origin === entry.origin && !item.requiresLink)) {
+        throw new Error('Panel access changed while it was opening.');
+      }
+      closePanel();
+      launcher.contentView.addChildView(view);
+      panelView = view;
+      activePanel = { ...entry, session: panelSession, subject: account.subject };
+      layout();
+    } catch (error) {
+      if (panelView === view) closePanel();
+      else if (!contents.isDestroyed()) contents.close();
+      throw error;
+    }
+    if (account.lastPanelId !== id) {
+      account.lastPanelId = id;
+      await saveSession().catch(() => undefined);
+    }
+    void connectUploads().catch(() => undefined);
+    return entry.name;
+  } finally {
+    opening = false;
+  }
+}
+
+async function signOut() {
+  if (signingIn || opening || changingProcessor) throw new Error('Wait for the connection to finish.');
+  await disableProcessor();
+  uploads.detach();
+  closePanel();
+  await clearPanelSessions();
+  try { if (persisted) await directoryRequest('/desktop/session', { method: 'DELETE' }); }
+  finally {
+    persisted = undefined;
+    directory = [];
+    await rm(sessionFile(), { force: true });
+  }
+  return { signedIn: false, panels: [] };
+}
+
+async function requestPanel(connection, pathname, method = 'GET', data, timeout = 180_000) {
+  if (persisted?.subject !== connection.subject) throw new Error('Reconnect your Nileframe account.');
+  const headers = { ...desktopHeaders };
+  if (connection.accountId) headers['x-panel-account'] = connection.accountId;
+  if (data) headers['Content-Type'] = 'application/json';
+  const response = await connection.session.fetch(new URL(API + pathname, connection.origin).href, {
+    method, headers, body: data && JSON.stringify(data), redirect: 'error',
+    credentials: 'include', signal: AbortSignal.timeout(timeout),
+  });
+  if (response.status === 204) return;
+  const payload = await response.json();
+  if (!response.ok) {
+    const error = new Error(payload.error ?? 'The panel could not complete the request.');
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+async function connectUploads() {
+  const panel = activePanel;
+  if (!panel) throw new Error('Open a destination panel first.');
+  const account = persisted;
+  const caps = await requestPanel(panel, '/capabilities');
+  if (caps.protocol !== 1 || caps.installationId !== panel.id ||
+      !caps.upload || typeof caps.accountId !== 'string') {
+    throw new Error('This panel or account does not support desktop uploads.');
+  }
+  if (activePanel !== panel || persisted !== account) throw new Error('The selected panel changed.');
+  if (!directory.some(entry => entry.id === panel.id && entry.origin === panel.origin && hasUploadRole(entry))) {
+    throw new Error('Your access to this panel changed. Reopen the panel to confirm your permissions.');
+  }
+  const attached = uploads.attach({ ...panel, accountId: caps.accountId });
+  if (processor && !uploads.isAttached(processor.connection)) {
+    await disableProcessor();
+    if (!uploads.isAttached(attached)) throw new Error('The selected panel changed.');
+  }
+  return attached;
+}
+
+async function pickUploads(options) {
+  const connection = await connectUploads();
+  const folders = options.folders === true;
+  const pick = await dialog.showOpenDialog(launcher, {
+    properties: [folders ? 'openDirectory' : 'openFile', 'multiSelections'],
+    ...(folders ? {} : { filters: [
+      { name: 'Photos and videos', extensions: ['jpg','jpeg','png','mp4','mov','mkv','avi','webm','m4v'] },
+    ] }),
+  });
+  if (pick.canceled) return uploads.snapshot();
+  return uploads.enqueue(connection, pick.filePaths, {
+    folders, hidden: options.hidden === true, autoRegister: options.autoRegister !== false,
+    tags: Array.isArray(options.tags) ? options.tags.filter(value => typeof value === 'string').slice(0,24) : [],
+    albums: Array.isArray(options.albums) ? options.albums.filter(value => typeof value === 'string').slice(0,24) : [],
+  });
+}
+function processorEnabled(connection = activePanel) {
+  return Boolean(connection && processor?.ready && uploads.isAttached(processor.connection) &&
+    processor.connection.id === connection.id &&
+    processor.connection.origin === connection.origin &&
+    processor.connection.subject === connection.subject &&
+    (!connection.accountId || processor.connection.accountId === connection.accountId));
+}
+
+function notifyProcessor() {
+  if (launcher && !launcher.isDestroyed()) launcher.webContents.send('processor:changed', processorEnabled());
+}
+
+async function disableProcessor() {
+  const current = processor;
+  processor = undefined;
+  notifyProcessor();
+  if (!current) return;
+  await require('./processor-manager.cjs').stopProcessor(current.child);
+  await requestPanel(current.connection, '/processor/devices', 'DELETE', { id: current.device.id })
+    .catch(() => undefined);
+}
+
+async function setProcessor(enabled) {
+  if (changingProcessor) throw new Error('The processor is already changing state.');
+  changingProcessor = true;
+  try {
+    if (enabled !== true) {
+      await disableProcessor();
+      return false;
+    }
+    const connection = await connectUploads();
+    if (processorEnabled(connection)) return true;
+    await disableProcessor();
+    if (!uploads.isAttached(connection)) throw new Error('Reconnect to the panel to enable its processor.');
+    const device = await requestPanel(connection, '/processor/devices', 'POST', { name: 'Nileframe Desktop' });
+    try {
+      if (!uploads.isAttached(connection)) throw new Error('Reconnect to the panel to enable its processor.');
+      const { child, listening } = require('./processor-manager.cjs').startProcessor(connection, device);
+      const current = { child, connection, device, ready: false };
+      processor = current;
+      child.once('exit', () => {
+        if (processor !== current) return;
+        processor = undefined;
+        notifyProcessor();
+        void requestPanel(connection, '/processor/devices', 'DELETE', { id: device.id }).catch(() => undefined);
+      });
+      await listening;
+      if (processor !== current || !uploads.isAttached(connection)) {
+        throw new Error('Reconnect to the panel to enable its processor.');
+      }
+      current.ready = true;
+      notifyProcessor();
+      return true;
+    } catch (error) {
+      await disableProcessor();
+      await requestPanel(connection, '/processor/devices', 'DELETE', { id: device.id }).catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    changingProcessor = false;
+  }
+}
+
+function trustedHandler(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!launcher || event.sender !== launcher.webContents ||
+        event.senderFrame !== launcher.webContents.mainFrame ||
+        event.senderFrame.url !== launchUrl) throw new Error('Untrusted window.');
+    return handler(...args);
+  });
+}
+
+function configureLauncherMenu(window) {
+  window.setMenu(Menu.buildFromTemplate([{ label: 'Nileframe', submenu: [
+    { label: 'My Panels', accelerator: 'CommandOrControl+Shift+P', click: () => sendLauncherCommand('panels', true) },
+    { label: 'Uploads', accelerator: 'CommandOrControl+Shift+U', click: () => sendLauncherCommand('uploads') },
+    { label: 'Return to panel', click: () => activePanel && sendLauncherCommand('return') },
+    { type: 'separator' },
+    { label: 'Sign out', click: () => sendLauncherCommand('signout') },
+    { label: 'Exit Nileframe', click: () => app.quit() },
+  ] }, { label: 'View', submenu: viewMenuItems() }]));
+  window.setMenuBarVisibility(false);
+}
+
+function sendLauncherCommand(name, allowSignedOut = false) {
+  if (launcher && !launcher.isDestroyed() && !opening && (persisted || allowSignedOut)) {
+    launcher.webContents.send('launcher:command', name);
+  }
+}
+
+function visiblePanelContents() {
+  const contents = panelView?.webContents;
+  return uploadsVisible || opening || contents?.isDestroyed() ? undefined : contents;
+}
+
+function changeZoom(change) {
+  const contents = visiblePanelContents();
+  const current = contents ? contents.getZoomLevel() : workspaceZoom;
+  const level = change === 0 ? 0 : Math.max(-3, Math.min(4, current + change));
+  if (contents) {
+    contents.setZoomLevel(level);
+  } else {
+    workspaceZoom = level;
+    launcher?.webContents.send('launcher:zoom', 1.2 ** level);
+  }
+}
+
+function viewMenuItems() {
+  return [
+    { label: visiblePanelContents() ? 'Reload panel' : 'Reload launcher', accelerator: 'CommandOrControl+R',
+      click: () => (visiblePanelContents() ?? launcher?.webContents)?.reload() },
+    { type: 'separator' },
+    { label: 'Zoom in', accelerator: 'CommandOrControl+Plus', click: () => changeZoom(1) },
+    { label: 'Zoom out', accelerator: 'CommandOrControl+-', click: () => changeZoom(-1) },
+    { label: 'Actual size', accelerator: 'CommandOrControl+0', click: () => changeZoom(0) },
+    { type: 'separator' },
+    { label: launcher?.isFullScreen() ? 'Exit full screen' : 'Full screen', accelerator: 'F11',
+      click: () => launcher && !launcher.isDestroyed() && launcher.setFullScreen(!launcher.isFullScreen()) },
+    { label: 'Minimize window', click: () => launcher?.minimize() },
+  ];
+}
+
+function openViewMenu() {
+  const items = viewMenuItems();
+  if (persisted) {
+    items.push({ type: 'separator' },
+      { label: 'Return to panel', enabled: Boolean(activePanel && uploadsVisible),
+        click: () => sendLauncherCommand('return') },
+      { label: 'Sign out', click: () => sendLauncherCommand('signout') });
+  }
+  items.push({ type: 'separator' }, { label: 'Exit Nileframe', click: () => app.quit() });
+  Menu.buildFromTemplate(items).popup({ window: launcher });
+}
+
+function openThemeMenu() {
+  const items = Object.entries(themes).map(([theme, label]) => ({
+    label, type: 'radio', checked: nativeTheme.themeSource === theme,
+    click: () => {
+      try {
+        savePreference(themeFile(), theme);
+        nativeTheme.themeSource = theme;
+      } catch {
+        dialog.showErrorBox('Nileframe appearance', 'The theme could not be saved.');
+      }
+    },
+  }));
+  Menu.buildFromTemplate(items).popup({ window: launcher });
+}
+
+function titleBarColors() {
+  return nativeTheme.shouldUseDarkColors
+    ? { color: '#000000', symbolColor: '#f4f4f5', height: titleBarHeight }
+    : { color: '#ffffff', symbolColor: '#171717', height: titleBarHeight };
+}
+
+async function startLauncher() {
+  try { dashboardOrigin(); } catch (error) {
+    dialog.showErrorBox('Nileframe setup', error.message);
+    app.quit();
+    return;
+  }
+  const [theme, savedSize] = await Promise.all([
+    readFile(themeFile(), 'utf8').catch(() => 'system'), readWindowSize(), readSession(),
+  ]);
+  if (Object.hasOwn(themes, theme)) nativeTheme.themeSource = theme;
+  const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const width = Math.min(savedSize.width ?? 1250, workArea.width);
+  const height = Math.min(savedSize.height ?? Math.min(860, Math.floor(workArea.height * 0.94)), workArea.height);
+  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.nileframe.desktop');
+  launcher = new BrowserWindow({
+    title: 'Nileframe',
+    icon: path.join(__dirname, 'nileframe-transparent.png'),
+    width,
+    height,
+    x: workArea.x + Math.floor((workArea.width - width) / 2),
+    y: workArea.y + Math.floor((workArea.height - height) / 2),
+    backgroundColor: titleBarColors().color,
+    autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarColors(),
+    minWidth: Math.min(320, width),
+    minHeight: Math.min(360, height),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  configureLauncherMenu(launcher);
+  const updateTitleBar = () => launcher.setTitleBarOverlay(titleBarColors());
+  nativeTheme.on('updated', updateTitleBar);
+  launcher.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  launcher.webContents.on('will-navigate', event => event.preventDefault());
+  launcher.webContents.on('did-finish-load', () => launcher.webContents.send('launcher:zoom', 1.2 ** workspaceZoom));
+  uploads = createQueue({
+    app, safeStorage, currentSubject: () => persisted?.subject, requestPanel,
+    selectedProcessor: connection => processorEnabled(connection) ? processor.device.id : undefined,
+    publish: entries => {
+      if (uploadsVisible && launcher && !launcher.isDestroyed()) launcher.webContents.send('uploads:events', entries);
+    },
+  });
+  await uploads.restore();
+  trustedHandler('directory:list', refresh);
+  trustedHandler('directory:signin', signIn);
+  trustedHandler('directory:signout', signOut);
+  trustedHandler('panel:open', openPanel);
+  trustedHandler('panel:close', closePanel);
+  trustedHandler('launcher:view-menu', openViewMenu);
+  trustedHandler('launcher:theme-menu', openThemeMenu);
+  trustedHandler('panel:visible', visible => {
+    uploadsVisible = visible === false;
+    panelView?.setVisible(visible === true);
+  });
+  trustedHandler('uploads:list', () => {
+    void uploads.refreshProcessing().catch(() => undefined);
+    return uploads.snapshot();
+  });
+  trustedHandler('uploads:options', async () => ({
+    ...await requestPanel(await connectUploads(), '/albums'), processorEnabled: processorEnabled(),
+  }));
+  trustedHandler('uploads:add', pickUploads);
+  trustedHandler('uploads:retry', id => uploads.retry(id));
+  trustedHandler('uploads:register', id => uploads.registerNow(id));
+  trustedHandler('uploads:remove', id => uploads.remove(id));
+  trustedHandler('processor:set', setProcessor);
+  launcher.on('resize', layout);
+  launcher.contentView.on('bounds-changed', layout);
+  launcher.on('close', () => {
+    const { width: lastWidth, height: lastHeight } = launcher.getNormalBounds();
+    if (!savedSize.width || lastWidth !== width || lastHeight !== height) {
+      try { savePreference(windowSizeFile(), JSON.stringify({ width: lastWidth, height: lastHeight })); }
+      catch { /* An unavailable preference file must allow the window to close. */ }
+    }
+    closePanel();
+  });
+  const refreshTimer = setInterval(async () => {
+    if (!persisted || signingIn || opening || directoryRefresh) return;
+    const wasOpen = Boolean(activePanel);
+    const state = await refresh().catch(() => undefined);
+    if (state && (!state.signedIn || (wasOpen && !activePanel)) && !launcher.isDestroyed()) {
+      launcher.webContents.send('directory:changed', state);
+    }
+    if (uploadsVisible && launcher.isVisible() && !launcher.isMinimized()) {
+      void uploads.refreshProcessing().catch(() => undefined);
+    }
+  }, 60_000);
+  refreshTimer.unref();
+  launcher.once('closed', () => {
+    clearInterval(refreshTimer);
+    nativeTheme.off('updated', updateTitleBar);
+  });
+  await launcher.loadFile(launchPath);
+}
+
+// Keep one owner of the encrypted queue and local processor per Windows profile.
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (!launcher || launcher.isDestroyed()) return;
+    if (launcher.isMinimized()) launcher.restore();
+    launcher.show();
+    launcher.focus();
+  });
+  void app.whenReady().then(startLauncher).catch(error => {
+    dialog.showErrorBox('Nileframe could not start', error.message);
+    app.quit();
+  });
+} else {
+  app.quit();
+}
+
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', event => {
+  if (processor) {
+    event.preventDefault();
+    void disableProcessor().finally(() => app.quit());
+  }
+});

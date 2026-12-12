@@ -12,7 +12,8 @@ const config: Config = {
   coverageProvider: 'v8',
   testEnvironment: 'jsdom',
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
+  testPathIgnorePatterns: ['<rootDir>/desktop/test/', '<rootDir>/workers/[^/]+/test/'],
 };
  
-// createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async
+// next/jest loads the Next.js config asynchronously.
 export default createJestConfig(config);

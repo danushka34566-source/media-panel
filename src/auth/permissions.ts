@@ -8,6 +8,7 @@ export type AuthCapability =
   | 'upload'
   | 'manage-users'
   | 'manage-admins'
+  | 'manage-integrations'
   | 'manage-configuration'
   | 'delete';
 
@@ -20,6 +21,7 @@ const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<AuthCapability>> = {
     'edit',
     'upload',
     'manage-users',
+    'manage-integrations',
   ]),
   superadmin: new Set([
     'view',
@@ -29,6 +31,7 @@ const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<AuthCapability>> = {
     'upload',
     'manage-users',
     'manage-admins',
+    'manage-integrations',
     'manage-configuration',
     'delete',
   ]),

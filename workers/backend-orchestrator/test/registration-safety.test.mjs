@@ -236,7 +236,7 @@ test('video processing claims the oldest pending upload first', () => {
   const claimEnd = workerSource.indexOf('const getProcessorJobs', claimStart);
   const source = workerSource.slice(claimStart, claimEnd);
 
-  assert.match(source, /ORDER BY created_at ASC, id ASC/);
+  assert.match(source, /ORDER BY m\.created_at ASC, m\.id ASC/);
   assert.doesNotMatch(source, /created_at DESC/);
 });
 
@@ -752,18 +752,31 @@ test('HLS reconciliation is bounded and requires canonical delivery URLs', () =>
   assert.match(source, /hls_verified_at/);
 });
 
-test('canonical processor uploads keep the media ID and plain mp4 name', () => {
+test('canonical processor uploads preserve the registered source path', () => {
   assert.equal(isAllowedProcessorUploadKey(
     'uploads/folder/123456789012.mp4',
-    '123456789012',
+    'uploads/folder/123456789012.avi',
+    'avi',
+  ), true);
+  const folder = 'desktop/9381d24e-8810-4f99-a777-b5cfae00c233';
+  const name = '9381d24e88104f99a777b5cfae00c233';
+  const source = `${folder}/${name}.avi`;
+  assert.equal(isAllowedProcessorUploadKey(`${folder}/${name}.mp4`, source, 'avi'), true);
+  assert.equal(isAllowedProcessorUploadKey(`${folder}/${name}-converted.mp4`, source, 'avi'), false);
+  assert.equal(isAllowedProcessorUploadKey(`${name}.mp4`, source, 'avi'), false);
+  assert.equal(isAllowedProcessorUploadKey(`${folder}/${name}.mp4`, `${folder}/${name}.mp4`, 'mp4'), false);
+});
+
+test('processor derivatives keep the registered source basename', () => {
+  const source = 'desktop/upload/registered-video.avi';
+  assert.equal(isAllowedProcessorUploadKey(
+    'registered-video-stream.mp4', source, 'avi',
   ), true);
   assert.equal(isAllowedProcessorUploadKey(
-    'uploads/folder/123456789012-converted.mp4',
-    '123456789012',
-  ), false);
+    'registered-video-hls-720p.m3u8', source, 'avi',
+  ), true);
   assert.equal(isAllowedProcessorUploadKey(
-    'uploads/folder/other.mp4',
-    '123456789012',
+    'different-video-stream.mp4', source, 'avi',
   ), false);
 });
 

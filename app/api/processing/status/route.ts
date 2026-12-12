@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSessionAuthorized } from '@/auth/api';
-import { getProcessingConnectionSettingsSafe } from '@/processing/connection-settings';
+import { getProcessingTransport, processingRequest } from '@/processing/transport';
 import { saveLatestBackendStatusSnapshot } from '@/admin/stats/backend-status-store';
 
 export const dynamic = 'force-dynamic';
@@ -34,30 +34,17 @@ export async function GET(request: NextRequest) {
   if (!await isSessionAuthorized('edit')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl ||
-    !connection.orchestratorSharedSecret) {
-    return NextResponse.json({ configured: false });
-  }
   try {
+    const transport = await getProcessingTransport();
+    if (!transport.ready) return NextResponse.json({ configured: false, mode: transport.mode });
     const rawQueueLimit = Number(request.nextUrl.searchParams.get('queueLimit'));
     const queueLimit = Number.isFinite(rawQueueLimit)
       ? Math.min(Math.max(Math.round(rawQueueLimit), 1), 5_000)
       : undefined;
-    const statusUrl = new URL(
-      `${connection.orchestratorBaseUrl.replace(/\/+$/, '')}/status`,
-    );
-    if (queueLimit) { statusUrl.searchParams.set('queueLimit', String(queueLimit)); }
-    const response = await fetch(
-      statusUrl,
-      {
-        headers: {
-          Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
-      },
-    );
+    const path = queueLimit ? `/status?queueLimit=${queueLimit}` : '/status';
+    const response = await processingRequest(transport, path, {
+      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+    });
     const data = await response.json().catch(() => ({}));
     if (response.ok) {
       await saveLatestBackendStatusSnapshot(data);
@@ -67,6 +54,7 @@ export async function GET(request: NextRequest) {
         ? {
           configured: true,
           connected: true,
+          mode: transport.mode,
           checkedAt: new Date().toISOString(),
           ...data,
         }

@@ -199,42 +199,40 @@ html {
 }
 /* Baseline Grid */
 @utility space-y-baseline {
-  @apply
-    space-y-[1.1875rem] md:space-y-[1.25rem]
+  @apply space-y-[var(--text-sm--line-height)];
 }
 @utility gap-y-baseline {
-  @apply
-    gap-y-[1.1875rem] md:gap-y-[1.25rem]
+  row-gap: var(--text-sm--line-height);
 }
 @utility gap-baseline {
-  @apply
-    gap-[1.1875rem] md:gap-[1.25rem]
+  gap: var(--text-sm--line-height);
 }
 @utility h-baseline {
-  @apply
-    h-[1.1875rem] md:h-[1.25rem]
+  height: var(--text-sm--line-height);
 }
 @utility max-h-baseline {
-  @apply
-    max-h-[1.1875rem] md:max-h-[1.25rem]
+  max-height: var(--text-sm--line-height);
 }
 @utility -mt-baseline {
-  @apply
-    -mt-[1.1875rem] md:-mt-[1.25rem]
+  margin-top: calc(-1 * var(--text-sm--line-height));
 }
 @utility bg-baseline-grid {
-  @apply
-    bg-[repeating-linear-gradient(to_bottom,#eee,#eee_1px,transparent_1px,transparent_1.1875rem)]
-    md:bg-[repeating-linear-gradient(to_bottom,#eee,#eee_1px,transparent_1px,transparent_1.25rem)]
-    dark:bg-[repeating-linear-gradient(to_bottom,#222,#222_1px,transparent_1px,transparent_1.1875rem)]
-    dark:md:bg-[repeating-linear-gradient(to_bottom,#222,#222_1px,transparent_1px,transparent_1.25rem)]
+  --baseline-grid-color: #eee;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--baseline-grid-color) 0 1px,
+    transparent 1px var(--text-sm--line-height)
+  );
+  @variant dark {
+    --baseline-grid-color: #222;
+  }
 }
 
 @layer base {
   /* Core */
   body {
     @apply
-      font-mono text-sm md:text-base bg-main text-main
+      font-mono text-sm bg-main text-main
   }
   /* Forms */
   label {
@@ -258,10 +256,7 @@ html {
     @apply
       text-[1rem] /* Prevent iOS auto-zoom behavior */
       read-only:cursor-default
-      appearance-none focus:outline-none focus:ring-0
-      focus-visible:outline-1 focus-visible:-outline-offset-1
-      focus-visible:outline-gray-400/60
-      dark:focus-visible:outline-gray-600
+      appearance-none
   }
   input[type=text], input[type=email], input[type=password], select {
     @apply
@@ -304,15 +299,11 @@ html {
   }
   .error {
     @apply
-      outline-2 outline-red-500! dark:outline-red-400!
+      border-red-500! dark:border-red-400!
   }
   button, .button {
     @apply
       cursor-pointer
-      outline-none
-      focus-visible:outline-1 focus-visible:-outline-offset-1
-      focus-visible:outline-gray-400/60
-      dark:focus-visible:outline-gray-600
       hover:no-underline
       inline-flex gap-2 items-center
       px-3
@@ -364,6 +355,22 @@ html {
   html {
     @apply font-sans;
   }
+
+  :where(button, input, textarea, select, [role='button'], [role='tab'], [role='combobox'],
+    [role='textbox'], [role='menu'], [role='menuitem'], [role='menuitemcheckbox'],
+    [role='menuitemradio'], [role='option'], [contenteditable='true']):focus,
+  :where(button, input, textarea)[aria-invalid='true'] {
+    outline: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    --tw-inset-ring-shadow: 0 0 #0000 !important;
+  }
+}
+
+:where(button, input, textarea, select, [role='button'], [role='tab'],
+  [role='combobox'], [role='textbox'], [contenteditable='true']):focus-visible {
+  --control-focus-tint: color-mix(in srgb, currentColor 9%, transparent);
+  background-image: linear-gradient(var(--control-focus-tint), var(--control-focus-tint));
 }
 
 @layer components {
@@ -374,11 +381,19 @@ html {
   body:has(.auth-flow-page) [data-page-content] {
     min-height: 0 !important;
   }
-  .auth-flow-page,
-  .auth-flow-page * {
+  .auth-flow-page:not(.auth-entry-page),
+  .auth-flow-page:not(.auth-entry-page) * {
     font-family: var(--font-mono) !important;
   }
-  .auth-flow-card h1 {
+  .auth-entry-page,
+  .auth-entry-page * {
+    font-family: var(--font-mono) !important;
+  }
+  .auth-entry-page .auth-entry-form h1 {
+    font-family: var(--font-auth-heading), Arial, sans-serif !important;
+  }
+  .auth-flow-card h1,
+  .auth-flow-card .auth-brand * {
     font-family: var(--font-sans), Arial, sans-serif !important;
   }
   .component-surface {
@@ -398,7 +413,8 @@ html {
       text-black bg-neutral-200/95 rounded-lg
   }
   .auth-flow-card {
-    @apply bg-content border-medium shadow-sm rounded-lg text-main;
+    @apply bg-main border-medium shadow-none rounded-2xl text-main;
+    outline: none !important;
     overflow: visible;
     max-height: none;
   }
@@ -413,7 +429,7 @@ html {
   .auth-flow-card input[type=email],
   .auth-flow-card input[type=password] {
     border-radius: 0.5rem;
-    min-height: 2.25rem;
+    min-height: 2.5rem;
     @apply bg-main border-medium;
     font-size: 0.875rem;
   }
@@ -421,7 +437,7 @@ html {
     @apply bg-main border-gray-400/25 dark:border-gray-800;
   }
   .auth-flow-card button.auth-flow-button {
-    min-height: 2.25rem;
+    min-height: 2.5rem;
     border-radius: 0.5rem;
     @apply bg-dim border-medium text-main hover:bg-medium;
     font-size: 0.875rem;
@@ -431,6 +447,18 @@ html {
   .auth-flow-card button.auth-flow-button:disabled {
     @apply text-main;
     opacity: 0.58;
+  }
+  .auth-flow-card button.auth-flow-primary {
+    @apply bg-gray-900 text-white dark:bg-gray-100 dark:text-black;
+    border-color: transparent;
+  }
+  .auth-flow-card button.auth-flow-primary:hover:not(:disabled) {
+    @apply bg-gray-800 dark:bg-gray-200;
+  }
+  @media (width < 40rem) {
+    .auth-flow-card input:is([type='text'], [type='email'], [type='password']) {
+      font-size: 1rem;
+    }
   }
   .auth-flow-card button.auth-method-link {
     padding: 0;
@@ -442,6 +470,65 @@ html {
   }
 }
 
+body:has(.auth-entry-page) { background: #fff; }
+html.dark body:has(.auth-entry-page) { background: #0a0a0a; }
+
+body:has(.auth-entry-page) [data-site-layout] {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.auth-entry-page {
+  color: var(--foreground);
+  gap: 1.25rem;
+}
+
+.auth-entry-form {
+  display: flex;
+  width: 100%;
+  max-width: 22rem;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.auth-entry-form :is(h1, .auth-brand) { color: var(--foreground); }
+.auth-entry-form h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.auth-entry-form .auth-brand svg { width: 3rem; height: 2.57rem; }
+.auth-entry-form h1 ~ p { color: var(--muted-foreground); font-size: .8125rem; }
+.auth-entry-form h1 ~ p a { color: var(--foreground); }
+.auth-entry-form [data-slot='field-label'] {
+  color: var(--foreground);
+  font-size: .8125rem;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.auth-entry-form [data-slot='input'] {
+  height: 2rem;
+  min-height: 2rem;
+  padding-block: .25rem;
+  background-color: transparent;
+}
+.auth-entry-form [data-slot='button'] {
+  min-height: 2rem;
+  padding-block: .25rem;
+}
+
+.auth-legal-notice {
+  margin: 0;
+  font-size: .75rem;
+  line-height: 1.7;
+}
+
+@media (width < 40rem) {
+  .auth-entry-page { padding: 1.25rem; }
+  .auth-entry-form [data-slot='input'] { font-size: 1rem; }
+}
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);
@@ -573,6 +660,20 @@ html {
   transform: translateX(0);
 }
 
+.switcher-dividers > :not(:last-child) {
+  position: relative;
+}
+
+.switcher-dividers > :not(:last-child)::after {
+  @apply bg-gray-400/25 dark:bg-gray-800;
+  position: absolute;
+  pointer-events: none;
+  content: '';
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 1px;
+}
+
 @keyframes site-header-enter {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -594,6 +695,7 @@ html {
 .site-header-avatar-chevron { width: 13px; opacity: 0; }
 .site-header-avatar[data-avatar-ready="true"]::before,
 .site-header-avatar[data-avatar-ready="true"] .site-header-avatar-chevron { opacity: 1; }
+.site-header-avatar:is(:focus, [aria-expanded="true"])::before { opacity: 0; }
 .site-header-avatar-directions[data-open="true"] { transform: translateY(-13px); }
 
 @keyframes site-header-avatar-expand {

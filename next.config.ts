@@ -38,17 +38,19 @@ const IMAGE_QUALITY =
     : 75;
 
 const buildWorkers = Number(process.env.MEDIA_PANEL_BUILD_WORKERS);
-const turbopackMemoryBytes = Number(process.env.MEDIA_PANEL_TURBOPACK_MEMORY_MB) * 1024 ** 2;
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Auth.js must use the same origin for authorization and token exchange.
+  skipProxyUrlNormalize: true,
+  // Jest runs CommonJS tests, while sanitize-html loads these ESM modules.
+  transpilePackages: process.env.NODE_ENV === 'test'
+    ? ['htmlparser2', 'domelementtype', 'domhandler', 'dom-serializer', 'domutils', 'entities']
+    : undefined,
   experimental: {
     ...(Number.isSafeInteger(buildWorkers) && buildWorkers > 0 && {
       cpus: buildWorkers,
       staticGenerationMaxConcurrency: buildWorkers,
-    }),
-    ...(Number.isSafeInteger(turbopackMemoryBytes) && turbopackMemoryBytes > 0 && {
-      turbopackMemoryLimit: turbopackMemoryBytes,
     }),
   },
   async redirects() {

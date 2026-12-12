@@ -4,15 +4,15 @@ import path from 'node:path';
 import { createWriteStream, existsSync, promises as fs } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import ffmpeg from 'fluent-ffmpeg';
-import ffmpegStatic from 'ffmpeg-static';
-import ffprobeStatic from 'ffprobe-static';
+import ffmpeg, { stopVideoTools } from './video-tooling.js';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
 import { MOBILE_COMPATIBILITY_ENCODING, getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsFaststartStream, needsCompatibilityStream, } from './compatibility-stream.js';
 import { getMp4MetadataPlacement } from './mp4-faststart.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
 import { getFfmpegProgressPercent, } from './progress.js';
-const BACKEND_ORCHESTRATOR_BASE_URL = process.env.BACKEND_ORCHESTRATOR_BASE_URL ?? '';
+const BACKEND_ORCHESTRATOR_BASE_URL = process.env.MEDIA_PANEL_BASE_URL?.trim()
+    ? `${process.env.MEDIA_PANEL_BASE_URL.trim().replace(/\/+$/, '')}/api/v1/processor`
+    : process.env.BACKEND_ORCHESTRATOR_BASE_URL ?? '';
 const BACKEND_PROCESSOR_SHARED_SECRET = process.env.BACKEND_PROCESSOR_SHARED_SECRET ?? '';
 let POLL_INTERVAL_MS = 15_000;
 let IDLE_INTERVAL_MS = 30_000;
@@ -36,18 +36,6 @@ const log = (event, details) => {
     }
     console.log(`[${timestamp}] ${event}`, details);
 };
-const ffmpegPath = typeof ffmpegStatic === 'string'
-    ? ffmpegStatic
-    : null;
-if (ffmpegPath && existsSync(ffmpegPath)) {
-    ffmpeg.setFfmpegPath(ffmpegPath);
-}
-const ffprobePath = typeof ffprobeStatic === 'string'
-    ? ffprobeStatic
-    : ffprobeStatic.path;
-if (ffprobePath && existsSync(ffprobePath)) {
-    ffmpeg.setFfprobePath(ffprobePath);
-}
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeBaseUrl = (value) => {
     const trimmed = value.trim();
@@ -73,10 +61,13 @@ const orchestratorRequest = async (pathname, init) => {
         ...init,
         headers: {
             Authorization: `Bearer ${BACKEND_PROCESSOR_SHARED_SECRET}`,
+            ...(activeJobForShutdown && { 'X-Processor-Job': activeJobForShutdown.photoId }),
             ...(init?.headers ?? {}),
         },
     });
     if (!response.ok) {
+        if (response.status === 401 && process.env.NILEFRAME_DESKTOP_PROCESSOR === '1')
+            process.exit(75);
         const text = await response.text();
         throw new Error(text || `Orchestrator request failed: ${pathname}`);
     }
@@ -484,6 +475,7 @@ const handleProcessorShutdown = async (signal) => {
         return;
     }
     shutdownStarted = true;
+    stopVideoTools();
     log('processor:interrupted', {
         signal,
         photoId: activeJobForShutdown?.photoId,
@@ -495,6 +487,13 @@ const handleProcessorShutdown = async (signal) => {
 };
 process.once('SIGINT', () => { void handleProcessorShutdown('SIGINT'); });
 process.once('SIGTERM', () => { void handleProcessorShutdown('SIGTERM'); });
+if (process.send) {
+    process.once('disconnect', () => { void handleProcessorShutdown('desktop disconnected'); });
+    process.on('message', message => {
+        if (message === 'shutdown')
+            void handleProcessorShutdown('desktop disabled');
+    });
+}
 const heartbeatJob = async (job, note) => orchestratorRequest('/jobs/heartbeat', {
     method: 'POST',
     headers: {
@@ -812,11 +811,20 @@ const runRegistrationLoop = async () => {
     }
 };
 const main = async () => {
+    const ffmpegPath = process.env.FFMPEG_PATH ?? (await import('ffmpeg-static')).default;
+    const ffprobeBinary = process.env.FFPROBE_PATH ?? (await import('ffprobe-static')).default;
+    const ffprobePath = typeof ffprobeBinary === 'string' ? ffprobeBinary : ffprobeBinary.path;
+    if (typeof ffmpegPath === 'string' && ffmpegPath && existsSync(ffmpegPath)) {
+        ffmpeg.setFfmpegPath(ffmpegPath);
+    }
+    if (ffprobePath && existsSync(ffprobePath))
+        ffmpeg.setFfprobePath(ffprobePath);
     if (!await loadRuntimeConfig()) {
         throw new Error('Unable to authenticate with the Backend Orchestrator; ' +
             'check BACKEND_ORCHESTRATOR_BASE_URL and BACKEND_PROCESSOR_SHARED_SECRET');
     }
     await sendProcessorPresence().catch(() => undefined);
+    process.send?.('ready');
     const presence = setInterval(() => {
         void sendProcessorPresence().catch(error => log('presence:error', {
             error: error instanceof Error ? error.message : String(error),

@@ -35,6 +35,7 @@ import {
   completeProfileEmailChange,
   deleteUser,
   findUserByEmail,
+  findUserByIdentifier,
   findUserById,
   getAllUsers,
   getUserFavoriteMediaIds,
@@ -44,7 +45,7 @@ import {
   searchUsers,
   isUserFavorite,
   setUserFavorite,
-  hasActiveSuperAdmin,
+  hasSuperAdmin,
   AUTH_USERS_CACHE_TAG,
   isEmail,
   isStrongPassword,
@@ -88,6 +89,8 @@ import {
   beginGoogleSuperAdminSetup,
   clearGoogleSuperAdminSetup,
 } from './google-setup';
+import { formProfileName } from './profile-name';
+import { announcePanelSetupCode, verifyPanelSetupCode } from './panel-setup-code';
 import {
   GOOGLE_LINK_CALLBACK, beginGoogleAccountLink, clearGoogleAccountLink,
 } from './google-link';
@@ -259,21 +262,23 @@ export const setupSuperAdminAction = async (
   formData: FormData,
 ) => {
   try {
-    const name = formValue(formData, 'name');
+    if (await hasSuperAdmin()) redirect(PATH_SIGN_IN);
+    const profile = formProfileName(formData);
     const email = formValue(formData, 'email');
     const username = formValue(formData, 'username');
     const password = formValue(formData, 'password');
     const confirmPassword = formValue(formData, 'confirmPassword');
-    if (!name || !email || !password) {
-      return 'Name, email, and password are required';
+    if (!profile || !email || !username || !password) {
+      return 'First name, last name, email, username and password are required';
     }
     if (!isEmail(email)) { return 'Enter a valid email address'; }
-    if (username && !isUsername(username)) { return 'Enter a valid username'; }
+    if (!isUsername(username)) { return 'Enter a valid username'; }
     if (!isStrongPassword(password)) {
       return 'Use 8+ characters with uppercase, lowercase, and a number';
     }
     if (password !== confirmPassword) { return 'Passwords do not match'; }
-    await createInitialSuperAdmin({ name, email, username, password });
+    if (!await verifyPanelSetupCode(formValue(formData, 'setupCode'))) { return 'Check the setup code and try again'; }
+    await createInitialSuperAdmin({ ...profile, email, username, password });
     await signIn('credentials', {
       email,
       password,
@@ -288,8 +293,33 @@ export const setupSuperAdminAction = async (
   }
 };
 
-export const getSetupRequiredAction = async () =>
-  isLocalAuthBypassEnabled() ? false : !(await hasActiveSuperAdmin());
+export const getSetupRequiredAction = async () => {
+  if (isLocalAuthBypassEnabled() || await hasSuperAdmin()) return false;
+  await announcePanelSetupCode();
+  return true;
+};
+
+export const checkPanelSetupFieldAction = async (field: 'email' | 'username', value: string) => {
+  if (await hasSuperAdmin()) return 'Media Panel setup is complete';
+  return accountFieldError(field, value);
+};
+
+export const checkRegistrationFieldAction = async (field: 'email' | 'username', value: string) => {
+  const access = await getPageAccessForAuthorization();
+  if (!access.hasSuperAdmin || !access.siteAccess.newRegistrationsEnabled) return 'New account registrations are disabled';
+  return accountFieldError(field, value);
+};
+
+async function accountFieldError(field: 'email' | 'username', value: string) {
+  if (typeof value !== 'string' || value.length > 254) return 'Enter a valid value';
+  const candidate = value.trim();
+  if (field === 'email') {
+    if (!isEmail(candidate)) return 'Enter a valid email address';
+    return await findUserByEmail(candidate) ? 'This email is already registered' : null;
+  }
+  if (field !== 'username' || !isUsername(candidate)) return 'Enter a valid username';
+  return await findUserByIdentifier(candidate) ? 'This username is already used' : null;
+}
 
 export const getMediaDisplayPreferencesAction = async () => {
   if (isLocalAuthBypassEnabled()) {
@@ -360,16 +390,16 @@ export const signUpAction = async (
 ) => {
   try {
     const pageAccess = await getPageAccessForAuthorization();
-    if (!pageAccess.hasActiveSuperAdmin) { redirect(PATH_SETUP); }
+    if (!pageAccess.hasSuperAdmin) { redirect(PATH_SETUP); }
     if (!pageAccess.siteAccess.newRegistrationsEnabled) {
       return 'New account registrations are disabled';
     }
-    const name = formValue(formData, 'name');
+    const profile = formProfileName(formData);
     const email = formValue(formData, 'email').toLowerCase();
     const username = formValue(formData, 'username');
     const password = formValue(formData, 'password');
-    if (!name || !email || !username || !password) {
-      return 'Name, email, username and password are required';
+    if (!profile || !email || !username || !password) {
+      return 'First name, last name, email, username and password are required';
     }
     if (!isEmail(email)) { return 'Enter a valid email address'; }
     if (!isUsername(username)) {
@@ -378,8 +408,12 @@ export const signUpAction = async (
     if (!isStrongPassword(password)) {
       return 'Use 8+ characters with uppercase, lowercase and a number';
     }
-
-    const user = await createUser({ name, email, username, password });
+    if (formData.has('confirmPassword') && password !== formValue(formData, 'confirmPassword')) {
+      return 'Passwords do not match';
+    }
+    const availabilityError = await accountFieldError('email', email) || await accountFieldError('username', username);
+    if (availabilityError) return availabilityError;
+    const user = await createUser({ ...profile, email, username, password });
     let deliverySucceeded = false;
     try {
       const code = await createVerificationCode(user.id, user.email, 'signup');
@@ -410,7 +444,7 @@ export const verifyEmailAction = async (
   formData: FormData,
 ) => {
   try {
-    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+    if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     const code = formValue(formData, 'code');
     const userId = await verifyCode(email, code, 'signup');
@@ -432,7 +466,7 @@ export const resendSignUpVerificationAction = async (
   formData: FormData,
 ) => {
   try {
-    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+    if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     if (!isEmail(email)) { return 'Enter a valid email address'; }
     // Lookup and delivery happen after the same public response for all emails.
@@ -464,7 +498,7 @@ export const requestPasswordResetAction = async (
   formData: FormData,
 ) => {
   try {
-    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+    if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     if (!isEmail(email)) { return 'Enter a valid email address'; }
     const user = await findUserByEmail(email);
@@ -489,7 +523,7 @@ export const confirmPasswordResetAction = async (
   formData: FormData,
 ) => {
   try {
-    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+    if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     const code = formValue(formData, 'code');
     const password = formValue(formData, 'password');
@@ -517,9 +551,10 @@ export const signInWithGoogleAction = async (formData: FormData) => {
   await signIn('google', { redirectTo: callbackUrl });
 };
 
-export const setupWithGoogleAction = async () => {
+export const setupWithGoogleAction = async (_prev: string | undefined, formData: FormData) => {
   requireGoogleAuth();
-  if (await hasActiveSuperAdmin()) { redirect(PATH_SIGN_IN); }
+  if (await hasSuperAdmin()) { redirect(PATH_SIGN_IN); }
+  if (!await verifyPanelSetupCode(formValue(formData, 'setupCode'))) { return 'Check the setup code and try again'; }
   await beginGoogleSuperAdminSetup();
   try {
     await signIn('google', { redirectTo: PATH_ROOT });
@@ -790,7 +825,7 @@ const runAdminUserMutation = async (
 export const saveUserAction = async (formData: FormData) =>
   runAdminUserMutation('save', async actor => {
     const id = formValue(formData, 'id');
-    const name = formValue(formData, 'name');
+    const profile = formProfileName(formData);
     const email = formValue(formData, 'email').toLowerCase();
     const username = formValue(formData, 'username');
     const password = formValue(formData, 'password');
@@ -805,7 +840,7 @@ export const saveUserAction = async (formData: FormData) =>
         return 'Enter a valid Sri Lankan mobile number';
       }
     }
-    if (!name || !email) { return 'Name and email are required'; }
+    if (!profile || !email) { return 'First name, last name and email are required'; }
     if (!isUserRole(role)) { return 'Invalid role'; }
     if (status !== 'active' && status !== 'disabled') {
       return 'Invalid account status';
@@ -825,7 +860,7 @@ export const saveUserAction = async (formData: FormData) =>
       }
       const mobileChanged = existingUser.mobileNumber !== (mobileNumber || undefined);
       await updateUser(id, {
-        ...(name !== existingUser.name && { name }),
+        ...((profile.firstName !== existingUser.firstName || profile.lastName !== existingUser.lastName) && profile),
         email,
         username,
         role,
@@ -841,7 +876,7 @@ export const saveUserAction = async (formData: FormData) =>
       }
       if (!password) { return 'Password is required for new users'; }
       await createUser({
-        name,
+        ...profile,
         email,
         username,
         password,
@@ -944,12 +979,12 @@ export const saveProfileAction = async (
   try {
     const user = await getCurrentUser();
     if (!user) { return 'Profile is only available for database users'; }
-    const name = formValue(formData, 'name');
+    const profile = formProfileName(formData);
     const email = formValue(formData, 'email').toLowerCase();
     const username = formValue(formData, 'username');
     const profileImageUrl = formValue(formData, 'profileImageUrl');
     const password = formValue(formData, 'password');
-    if (!name || !email) { return 'Name and email are required'; }
+    if (!profile || !email) { return 'First name, last name and email are required'; }
     if (!isEmail(email)) { return 'Enter a valid email address'; }
     if (username && !isUsername(username)) { return 'Invalid username'; }
     if (password && !isStrongPassword(password)) {
@@ -961,7 +996,7 @@ export const saveProfileAction = async (
       if (error) { return error; }
     }
     await updateUser(user.id, {
-      ...(name !== user.name && { name }),
+      ...((profile.firstName !== user.firstName || profile.lastName !== user.lastName) && profile),
       username,
       ...(!user.googleLinked && {
         profileImageUrl: profileImageUrl || null,

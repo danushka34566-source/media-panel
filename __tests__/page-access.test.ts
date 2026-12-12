@@ -5,8 +5,8 @@ jest.mock('../src/platforms/postgres', () => ({
   query: (...args: unknown[]) => mockQuery(...args),
 }));
 jest.mock('../src/auth/users', () => ({
-  ACTIVE_SUPERADMIN_EXISTS_SQL: 'EXISTS (SELECT 1 FROM auth_users)',
-  hasActiveSuperAdmin: () => mockHasAdmin(),
+  SUPERADMIN_EXISTS_SQL: 'EXISTS (SELECT 1 FROM auth_users)',
+  hasSuperAdmin: () => mockHasAdmin(),
 }));
 
 let access: typeof import('../src/auth/site-access');
@@ -34,10 +34,10 @@ it('uses the setup check from this request without sharing it with another reque
     }),
   ]);
   expect(installed).toMatchObject({
-    hasActiveSuperAdmin: true, siteAccess: { siteVisibility: 'private' },
+    hasSuperAdmin: true, siteAccess: { siteVisibility: 'private' },
   });
   expect(uninstalled).toMatchObject({
-    hasActiveSuperAdmin: false, siteAccess: { siteVisibility: 'private' },
+    hasSuperAdmin: false, siteAccess: { siteVisibility: 'private' },
   });
   expect(mockQuery).toHaveBeenCalledTimes(1);
   expect(mockHasAdmin).not.toHaveBeenCalled();
@@ -58,7 +58,7 @@ it('shares one cold read and checks setup again when the policy is cached', asyn
   ]);
   expect(first).toEqual(second);
   expect(first).toMatchObject({
-    hasActiveSuperAdmin: true,
+    hasSuperAdmin: true,
     siteAccess: { siteVisibility: 'private', newRegistrationsEnabled: false },
   });
   expect(mockQuery).toHaveBeenCalledTimes(1);
@@ -70,7 +70,7 @@ it('shares one cold read and checks setup again when the policy is cached', asyn
   expect(mockQuery).toHaveBeenCalledTimes(1);
 
   mockHasAdmin.mockResolvedValueOnce(false);
-  await expect(access.getPageAccessForAuthorization()).resolves.toMatchObject({ hasActiveSuperAdmin: false });
+  await expect(access.getPageAccessForAuthorization()).resolves.toMatchObject({ hasSuperAdmin: false });
   expect(mockHasAdmin).toHaveBeenCalledTimes(2);
 });
 
@@ -78,7 +78,7 @@ it('checks setup when the combined read finds a missing table', async () => {
   mockQuery.mockRejectedValueOnce({ code: '42P01' });
   mockHasAdmin.mockResolvedValueOnce(false);
   await expect(access.getPageAccessForAuthorization()).resolves.toMatchObject({
-    hasActiveSuperAdmin: false,
+    hasSuperAdmin: false,
   });
   expect(mockHasAdmin).toHaveBeenCalledTimes(1);
   expect(mockQuery).toHaveBeenCalledTimes(1);
@@ -88,7 +88,7 @@ it('keeps the site private if the policy lookup fails', async () => {
   mockQuery.mockRejectedValue(new Error('Database unavailable'));
   mockHasAdmin.mockResolvedValueOnce(true);
   await expect(access.getPageAccessForAuthorization()).resolves.toMatchObject({
-    hasActiveSuperAdmin: true,
+    hasSuperAdmin: true,
     siteAccess: { siteVisibility: 'private', newRegistrationsEnabled: false },
   });
   expect(mockHasAdmin).toHaveBeenCalledTimes(1);

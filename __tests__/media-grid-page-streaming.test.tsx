@@ -99,7 +99,7 @@ it.each([true, false])('preloads the current shuffle cursor only when the reload
     const hint = document.head.querySelector<HTMLLinkElement>(selector);
     if (pending) { expect(hint).toBeNull(); }
     else {
-      expect(hint?.as).toBe('fetch');
+      expect(hint?.getAttribute('as')).toBe('fetch');
       expect(hint?.crossOrigin).toBe('anonymous');
       const url = new URL(hint!.href);
       expect(JSON.parse(url.searchParams.get('page')!)).toEqual({

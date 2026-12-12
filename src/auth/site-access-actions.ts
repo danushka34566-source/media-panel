@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
+import { PATH_ROOT } from '@/app/path';
 import { getLoginVerificationEmailError } from './email-delivery';
 import { runAuthenticatedAdminServerAction } from './server';
 import { getSiteAccessSettings, saveSiteAccessSettings } from './site-access';
@@ -30,7 +30,8 @@ export const saveSiteAccessSettingsAction = async (
         if (error) { return { error }; }
       }
       await saveSiteAccessSettings(settings);
-      revalidatePath(PATH_ADMIN_CONFIGURATION);
+      // Visibility applies to the home page and every cached auth screen.
+      revalidatePath(PATH_ROOT, 'layout');
       return { saved: true };
     } catch (error) {
       return {

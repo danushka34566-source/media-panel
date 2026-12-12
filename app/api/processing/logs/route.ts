@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSessionAuthorized } from '@/auth/api';
-import { getProcessingConnectionSettingsSafe } from '@/processing/connection-settings';
+import { getProcessingTransport, processingRequest } from '@/processing/transport';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -9,11 +9,6 @@ export async function GET(request: NextRequest) {
   if (!await isSessionAuthorized('edit')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const connection = await getProcessingConnectionSettingsSafe();
-  if (!connection.orchestratorBaseUrl ||
-    !connection.orchestratorSharedSecret) {
-    return NextResponse.json({ configured: false, logs: [] });
-  }
 
   const rawLimit = Number(request.nextUrl.searchParams.get('limit') || 200);
   const limit = Number.isFinite(rawLimit)
@@ -21,16 +16,11 @@ export async function GET(request: NextRequest) {
     : 200;
 
   try {
-    const response = await fetch(
-      `${connection.orchestratorBaseUrl.replace(/\/+$/, '')}/logs?limit=${limit}`,
-      {
-        headers: {
-          Authorization: `Bearer ${connection.orchestratorSharedSecret}`,
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(20_000),
-      },
-    );
+    const transport = await getProcessingTransport();
+    if (!transport.ready) return NextResponse.json({ configured: false, logs: [] });
+    const response = await processingRequest(transport, `/logs?limit=${limit}`, {
+      signal: AbortSignal.timeout(20_000),
+    });
     const data = await response.json().catch(() => ({}));
     return NextResponse.json(
       response.ok

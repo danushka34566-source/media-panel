@@ -14,15 +14,18 @@ import {
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { withShuffleSession } from '@/media/sort/shuffle';
 import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import {
   AppUser,
+  findUserById,
   findUserSessionStateById,
   getGoogleSignInState,
   markTotpCounterUsed,
+  updateUser,
   upsertGoogleUser,
   verifyPassword,
   verifyCode,
@@ -49,11 +52,12 @@ import {
   getSiteAccessSettingsForAuthorization,
 } from './site-access';
 import { rememberRequestSetupState } from './request-page-access';
-import { isPathAllowedWithoutSessionInPrivateMode } from './site-access-routes';
+import { isPathAllowedWithoutSessionInPrivateMode, isPublicInformationPath } from './site-access-routes';
 import {
   createLocalAuditSession,
   isLocalAuthBypassRequested,
 } from './local-audit-bypass';
+import { getAccessBootstrapConfig } from '@/access/config';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -72,6 +76,13 @@ type CredentialSubmission = {
   verified?: { identifier: string, password: string, user: AppUser }
 };
 const verifiedCredentials = new AsyncLocalStorage<CredentialSubmission>();
+const accessIdentity = new AsyncLocalStorage<{
+  id: string
+  proof: string
+  googleSubject?: string
+  verifiedEmail?: string
+  verificationRequired?: boolean
+}>();
 
 const nextAuth = NextAuth({
   // Public mode keeps a normal, finite session; private mode additionally
@@ -141,6 +152,34 @@ const nextAuth = NextAuth({
         return null;
       },
     }),
+    ...(getAccessBootstrapConfig() ? [Credentials({
+      id: 'nileframe-access',
+      name: 'Nileframe Access',
+      credentials: { proof: { type: 'hidden' } },
+      async authorize({ proof }) {
+        const identity = accessIdentity.getStore();
+        if (!identity || identity.proof !== proof) return null;
+        const { getAccessConfig } = await import('@/access/enrollment');
+        if (!await getAccessConfig()) return null;
+        const { getConnectorSettings } = await import('@/access/settings');
+        if (!(await getConnectorSettings()).syncEnabled) return null;
+        const user = await findUserById(identity.id);
+        const { loginVerificationRequired } = await getSiteAccessSettingsForAuthorization();
+        if (user?.status !== 'active' || (identity.googleSubject &&
+          (!user.googleLinked || !user.emailVerified || user.googleSub !== identity.googleSubject))) {
+          return null;
+        }
+        if (identity.verifiedEmail && (!user.emailVerified ||
+          user.email.trim().toLowerCase() !== identity.verifiedEmail.trim().toLowerCase())) return null;
+        if (user.twoFactorEnabled || loginVerificationRequired) {
+          const nonce = randomBytes(32).toString('base64url');
+          await updateUser(user.id, { loginVerificationNonce: nonce });
+          identity.verificationRequired = true;
+          return { ...toAuthUser(user), twoFactorPending: true, loginVerificationNonce: nonce };
+        }
+        return toAuthUser(user);
+      },
+    })] : []),
     ...(isGoogleAuthConfigured() ? [Google] : []),
   ],
   callbacks: {
@@ -180,6 +219,10 @@ const nextAuth = NextAuth({
             : false;
           token.status = 'status' in user ? user.status : 'active';
           token.loginVerificationNonce = undefined;
+          if (account?.provider === 'nileframe-access' && 'loginVerificationNonce' in user &&
+              typeof user.loginVerificationNonce === 'string') {
+            token.loginVerificationNonce = user.loginVerificationNonce;
+          }
         }
         if (account?.provider === 'google' && profile?.sub && profile.email) {
           const link = await getGoogleAccountLink();
@@ -192,6 +235,8 @@ const nextAuth = NextAuth({
             googleSub: profile.sub,
             email: profile.email,
             name: profile.name ?? profile.email.split('@')[0] ?? 'User',
+            givenName: profile.given_name,
+            familyName: profile.family_name,
             profileImageUrl: 'picture' in profile
               ? `${profile.picture ?? ''}` || undefined
               : undefined,
@@ -256,7 +301,7 @@ const nextAuth = NextAuth({
             token.mediaDisplayPreferences = appUser.mediaDisplayPreferences;
           }
           if (nonceState !== 'pending') { token.loginVerificationNonce = undefined; }
-          rememberRequestSetupState(appUser.hasActiveSuperAdmin);
+          rememberRequestSetupState(appUser.hasSuperAdmin);
         }
         return token;
       } catch (error) {
@@ -293,6 +338,9 @@ const nextAuth = NextAuth({
     },
     async authorized({ auth, request }) {
       const { pathname, search } = request.nextUrl;
+      if (['GET', 'HEAD'].includes(request.method) && isPublicInformationPath(pathname)) {
+        return true;
+      }
       const aliasUrl = (path: string) => {
         const url = new URL(request.nextUrl.href);
         url.pathname = path;
@@ -342,7 +390,7 @@ const nextAuth = NextAuth({
       const pageAccess = pathname === PATH_SETUP
         ? undefined
         : await getPageAccessForAuthorization();
-      if (pageAccess && !pageAccess.hasActiveSuperAdmin) {
+      if (pageAccess && !pageAccess.hasSuperAdmin) {
         return Response.redirect(new URL(PATH_SETUP, request.nextUrl));
       }
 
@@ -428,6 +476,21 @@ export const {
   signIn,
   signOut,
 } = nextAuth;
+
+// The provider accepts only a server-local handoff after connector redemption.
+export const signInWithAccessIdentity = async (id: string, googleSubject?: string, verifiedEmail?: string) => {
+  const proof = randomBytes(32).toString('base64url');
+  const identity = { id, proof, googleSubject, verifiedEmail, verificationRequired: false };
+  return accessIdentity.run(identity, async () => {
+    try {
+      await signIn('nileframe-access', { proof, redirect: false, redirectTo: PATH_ROOT });
+      return identity.verificationRequired ? 'verification' : 'signed-in';
+    } catch (error) {
+      if (error instanceof Error && error.name === 'CredentialsSignin') return 'denied';
+      throw error;
+    }
+  });
+};
 
 // The form verifies the password before deciding whether to send a code.
 // Share a successful result only inside the provider callback for that same

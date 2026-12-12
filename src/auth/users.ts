@@ -7,6 +7,7 @@ import {
   AUTH_CODE_TTL_MINUTES,
 } from '.';
 import { roleForNewGoogleUser } from './google-role';
+import { profileName } from './profile-name';
 import { sendAuthEmail } from './email-delivery';
 import type { VerificationPurpose } from './VerificationEmail';
 import {
@@ -33,6 +34,8 @@ export type MediaDisplayPreferences = {
 export type AppUser = {
   id: string
   name: string
+  firstName?: string
+  lastName?: string
   nameManuallySet: boolean
   email: string
   username?: string
@@ -60,6 +63,8 @@ export type AppUser = {
 type UserRow = {
   id: string
   name: string
+  first_name?: string | null
+  last_name?: string | null
   name_manually_set: boolean
   email: string
   username: string | null
@@ -130,6 +135,8 @@ export const ensureAuthTables = async () => {
     CREATE TABLE IF NOT EXISTS ${AUTH_USERS_TABLE} (
       id UUID PRIMARY KEY,
       name TEXT NOT NULL,
+      first_name TEXT,
+      last_name TEXT,
       name_manually_set BOOLEAN NOT NULL DEFAULT TRUE,
       email TEXT NOT NULL UNIQUE,
       username TEXT UNIQUE,
@@ -161,6 +168,8 @@ export const ensureAuthTables = async () => {
 
     ALTER TABLE ${AUTH_USERS_TABLE}
       ADD COLUMN IF NOT EXISTS name_manually_set BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS first_name TEXT,
+      ADD COLUMN IF NOT EXISTS last_name TEXT,
       ADD COLUMN IF NOT EXISTS profile_image_url TEXT,
       ADD COLUMN IF NOT EXISTS mobile_number TEXT,
       ADD COLUMN IF NOT EXISTS mobile_verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -291,6 +300,7 @@ export const ensureAuthTables = async () => {
 const mapUser = (row: UserRow): AppUser => ({
   id: row.id,
   name: row.name,
+  ...profileName(row.name, row.first_name, row.last_name),
   nameManuallySet: row.name_manually_set,
   email: row.email,
   username: row.username ?? undefined,
@@ -349,7 +359,7 @@ const generateCode = () =>
   String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
 const publicFields = `
-  id, name, name_manually_set, email, username, role, status,
+  id, name, first_name, last_name, name_manually_set, email, username, role, status,
   email_verified, google_linked,
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
@@ -359,7 +369,7 @@ const publicFields = `
 `;
 
 const userListFields = `
-  id, name, name_manually_set, email, username, role, status,
+  id, name, first_name, last_name, name_manually_set, email, username, role, status,
   email_verified, google_linked,
   profile_image_url, mobile_number, mobile_verified, two_factor_enabled,
   totp_enabled, totp_last_used_counter,
@@ -387,19 +397,14 @@ export const getUsersCount = async (roles?: UserRole[]) => {
   return Number(rows[0]?.count ?? 0);
 };
 
-export const ACTIVE_SUPERADMIN_EXISTS_SQL = `EXISTS (
-  SELECT 1 FROM ${AUTH_USERS_TABLE} WHERE role='superadmin' AND status='active'
+export const SUPERADMIN_EXISTS_SQL = `EXISTS (
+  SELECT 1 FROM ${AUTH_USERS_TABLE} WHERE role='superadmin'
 )`;
 
-export const hasActiveSuperAdmin = async () => {
-  const check = () => query<{ exists: boolean }>(
-    `SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS exists`,
-  );
-  const { rows } = await check().catch(async error => {
-    if (error?.code !== '42P01') { throw error; }
-    await ensureAuthTables();
-    return check();
-  });
+export const hasSuperAdmin = async () => {
+  const { rows } = await readWithAuthSchema(() => query<{ exists: boolean }>(
+    `SELECT ${SUPERADMIN_EXISTS_SQL} AS exists`,
+  ));
   return Boolean(rows[0]?.exists);
 };
 
@@ -467,11 +472,15 @@ export const setUserFavorite = async (
 
 export const createInitialSuperAdmin = async ({
   name,
+  firstName,
+  lastName,
   email,
   username,
   password,
 }: {
   name: string
+  firstName?: string
+  lastName?: string
   email: string
   username?: string
   password: string
@@ -484,7 +493,7 @@ export const createInitialSuperAdmin = async ({
     const existing = await client.query<{ exists: boolean }>(`
       SELECT EXISTS (
         SELECT 1 FROM ${AUTH_USERS_TABLE}
-        WHERE role='superadmin' AND status='active'
+        WHERE role='superadmin'
       ) AS exists
     `);
     if (existing.rows[0]?.exists) {
@@ -493,8 +502,8 @@ export const createInitialSuperAdmin = async ({
     const { rows } = await client.query<UserRow>(`
       INSERT INTO ${AUTH_USERS_TABLE} (
         id, name, email, username, password_hash, role, status,
-        email_verified, google_linked, mobile_verified, two_factor_enabled
-      ) VALUES ($1, $2, $3, $4, $5, 'superadmin', 'active', TRUE, FALSE, FALSE, FALSE)
+        email_verified, google_linked, mobile_verified, two_factor_enabled, first_name, last_name
+      ) VALUES ($1, $2, $3, $4, $5, 'superadmin', 'active', TRUE, FALSE, FALSE, FALSE, $6, $7)
       RETURNING ${publicFields}
     `, [
       crypto.randomUUID(),
@@ -502,6 +511,8 @@ export const createInitialSuperAdmin = async ({
       normalizeEmail(email),
       username?.trim() || null,
       hashPassword(password),
+      firstName ?? null,
+      lastName ?? null,
     ]);
     return mapUser(rows[0]);
   });
@@ -648,7 +659,7 @@ export type UserSessionState = Pick<
 // indexed lookup on every new application instance.
 export const findUserSessionStateById = async (
   id: string,
-): Promise<(UserSessionState & { hasActiveSuperAdmin: boolean }) | undefined> => {
+): Promise<(UserSessionState & { hasSuperAdmin: boolean }) | undefined> => {
   if (isLocalAuthBypassEnabled() && id === LOCAL_AUDIT_USER_ID) {
     const user = createLocalAuditUser();
     return {
@@ -659,7 +670,7 @@ export const findUserSessionStateById = async (
       status: user.status,
       profileImageUrl: user.profileImageUrl,
       loginVerificationNonce: undefined,
-      hasActiveSuperAdmin: true,
+      hasSuperAdmin: true,
     };
   }
   type SessionRow = Pick<
@@ -672,13 +683,13 @@ export const findUserSessionStateById = async (
     | 'profile_image_url'
     | 'login_verification_nonce'
   > & Partial<Pick<UserRow, 'wide_grid_enabled' | 'video_preview_mode' | 'media_sort_by'>> &
-    { has_active_superadmin: boolean };
+    { has_superadmin: boolean };
   const readSession = (includeSort: boolean, includeDisplay = false) => query<SessionRow>(`
     SELECT id, name, email, role, status, profile_image_url,
            login_verification_nonce,
            ${includeSort ? 'media_sort_by,' : ''}
            ${includeDisplay ? 'wide_grid_enabled, video_preview_mode,' : ''}
-           ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS has_active_superadmin
+           ${SUPERADMIN_EXISTS_SQL} AS has_superadmin
     FROM ${AUTH_USERS_TABLE}
     WHERE id=$1
     LIMIT 1
@@ -712,7 +723,7 @@ export const findUserSessionStateById = async (
         wideGridEnabled: row.wide_grid_enabled,
         videoPreviewMode: row.video_preview_mode ?? 'smart',
       } : undefined,
-    hasActiveSuperAdmin: row.has_active_superadmin,
+    hasSuperAdmin: row.has_superadmin,
   } : undefined;
 };
 
@@ -733,7 +744,7 @@ type GoogleSignInState = {
 };
 
 const GOOGLE_SIGN_IN_STATE_SQL = `
-  SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS installed, (
+  SELECT ${SUPERADMIN_EXISTS_SQL} AS installed, (
     SELECT row_to_json(account) FROM (
       SELECT id, email, google_sub, status, email_verified
       FROM ${AUTH_USERS_TABLE}
@@ -753,6 +764,8 @@ export const getGoogleSignInState = async (googleSub: string, email: string) => 
 
 export const createUser = async ({
   name,
+  firstName,
+  lastName,
   email,
   username,
   password,
@@ -767,6 +780,8 @@ export const createUser = async ({
   twoFactorEnabled = false,
 }: {
   name: string
+  firstName?: string
+  lastName?: string
   email: string
   username?: string
   password?: string
@@ -785,9 +800,9 @@ export const createUser = async ({
     INSERT INTO ${AUTH_USERS_TABLE} (
       id, name, email, username, password_hash, role, status,
       email_verified, google_linked, google_sub, profile_image_url,
-      mobile_number, mobile_verified, two_factor_enabled
+      mobile_number, mobile_verified, two_factor_enabled, first_name, last_name
     ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
     )
     RETURNING ${publicFields}
   `, [
@@ -805,6 +820,8 @@ export const createUser = async ({
     mobileNumber?.trim() || null,
     mobileVerified,
     twoFactorEnabled,
+    firstName ?? null,
+    lastName ?? null,
   ]);
   return mapUser(rows[0]);
 };
@@ -813,6 +830,8 @@ export const upsertGoogleUser = async ({
   googleSub,
   email,
   name,
+  givenName,
+  familyName,
   profileImageUrl,
   allowInitialSuperAdmin = false,
   allowNewUser = true,
@@ -822,6 +841,8 @@ export const upsertGoogleUser = async ({
   googleSub: string
   email: string
   name: string
+  givenName?: unknown
+  familyName?: unknown
   profileImageUrl?: string
   allowInitialSuperAdmin?: boolean
   allowNewUser?: boolean
@@ -829,6 +850,7 @@ export const upsertGoogleUser = async ({
   startLoginVerification?: boolean
 }) => {
   await ensureAuthTables();
+  const { firstName, lastName } = profileName(name, givenName, familyName);
   const verificationNonce = startLoginVerification ? crypto.randomUUID() : null;
   return withPostgresTransaction(async client => {
     // Serializes first-run password and Google setup across app instances.
@@ -859,6 +881,8 @@ export const upsertGoogleUser = async ({
               WHEN name_manually_set THEN name
               ELSE COALESCE(NULLIF($3, ''), name)
             END,
+            first_name=CASE WHEN name_manually_set THEN first_name ELSE COALESCE($7,first_name) END,
+            last_name=CASE WHEN name_manually_set THEN last_name ELSE COALESCE($8,last_name) END,
             email_verified=TRUE,
             google_linked=TRUE,
             profile_image_url=$4,
@@ -879,6 +903,8 @@ export const upsertGoogleUser = async ({
         profileImageUrl ?? null,
         isInitialSuperAdmin,
         verificationNonce,
+        firstName ?? null,
+        lastName ?? null,
       ]);
       return mapUser(rows[0]);
     }
@@ -923,10 +949,10 @@ export const upsertGoogleUser = async ({
       INSERT INTO ${AUTH_USERS_TABLE} (
         id, name, name_manually_set, email, password_hash, role, status,
         email_verified, google_linked, google_sub, profile_image_url,
-        mobile_verified, two_factor_enabled
+        mobile_verified, two_factor_enabled, first_name, last_name
       ) VALUES (
         $1, $2, FALSE, $3, NULL, $4, 'active', TRUE, TRUE, $5, $6,
-        FALSE, FALSE
+        FALSE, FALSE, $7, $8
       )
       RETURNING ${publicFields}
     `, [
@@ -936,6 +962,8 @@ export const upsertGoogleUser = async ({
       initialGoogleRole,
       googleSub,
       profileImageUrl ?? null,
+      firstName ?? null,
+      lastName ?? null,
     ]);
     return mapUser(rows[0]);
   });
@@ -961,6 +989,8 @@ export const updateUser = async (
   id: string,
   updates: Partial<{
     name: string
+    firstName: string
+    lastName: string
     email: string
     username: string
     password: string
@@ -993,6 +1023,9 @@ export const updateUser = async (
 
   if (updates.name !== undefined) {
     add('name', updates.name.trim());
+    const { firstName, lastName } = profileName(updates.name, updates.firstName, updates.lastName);
+    add('first_name', firstName ?? null);
+    add('last_name', lastName ?? null);
     add('name_manually_set', true);
   }
   if (updates.email !== undefined) { add('email', normalizeEmail(updates.email)); }

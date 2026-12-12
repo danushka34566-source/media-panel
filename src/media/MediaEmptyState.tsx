@@ -3,8 +3,7 @@ import AppGrid from '@/components/AppGrid';
 import {
   IS_APP_READY,
 } from '@/app/config';
-import { clsx } from 'clsx/lite';
-import { HiOutlinePhotograph } from 'react-icons/hi';
+import AuthHeading from '@/auth/AuthHeading';
 import { revalidatePath } from 'next/cache';
 import SignInOrUploadClient from '@/admin/SignInOrUploadClient';
 import Link from 'next/link';
@@ -12,6 +11,7 @@ import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
 import { getAppText } from '@/i18n/state/server';
 import { auth } from '@/auth/server';
 import { hasCapability } from '@/auth/permissions';
+import { isGoogleAuthConfigured } from '@/auth/config';
 
 export default async function MediaEmptyState() {
   const [appText, session] = await Promise.all([getAppText(), auth()]);
@@ -33,22 +33,14 @@ export default async function MediaEmptyState() {
           className="min-h-[20rem] sm:min-h-[30rem] px-8"
           padding="loose"
         >
-          <HiOutlinePhotograph
-            className="text-medium"
-            size={24}
-          />
-          <div className={clsx(
-            'font-bold text-2xl',
-            'text-gray-700 dark:text-gray-200',
-          )}>
-            {!IS_APP_READY
+          <AuthHeading brand title={!IS_APP_READY
               ? appText.onboarding.setupIncomplete
-              : appText.onboarding.setupComplete}
-          </div>
+              : appText.onboarding.setupComplete} />
           {AdminAppConfiguration
             ? <AdminAppConfiguration simplifiedView />
             : <div className="max-w-md text-center space-y-6">
               <SignInOrUploadClient
+                googleSignInEnabled={isGoogleAuthConfigured()}
                 shouldResize={false}
                 onLastUpload={async () => {
                   'use server';

@@ -527,6 +527,7 @@ const reservedRootPaths = new Set([
   PATH_OG, PATH_SEARCH, PATH_SITEMAP, PATH_RSS_XML, PATH_FEED_JSON,
   '/sign-up', '/verify-email', '/password-reset', '/home-image', '/film-demo',
   '/template-image', '/template-image-tight', '/template-url', '/favicon.ico',
+  '/terms', '/privacy',
   ...stringCollectionKeys.keys(), PREFIX_CAMERA, PREFIX_LENS,
   PREFIX_FOCAL_LENGTH, PREFIX_RECENTS,
 ]);

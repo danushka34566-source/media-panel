@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { query } from '@/platforms/postgres';
-import { ACTIVE_SUPERADMIN_EXISTS_SQL, hasActiveSuperAdmin } from './users';
+import { SUPERADMIN_EXISTS_SQL, hasSuperAdmin } from './users';
 import { getRequestSetupState } from './request-page-access';
 import {
   SITE_ACCESS_SETTINGS_DEFAULTS,
@@ -16,7 +16,7 @@ type CachedSiteAccessSettings = {
   expiresAt: number
 };
 type PageAccess = {
-  hasActiveSuperAdmin: boolean
+  hasSuperAdmin: boolean
   siteAccess: SiteAccessSettings
 };
 type SettingsValues = Partial<Record<keyof SiteAccessSettings, string>>;
@@ -101,9 +101,9 @@ export const getSiteAccessSettingsForAuthorization = () =>
     .catch(() => ({ ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK }));
 
 const readPageAccessSeparately = async (): Promise<PageAccess> => {
-  const installed = await hasActiveSuperAdmin();
+  const installed = await hasSuperAdmin();
   return {
-    hasActiveSuperAdmin: installed,
+    hasSuperAdmin: installed,
     siteAccess: installed
       ? await getSiteAccessSettingsForAuthorization()
       : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
@@ -117,10 +117,10 @@ const loadPageAccess = (): Promise<PageAccess> => {
 
   const previousCache = settingsCache;
   return query<{ installed: boolean; settings: SettingsValues | null }>(`
-    SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS installed,
+    SELECT ${SUPERADMIN_EXISTS_SQL} AS installed,
       (SELECT jsonb_object_agg(key, value) FROM site_access_configuration) AS settings
   `).then(({ rows: [row] }) => ({
-    hasActiveSuperAdmin: row.installed,
+    hasSuperAdmin: row.installed,
     siteAccess: row.installed
       ? cacheSiteAccessSettings(parseSiteAccessSettings(row.settings ?? {}), previousCache)
       : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
@@ -134,13 +134,13 @@ export const getPageAccessForAuthorization = async (): Promise<PageAccess> => {
   const installed = getRequestSetupState();
   if (installed !== undefined) {
     return {
-      hasActiveSuperAdmin: installed,
+      hasSuperAdmin: installed,
       siteAccess: installed
         ? await getSiteAccessSettingsForAuthorization()
         : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
     };
   }
-  // Share concurrent reads, but check for an active admin again after each
+  // Share concurrent reads, but check for a superadmin again after each
   // batch even when the site policy itself is still cached.
   return pageAccessRequest ??= loadPageAccess().finally(() => { pageAccessRequest = undefined; });
 };

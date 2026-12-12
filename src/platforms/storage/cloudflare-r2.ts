@@ -33,13 +33,14 @@ export const CLOUDFLARE_R2_BASE_URL_PRIVATE =
     ? `${CLOUDFLARE_R2_ENDPOINT}/${CLOUDFLARE_R2_BUCKET}`
     : undefined;
 
-export const cloudflareR2Client = () => new S3Client({
+export const cloudflareR2Client = (options?: { requestChecksumCalculation: 'WHEN_REQUIRED' }) => new S3Client({
   region: 'auto',
   endpoint: CLOUDFLARE_R2_ENDPOINT,
   credentials: {
     accessKeyId: CLOUDFLARE_R2_ACCESS_KEY,
     secretAccessKey: CLOUDFLARE_R2_SECRET_ACCESS_KEY,
   },
+  ...options,
 });
 
 const urlForKey = (key?: string, isPublic = true) => isPublic

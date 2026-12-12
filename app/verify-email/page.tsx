@@ -1,6 +1,6 @@
 import { VerifyEmailForm } from '@/auth/AuthFlowForms';
 import AuthPageShell from '@/auth/AuthPageShell';
-import { hasActiveSuperAdmin } from '@/auth/users';
+import { hasSuperAdmin } from '@/auth/users';
 import { PATH_SETUP, PATH_SIGN_IN } from '@/app/path';
 import { redirect } from 'next/navigation';
 import { auth } from '@/auth/server';
@@ -13,7 +13,7 @@ export default async function VerifyEmailPage({
 }: {
   searchParams: Promise<{ email?: string, sent?: string, purpose?: string }>
 }) {
-  if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+  if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
   const { email, sent, purpose } = await searchParams;
   const isEmailChange = purpose === 'email-change';
   if (isEmailChange && !isVerifiedSession(await auth())) {

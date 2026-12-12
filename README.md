@@ -97,9 +97,23 @@ cp .env.example .env       # PowerShell: Copy-Item .env.example .env
 pnpm dev
 ```
 
-Open the panel URL and visit `/setup` to create the first super-admin. Use the
-admin Configuration page to confirm runtime processing settings and storage
-behavior.
+Open `/setup` to create the first super-admin. Enter your first and last name,
+email, username, and password in separate steps. Setup checks email and username availability
+as you enter them. Verify with the code marked `Media Panel setup OTP` in the
+running panel's logs. You can also use a configured Google account to create the
+first super-admin after entering the code. Once a super-admin exists, `/setup`
+closes. Use Admin Configuration to confirm processing and storage settings.
+
+With registrations enabled, `/sign-up` collects the user's name, email, username,
+then password and confirmation in four steps. Email and username availability
+checks run while typing and again when the account is created. Email verification
+continues through the existing verification page.
+
+Sign-in and sign-up share the same compact layout and linked legal notice.
+`/terms` and `/privacy` are readable without an account, including before setup
+and on a private installation. Their text describes the self-hosted service;
+operators should review it for their identity, contact details, providers and
+local requirements before publishing an installation.
 
 Never commit `.env`. Use different long random values for `AUTH_SECRET`, the
 orchestrator secret, the processor secret, and automation secrets.
@@ -120,20 +134,16 @@ The container serves the panel on port 3000. Rebuild the image when you change
 `.env.docker`. Deploy the registration Worker and any backend processors
 separately if your setup uses them.
 
-The Docker build defaults to one Next.js worker, one static page at a time,
-and a 512 MiB Turbopack memory target. `MEDIA_PANEL_BUILD_WORKERS` and
-`MEDIA_PANEL_TURBOPACK_MEMORY_MB` are build arguments. The Turbopack target
-allows the compiler to release cached work under pressure. The build can use
-additional memory for the compiler, Node.js, and other processes.
+The Docker build defaults to one Next.js worker and one static page at a time.
+Set the `MEDIA_PANEL_BUILD_WORKERS` build argument to change this concurrency.
 To set a V8 heap limit for the build, pass
 `--build-arg NODE_OPTIONS=--max-old-space-size=768`. In Coolify, set
 `NODE_OPTIONS` as a build-only variable. The heap limit applies per Node.js
 process. A build can hit that limit and fail while the host still has spare
 memory, and native compiler allocations count separately.
 
-For Coolify Railpack, set `MEDIA_PANEL_BUILD_WORKERS=1` and
-`MEDIA_PANEL_TURBOPACK_MEMORY_MB=512` as build-only variables. Add the
-build-only `NODE_OPTIONS` value if the Node.js heap also needs a limit.
+For Coolify Railpack, set `MEDIA_PANEL_BUILD_WORKERS=1` as a build-only variable.
+Add the build-only `NODE_OPTIONS` value if the Node.js heap also needs a limit.
 Railpack generates its own build plan, so the Dockerfile defaults only apply
 to the Dockerfile build strategy.
 
@@ -759,3 +769,7 @@ Media Panel began as a customized foundation from
 The current repository has its own media workflow, deployment model, storage
 integration, authentication, and worker services.
 
+
+## Nileframe Windows and connected access
+
+See the [Windows app and connected access guide](desktop/README.md) for dashboard enrollment, the versioned API, uploads, dedicated processors, and the separate orchestration worker toggle.

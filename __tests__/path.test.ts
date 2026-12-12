@@ -150,7 +150,7 @@ describe('Paths', () => {
   });
 
   it.each([
-    '/search', '/profile', '/favorites', '/sign-up', '/verify-login',
+    '/search', '/profile', '/favorites', '/sign-up', '/verify-login', '/terms', '/privacy',
     '/password-reset', '/verify-email', '/film-demo', '/template-image',
     '/template-image-tight', '/template-url', '/favicon.ico', '/recents/image',
     '/album/spring/image', '/tag/x/id/extra', '/unknown/nested',

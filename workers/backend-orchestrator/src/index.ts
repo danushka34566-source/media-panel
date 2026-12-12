@@ -1,6 +1,7 @@
 import { AwsClient } from 'aws4fetch';
 import { Client } from 'pg';
 import { installSupabaseTableSecuritySql } from './supabase-table-security.mjs';
+import { processorDeviceSchema } from './device-schema.mjs';
 
 type ScheduledController = {
   cron: string
@@ -78,10 +79,12 @@ type UploadRegistrationHintRow = {
 };
 
 export interface Env {
+  ORCHESTRATOR_EXECUTOR?: 'panel' | 'worker'
   POSTGRES_URL: string
   DISABLE_POSTGRES_SSL?: string
   MEDIA_PANEL_BASE_URL?: string
   AUTOMATION_API_SECRET?: string
+  PANEL_REVALIDATE?: (photoId?: string) => Promise<void>
   R2_PUBLIC_BASE_URL: string
   R2_ACCOUNT_ID: string
   R2_BUCKET: string
@@ -119,6 +122,7 @@ export interface Env {
 
 type RuntimeProcessingSettings = {
   orchestratorEnabled: boolean
+  separateWorkerEnabled: boolean
   registrationEnabled: boolean
   processorRegistrationEnabled: boolean
   processorOnlyRegistration: boolean
@@ -190,6 +194,7 @@ const getRuntimeProcessingSettings = async (env: Env) => {
         : fallback;
     };
     defaults.orchestratorEnabled = enabled('orchestratorEnabled', true);
+    defaults.separateWorkerEnabled = enabled('separateWorkerEnabled', true);
     defaults.registrationEnabled = enabled('registrationEnabled', true);
     defaults.processorRegistrationEnabled = enabled('processorRegistrationEnabled', false);
     defaults.processorOnlyRegistration = enabled('processorOnlyRegistration', false);
@@ -213,6 +218,7 @@ const getRuntimeProcessingSettings = async (env: Env) => {
 
 const getDefaultRuntimeProcessingSettings = (env: Env): RuntimeProcessingSettings => ({
     orchestratorEnabled: true,
+    separateWorkerEnabled: true,
     registrationEnabled: true,
     processorRegistrationEnabled: false,
     processorOnlyRegistration: false,
@@ -275,7 +281,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Previous registration attempt stalled; queued for retry';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'v128';
+const WORKER_BUILD_ID = 'v129';
 // A scheduled Worker must finish promptly. Drive copies can become visible
 // asynchronously, so persist the in-flight state and check again on the next
 // minute instead of polling long enough to lose the registration lease.
@@ -367,12 +373,23 @@ export const isAllowedStreamDerivativeKey = (key: string) =>
 export const isAllowedHlsDerivativeKey = (key: string) =>
   /^[a-zA-Z0-9._@-]+-hls(?:-(?:high|720p))?(?:\.m3u8|-init\.mp4|-[0-9]{5}\.m4s)$/i.test(key);
 
+const canonicalVideoKey = (sourceKey: string, extension: string) => {
+  if (PRESERVED_VIDEO_EXTENSIONS.has(extension.toLowerCase())) return;
+  const key = sourceKey.replace(/\.[^/.]+$/, '.mp4');
+  return key !== sourceKey ? key : undefined;
+};
+
 export const isAllowedProcessorUploadKey = (
   key: string,
-  photoId: string,
-) => isAllowedStreamDerivativeKey(key) ||
-  isAllowedHlsDerivativeKey(key) ||
-  key.split('/').pop()?.toLowerCase() === `${photoId.toLowerCase()}.mp4`;
+  sourceKey: string,
+  sourceExtension: string,
+) => {
+  if (!sourceKey) return false;
+  if (key === canonicalVideoKey(sourceKey, sourceExtension)) return true;
+  const { fileNameBase } = getFileParts(sourceKey);
+  return Boolean(fileNameBase) && key.startsWith(`${fileNameBase}-`) &&
+    (isAllowedStreamDerivativeKey(key) || isAllowedHlsDerivativeKey(key));
+};
 
 type SubtitleManifestTrack = {
   src: string
@@ -449,6 +466,7 @@ const driveApiBaseUrl = (env: Env) => {
 };
 
 const revalidateMediaPanel = async (env: Env, photoId?: string) => {
+  if (env.PANEL_REVALIDATE) return env.PANEL_REVALIDATE(photoId);
   const baseUrl = env.MEDIA_PANEL_BASE_URL?.trim().replace(/\/+$/, '');
   const secret = (
     env.AUTOMATION_API_SECRET || env.BACKEND_ORCHESTRATOR_SHARED_SECRET
@@ -849,7 +867,7 @@ const parseDateValue = (value?: string | Date | null) => {
 };
 
 const sleep = (ms: number) =>
-  new Promise(resolve => setTimeout(resolve, ms));
+  new Promise<void>(resolve => setTimeout(resolve, ms));
 
 const getFileParts = (key: string) => {
   const normalized = key.split('?')[0] || '';
@@ -1345,12 +1363,13 @@ const pgSqlForEnv = (env: Env): SqlQuery => {
           await client.query(installSupabaseTableSecuritySql);
           tableSecurityCheckedFor = env.POSTGRES_URL;
         }
-        const result = await client.query({
+        const queryConfig = {
           text,
           values,
           query_timeout: queryTimeoutMs,
           statement_timeout: queryTimeoutMs,
-        });
+        };
+        const result = await client.query(queryConfig);
         return result.rows;
       } catch (error) {
         if (
@@ -1584,12 +1603,19 @@ const canonicalUriForKey = (key = '') =>
 
 const r2Host = (env: Env) => `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
 
-const getR2Client = (env: Env) =>
+const r2ObjectUrl = (env: Env, key: string, query: URLSearchParams) => {
+  const url = new URL(`https://${r2Host(env)}/${env.R2_BUCKET}${canonicalUriForKey(key)}`);
+  url.search = query.toString();
+  return url;
+};
+
+const getR2Client = (env: Env, retries?: number) =>
   new AwsClient({
     accessKeyId: env.R2_ACCESS_KEY_ID,
     secretAccessKey: env.R2_SECRET_ACCESS_KEY,
     service: 's3',
     region: 'auto',
+    retries,
   });
 
 const decodeXmlEntities = (value: string) =>
@@ -1609,18 +1635,16 @@ const r2Request = async (
     body,
     headers = {},
     signal,
+    retries,
   }: {
     query?: URLSearchParams
     body?: BodyInit | null
     headers?: Record<string, string>
     signal?: AbortSignal
+    retries?: number
   } = {},
 ) => {
-  const host = r2Host(env);
-  const queryString = query.toString();
-  const url =
-    `https://${host}/${env.R2_BUCKET}${canonicalUriForKey(key)}` +
-    (queryString ? `?${queryString}` : '');
+  const url = r2ObjectUrl(env, key, query);
   const requestHeaders = new Headers(headers);
   if (!requestHeaders.has('x-amz-content-sha256')) {
     requestHeaders.set(
@@ -1634,7 +1658,7 @@ const r2Request = async (
             : await sha256Hex(await new Response(body).arrayBuffer()),
     );
   }
-  const response = await getR2Client(env).fetch(url, {
+  const response = await getR2Client(env, retries).fetch(url, {
     method,
     headers: requestHeaders,
     body,
@@ -1847,7 +1871,7 @@ type MediaDeletionQueueRow = {
 
 let mediaDeletionQueueTableReady: Promise<void> | undefined;
 const ensureMediaDeletionQueueTable = async (env: Env) => {
-  if (env.REGISTRATION_SCHEDULED === '1') return;
+  if (env.REGISTRATION_SCHEDULED === '1' && env.ORCHESTRATOR_EXECUTOR !== 'panel') return;
   if (!mediaDeletionQueueTableReady) {
     const sql = sqlForEnv(env);
     mediaDeletionQueueTableReady = sql`
@@ -3919,7 +3943,7 @@ const syncDetectedStatuses = async (
     });
   });
 
-  const newStatuses = Array.from(pendingByUrl.entries())
+  const newStatuses: RegistrationStatusWrite[] = Array.from(pendingByUrl.entries())
     .filter(([url]) => !registrationRowsByUrl.has(url))
     .map(([url, pendingRow]) => ({
       url,
@@ -4549,7 +4573,7 @@ const startScanLeaseHeartbeat = (env: Env, leaseToken: string) => {
 
 let registrationScanCursorTableReady: Promise<void> | undefined;
 const ensureRegistrationScanCursorTable = async (env: Env) => {
-  if (env.REGISTRATION_SCHEDULED === '1') return;
+  if (env.REGISTRATION_SCHEDULED === '1' && env.ORCHESTRATOR_EXECUTOR !== 'panel') return;
   if (!registrationScanCursorTableReady) {
     const sql = sqlForEnv(env);
     registrationScanCursorTableReady = sql`
@@ -5774,7 +5798,8 @@ const scanAndRegisterWithLease = async (
             trackedMediaId: trimToUndefined(existingRegistration?.media_id),
             targetRecordedAsRegistered,
           });
-        const listedTargetSize = objectsByKey.get(registrationKey)?.size;
+        const listedTarget = objectsByKey.get(registrationKey);
+        const listedTargetSize = listedTarget && 'size' in listedTarget ? listedTarget.size : undefined;
         const recordedTargetSize = shouldVerifyExistingTarget
           ? isExactVerifiedStorageCopy(sourceSize, listedTargetSize)
             ? listedTargetSize
@@ -5793,7 +5818,7 @@ const scanAndRegisterWithLease = async (
           isExactVerifiedStorageCopy(sourceSize, recordedTargetSize);
         if (shouldWaitForTrackedRegistrationDestination({
           shouldVerifyExistingTarget,
-          registrationStatus: existingRegistration?.status,
+          registrationStatus: existingRegistration?.status ?? undefined,
           targetAlreadyRegistered,
           // A fresh row may still represent a Drive copy in progress. Once
           // its status is stale, retry the idempotent copy instead of waiting
@@ -5860,6 +5885,7 @@ const scanAndRegisterWithLease = async (
           commitRegistration: async () => {
             registrationPhase = 'committing';
             assertLease?.();
+            if (!mediaId) throw new Error('Registration is missing its reserved media ID');
             if (shouldUpsertMediaRow) {
               const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
               const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
@@ -5876,14 +5902,14 @@ const scanAndRegisterWithLease = async (
                 aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
                 takenAt: uploadedAt,
                 takenAtNaive: toNaivePostgresString(uploadedAt),
-                originalFileName,
+                originalFileName: originalFileName ?? getFileParts(object.key).fileName,
                 storedFileName: registeredFileName,
                 sourceUrl,
               });
             } else {
               await upsertRegisteredUploadFileMap(env, {
                 mediaId,
-                originalFileName,
+                originalFileName: originalFileName ?? getFileParts(object.key).fileName,
                 storedFileName: registeredFileName,
                 storedUrl: registrationUrl,
                 sourceUrl,
@@ -6215,20 +6241,36 @@ const scanAndRegister = async (
   }
 };
 
-const claimVideoJobs = async (env: Env, limit: number) => {
+let processorDeviceSchemaReady: Promise<unknown> | undefined;
+const ensureProcessorDeviceSchema = (env: Env) =>
+  // This is static schema text shipped with the worker, not request input.
+  processorDeviceSchemaReady ??= sqlForEnv(env)([
+    `BEGIN; SELECT pg_advisory_xact_lock(731642, 5); ${processorDeviceSchema} COMMIT;`,
+  ] as unknown as TemplateStringsArray).catch(error => {
+    processorDeviceSchemaReady = undefined;
+    throw error;
+  });
+
+const claimVideoJobs = async (env: Env, limit: number, deviceId: string | null) => {
   // Reclaim abandoned leases even when the scheduled scan has not run yet.
   // Active processors keep updated_at fresh through their heartbeat requests.
   await retryStaleProcessing(env);
+  await ensureProcessorDeviceSchema(env);
 
   const sql = sqlForEnv(env);
   const rows = (await sql`
     WITH cte AS (
-      SELECT id
-      FROM media
-      WHERE transcode_status='pending'
-        AND media_type='video'
-      ORDER BY created_at ASC, id ASC
-      FOR UPDATE SKIP LOCKED
+      SELECT m.id
+      FROM media m
+      LEFT JOIN nileframe_processor_assignments a ON a.media_id=m.id
+      LEFT JOIN nileframe_processor_devices d ON d.id=a.device_id
+        AND d.revoked_at IS NULL AND d.expires_at>now()
+        AND d.touched_at>now()-interval '2 minutes'
+      WHERE m.transcode_status='pending'
+        AND m.media_type='video'
+        AND (d.id IS NOT DISTINCT FROM ${deviceId}::uuid)
+      ORDER BY m.created_at ASC, m.id ASC
+      FOR UPDATE OF m SKIP LOCKED
       LIMIT ${limit}
     )
     UPDATE media p
@@ -6272,10 +6314,7 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       fileNameBase,
       extension: row.extension,
       processingReason: row.transcode_error || undefined,
-      canonicalOutputKey: sourceKey &&
-        !PRESERVED_VIDEO_EXTENSIONS.has(row.extension.toLowerCase())
-        ? sourceKey.replace(/\.[^/.]+$/, '.mp4')
-        : undefined,
+      canonicalOutputKey: canonicalVideoKey(sourceKey, row.extension),
     };
   }));
   const readyJobs = jobs
@@ -6312,21 +6351,104 @@ const heartbeatVideoJob = async (
   return json(200, { success: true });
 };
 
+type VideoMultipartAction = 'start' | 'part' | 'complete' | 'abort';
+const R2_MULTIPART_COMPLETION_TIMEOUT_MS = 90_000;
+
+export const uploadR2VideoParts = async (
+  env: Env,
+  key: string,
+  action: VideoMultipartAction,
+  body: Record<string, unknown>,
+) => {
+  const timeout = () => AbortSignal.timeout(REGISTRATION_STORAGE_TIMEOUT_MS);
+  if (action === 'start') {
+    const contentType = typeof body.contentType === 'string'
+      ? body.contentType.trim() || 'application/octet-stream'
+      : 'application/octet-stream';
+    const response = await r2Request(env, 'POST', key, {
+      query: new URLSearchParams({ uploads: '' }),
+      headers: { 'Content-Type': contentType },
+      signal: timeout(),
+      // A lost initiation response must not create multiple uploads in one call.
+      retries: 0,
+    });
+    const uploadId = (await response.text()).match(/<UploadId>([^<]+)<\/UploadId>/)?.[1];
+    if (!uploadId) throw new Error('R2 storage upload failed (502): no upload ID');
+    return json(200, { uploadId: decodeXmlEntities(uploadId) });
+  }
+
+  const uploadId = typeof body.uploadId === 'string' ? body.uploadId : '';
+  if (!uploadId || uploadId.length > 2048) return json(400, { error: 'Invalid upload ID' });
+  const query = new URLSearchParams({ uploadId });
+  if (action === 'part') {
+    const partNumber = body.partNumber;
+    if (typeof partNumber !== 'number' || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+      return json(400, { error: 'Invalid part number' });
+    }
+    query.set('partNumber', String(partNumber));
+    query.set('X-Amz-Expires', '900');
+    const signed = await getR2Client(env).sign(r2ObjectUrl(env, key, query), {
+      method: 'PUT', aws: { signQuery: true },
+    });
+    return json(200, { url: signed.url });
+  }
+
+  if (action === 'abort') {
+    await r2Request(env, 'DELETE', key, { query, signal: timeout(), retries: 0 });
+    return json(200, { ok: true });
+  }
+
+  if (!Array.isArray(body.parts) || !body.parts.length || body.parts.length > 10_000) {
+    return json(400, { error: 'Invalid multipart receipts' });
+  }
+  const parts: string[] = [];
+  for (const [index, part] of body.parts.entries()) {
+    const etag = typeof part?.etag === 'string' ? part.etag.replace(/^"(.+)"$/, '$1') : '';
+    if (part?.partNumber !== index + 1 || !/^[a-zA-Z0-9_-]{1,128}$/.test(etag)) {
+      return json(400, { error: 'Invalid multipart receipts' });
+    }
+    parts.push(`<Part><PartNumber>${part.partNumber}</PartNumber><ETag>"${etag}"</ETag></Part>`);
+  }
+  const response = await r2Request(env, 'POST', key, {
+    query,
+    body: `<CompleteMultipartUpload>${parts.join('')}</CompleteMultipartUpload>`,
+    headers: { 'Content-Type': 'application/xml' },
+    signal: AbortSignal.timeout(R2_MULTIPART_COMPLETION_TIMEOUT_MS),
+    retries: 0,
+  });
+  // S3 can return a success status with an error in the XML body.
+  if (!/<CompleteMultipartUploadResult(?:\s|>)/.test(await response.text())) {
+    throw new Error('R2 storage upload failed (502): invalid completion result');
+  }
+  return json(200, { ok: true });
+};
+
 const proxyVideoStreamMultipartUpload = async (
   env: Env,
   body: Record<string, unknown>,
 ) => {
-  if (!isDriveStorageEnabled(env)) {
-    return json(503, { error: 'Direct stream upload requires Drive storage' });
-  }
   const key = typeof body.key === 'string' ? body.key.trim() : '';
   const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
   const action = typeof body.action === 'string' ? body.action.trim() : '';
-  if (!photoId || !isAllowedProcessorUploadKey(key, photoId)) {
+  if (!photoId || !key) {
     return json(400, { error: 'Invalid processor upload key' });
   }
-  if (!['start', 'part', 'complete', 'abort'].includes(action)) {
+  if (action !== 'start' && action !== 'part' && action !== 'complete' && action !== 'abort') {
     return json(400, { error: 'Invalid multipart action' });
+  }
+  const sql = sqlForEnv(env);
+  const [media] = await sql`
+    SELECT id, url, extension FROM media
+    WHERE id=${photoId} AND media_type='video' AND transcode_status='processing'
+  ` as unknown as CanonicalMediaRow[];
+  if (!media || !isAllowedProcessorUploadKey(key, keyFromStorageUrl(env, media.url), media.extension)) {
+    return json(400, { error: 'Invalid processor upload key' });
+  }
+  if (!isDriveStorageEnabled(env)) {
+    if (!env.R2_ACCOUNT_ID || !env.R2_BUCKET || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) {
+      return json(503, { error: 'R2 storage is unavailable' });
+    }
+    return uploadR2VideoParts(env, key, action, body);
   }
   const response = await fetch(
     `${driveApiBaseUrl(env)}/api/v1/storage/multipart`,
@@ -6471,13 +6593,14 @@ const reconcileMissingHlsArtifacts = async (env: Env) => {
           !isAllowedHlsDerivativeKey(manifestKey)) {
         missing = true;
       }
-      const manifestResponse = await fetch(row.hls_manifest_url!, {
+      const manifestResponse = missing ? undefined : await fetch(row.hls_manifest_url!, {
         cache: 'no-store',
         headers: stableStorageReadHeaders(env),
+        redirect: 'error',
       }).catch(() => undefined);
       if (!missing && !manifestResponse?.ok) {
         missing = manifestResponse?.status === 404 || !manifestResponse;
-      } else if (!missing) {
+      } else if (!missing && manifestResponse) {
         const text = await manifestResponse.text();
         const renditionUrls = text.split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#'));
         if (!/#EXTM3U/.test(text) || !/#EXT-X-STREAM-INF:/i.test(text) || renditionUrls.length < 1) missing = true;
@@ -6487,6 +6610,7 @@ const reconcileMissingHlsArtifacts = async (env: Env) => {
           const renditionResponse = await fetch(renditionUrl, {
             cache: 'no-store',
             headers: stableStorageReadHeaders(env),
+            redirect: 'error',
           }).catch(() => undefined);
           if (!renditionResponse?.ok) { missing = true; break; }
           const renditionText = await renditionResponse.text();
@@ -6527,23 +6651,20 @@ const commitCanonicalVideo = async (
   if (!photoId || !key || !Number.isFinite(expectedSize) || expectedSize <= 0) {
     return json(400, { error: 'photoId, key, and size are required' });
   }
-  if (!isAllowedProcessorUploadKey(key, photoId)) {
-    return json(400, { error: 'Invalid canonical media key' });
-  }
   const sql = sqlForEnv(env);
   const mediaRows = await sql`
     SELECT id, url, extension
     FROM media
-    WHERE id=${photoId}
+    WHERE id=${photoId} AND media_type='video' AND transcode_status='processing'
     LIMIT 1
   ` as unknown as CanonicalMediaRow[];
   const media = mediaRows[0];
-  if (!media || PRESERVED_VIDEO_EXTENSIONS.has(media.extension.toLowerCase())) {
+  const sourceKey = media ? keyFromStorageUrl(env, media.url) : '';
+  const expectedKey = media && canonicalVideoKey(sourceKey, media.extension);
+  if (!media || !expectedKey) {
     return json(409, { error: 'Media does not require canonical MP4 conversion' });
   }
-  const sourceKey = keyFromStorageUrl(env, media.url);
-  const expectedKey = sourceKey.replace(/\.[^/.]+$/, '.mp4');
-  if (!sourceKey || key !== expectedKey) {
+  if (key !== expectedKey) {
     return json(400, { error: 'Canonical MP4 key does not match the media source' });
   }
   // Drive can acknowledge the multipart upload before its object metadata
@@ -6806,8 +6927,9 @@ const failVideoJob = async (
 };
 
 export const shouldRetryInterruptedJob = (errorMessage: string) =>
-    /source download stalled|fetch failed|processor interrupted|canonical mp4 commit failed:|(?:drive|storage) (?:put|upload|finalize) failed \(5\d{2}\)|connection terminated|connection reset|econnreset|timed? out|timeout/i
-      .test(errorMessage);
+  /R2 request failed \((?:429|5\d{2})\b/i.test(errorMessage) ||
+  /source download stalled|fetch failed|processor interrupted|canonical mp4 commit failed:|(?:drive|storage) (?:put|upload|finalize) failed \(5\d{2}\)|connection terminated|connection reset|econnreset|timed? out|timeout/i
+    .test(errorMessage);
 
 const heartbeatProcessor = async (
   env: Env,
@@ -7199,7 +7321,8 @@ const runScheduledRegistrationWork = async (
   };
   const settings = runtimeSettingsCache?.settings ??
     await getRuntimeProcessingSettings(scheduledEnv);
-  if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
+  if (!settings.orchestratorEnabled || !settings.registrationEnabled ||
+      (env.ORCHESTRATOR_EXECUTOR !== 'panel' && !settings.separateWorkerEnabled)) {
     return { skipped: true, discoveryOnly };
   }
   const runtimeEnv = envWithRuntimeSettings(scheduledEnv, settings);
@@ -7252,6 +7375,10 @@ const dispatchScheduledRegistrationWork = async (
   }
 };
 
+const matchesDeviceJob = (request: Request, photoId: unknown) =>
+  !request.headers.get('x-panel-processor-device') ||
+  (typeof photoId === 'string' && photoId === request.headers.get('x-processor-job'));
+
 export default {
   async scheduled(
     controller: ScheduledController,
@@ -7270,6 +7397,15 @@ export default {
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    const orchestrationPaths = [
+      '/run', '/scan', '/recovery', '/deletions/run', '/internal/scheduled-registration',
+      '/registration/retry', '/registration/retry-all', '/processing/retry-failed',
+    ];
+    if (env.ORCHESTRATOR_EXECUTOR !== 'panel' && orchestrationPaths.includes(url.pathname) &&
+        isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
+      const mode = await getRuntimeProcessingSettings(env);
+      if (!mode.separateWorkerEnabled) return json(409, { error: 'Orchestration is running in the panel' });
+    }
 
     if (url.pathname === '/internal/scheduled-registration' && request.method === 'POST') {
       if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
@@ -7302,7 +7438,7 @@ export default {
     }
 
     if (url.pathname === '/health') {
-      return json(200, { ok: true, build: WORKER_BUILD_ID });
+      return json(200, { ok: true, build: WORKER_BUILD_ID, processorDeviceProtocol: 1 });
     }
 
     if (url.pathname === '/status') {
@@ -7510,7 +7646,11 @@ export default {
         ? Math.min(Math.max(rawLimit, 1), 3)
         : 1;
       try {
-        const jobs = await claimVideoJobs(runtimeEnv, limit);
+        const deviceId = request.headers.get('x-panel-processor-device');
+        if (deviceId && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(deviceId)) {
+          return json(400, { error: 'Invalid processor device' });
+        }
+        const jobs = await claimVideoJobs(runtimeEnv, limit, deviceId);
         return json(200, {
           claimed: jobs.length,
           pendingVideos: await countPendingVideos(env),
@@ -7552,6 +7692,7 @@ export default {
       }
       try {
         const formData = await request.formData();
+        if (!matchesDeviceJob(request, formData.get('photoId'))) return json(403, { error: 'Device assignment does not match' });
         return await completeVideoJob(env, formData);
       } catch (error: any) {
         return json(500, { error: error?.message || 'Complete failed' });
@@ -7568,6 +7709,7 @@ export default {
       try {
         const body = await request.json().catch(() => ({})) as
           Record<string, unknown>;
+        if (!matchesDeviceJob(request, body.photoId)) return json(403, { error: 'Device assignment does not match' });
         return await proxyVideoStreamMultipartUpload(env, body);
       } catch (error: any) {
         return json(500, { error: error?.message || 'Stream upload failed' });
@@ -7597,7 +7739,9 @@ export default {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        return await uploadProcessorObject(env, await request.formData());
+        const form = await request.formData();
+        if (!matchesDeviceJob(request, form.get('photoId'))) return json(403, { error: 'Device assignment does not match' });
+        return await uploadProcessorObject(env, form);
       } catch (error: any) {
         return json(500, { error: error?.message || 'HLS upload failed' });
       }
@@ -7607,10 +7751,9 @@ export default {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        return await commitCanonicalVideo(
-          env,
-          await request.json().catch(() => ({})) as Record<string, unknown>,
-        );
+        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        if (!matchesDeviceJob(request, body.photoId)) return json(403, { error: 'Device assignment does not match' });
+        return await commitCanonicalVideo(env, body);
       } catch (error: any) {
         // Keep a Drive/DB exception inside the processor contract. A thrown
         // exception becomes Cloudflare 1101 HTML, which hides the real phase
@@ -7631,6 +7774,7 @@ export default {
           photoId?: string
           transcodeError?: string
         };
+        if (!matchesDeviceJob(request, body.photoId)) return json(403, { error: 'Device assignment does not match' });
         return await failVideoJob(env, body);
       } catch (error: any) {
         return json(500, { error: error?.message || 'Fail failed' });
@@ -7670,6 +7814,7 @@ export default {
           photoId?: string
           note?: string
         };
+        if (!matchesDeviceJob(request, body.photoId)) return json(403, { error: 'Device assignment does not match' });
         return await heartbeatVideoJob(env, body);
       } catch (error: any) {
         return json(500, { error: error?.message || 'Heartbeat failed' });

@@ -1,17 +1,15 @@
 import { auth } from '@/auth/server';
 import SignInForm from '@/auth/SignInForm';
 import { PATH_ADMIN, PATH_ROOT, PATH_SETUP, PATH_VERIFY_LOGIN } from '@/app/path';
-import { clsx } from 'clsx/lite';
 import { redirect } from 'next/navigation';
-import BackLink from '@/components/BackLink';
-import { IoArrowBack } from 'react-icons/io5';
-import { getAppText } from '@/i18n/state/server';
+import AuthHomeLink from '@/auth/AuthHomeLink';
 import AuthPageShell from '@/auth/AuthPageShell';
 import { isGoogleAuthConfigured } from '@/auth/config';
 import { getPageAccessForAuthorization } from '@/auth/site-access';
 import { KEY_CALLBACK_URL } from '@/auth';
 import { getAuthCallbackPath, pathForAuthCallback } from '@/auth/redirects';
 import { isLocalAuthBypassRequested } from '@/auth/local-audit-bypass';
+import { getAccessBootstrapConfig } from '@/access/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,15 +25,27 @@ export default async function SignInPage({ searchParams }: {
     (error: unknown) => ({ error }),
   );
   const pageAccess = await pageAccessRequest;
-  if (!pageAccess.hasActiveSuperAdmin) { redirect(PATH_SETUP); }
+  if (!pageAccess.hasSuperAdmin) { redirect(PATH_SETUP); }
   const sessionResult = await sessionRequest;
   if ('error' in sessionResult) { throw sessionResult.error; }
   const { session } = sessionResult;
+  const query = await searchParams;
+  const access = getAccessBootstrapConfig()
+    ? await (await import('@/access/enrollment')).getAccessConfig()
+    : null;
+  const accessNotices: Record<string, string | undefined> = {
+    access: 'Nileframe could not verify access to this panel. Sign in here to link an existing account.',
+    expired: 'This Nileframe sign-in expired. Start again from My Panels.',
+    link: 'The account could not be linked. Check your account and try again from your profile.',
+    unavailable: 'Nileframe Access is temporarily unavailable. You can still sign in here.',
+  };
+  const accessNotice = typeof query.nileframe === 'string' &&
+    Object.hasOwn(accessNotices, query.nileframe) ? accessNotices[query.nileframe] : undefined;
 
   const activeUser = session?.user?.status === 'active' ? session.user : undefined;
 
   if (activeUser) {
-    const callback = getAuthCallbackPath((await searchParams)[KEY_CALLBACK_URL]);
+    const callback = getAuthCallbackPath(query[KEY_CALLBACK_URL]);
     if (activeUser.twoFactorPending) {
       redirect(pathForAuthCallback(PATH_VERIFY_LOGIN, callback));
     }
@@ -46,28 +56,24 @@ export default async function SignInPage({ searchParams }: {
   }
 
   const siteAccessSettings = pageAccess.siteAccess;
-  const isPublicSite = siteAccessSettings.siteVisibility === 'public';
-  const homeLabel = isPublicSite ? (await getAppText()).nav.home : undefined;
   
   return (
-    <AuthPageShell>
+    <AuthPageShell className="auth-entry-page">
+      {access && accessNotice && <p role="status" className="text-sm">{accessNotice}</p>}
       <SignInForm
         googleSignInEnabled={isGoogleAuthConfigured()}
         newRegistrationsEnabled={
           siteAccessSettings.newRegistrationsEnabled
         }
       />
-      {isPublicSite && <BackLink
-        href={PATH_ROOT}
-        matchPath
-        className={clsx(
-          'flex items-center gap-2.5',
-          'font-sans text-sm font-medium text-medium',
-        )}
-      >
-        <IoArrowBack className="translate-y-[1px]" />
-        {homeLabel}
-      </BackLink>}
+      {access && (
+        // The API handoff needs a document navigation to set its state cookies.
+        // eslint-disable-next-line @next/next/no-html-link-for-pages
+        <a href="/api/v1/web/start" className="text-sm underline">
+        Continue with Nileframe
+        </a>
+      )}
+      <AuthHomeLink siteVisibility={siteAccessSettings.siteVisibility} />
     </AuthPageShell>
   );
 }
