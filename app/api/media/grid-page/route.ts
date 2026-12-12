@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { promisify } from 'node:util';
-import { constants, gzip } from 'node:zlib';
 import { z } from 'zod';
 import { getGridMetadataPageCached, getMediaPageCached } from '@/media/cache';
 import { GRID_METADATA_PAGE_SIZE } from '@/media';
@@ -9,7 +7,6 @@ import { INFINITE_SCROLL_FULL_MULTIPLE } from '@/media/loading-policy';
 
 const text = z.string().max(1024);
 const privateResponse = { 'Cache-Control': 'private, no-store', Vary: 'Accept-Encoding' };
-const gzipResponse = promisify(gzip);
 const camera = z.object({ make: text.optional(), model: text.optional() });
 const fields = z.object({
   offset: z.number().int().nonnegative().max(2_147_483_647),
@@ -63,33 +60,15 @@ export async function GET(request: NextRequest) {
         hidden: 'exclude',
       })
       : await getGridMetadataPageCached({ ...options.data, hidden: 'exclude' });
-    const body = JSON.stringify(page);
-    const headers = { ...privateResponse, 'Content-Type': 'application/json' };
-    if (body.length < 1024 || !acceptsGzip(request.headers.get('accept-encoding'))) {
-      return new Response(body, { headers });
-    }
-    const compressed = await gzipResponse(body, { level: constants.Z_BEST_SPEED });
-    return new Response(new Uint8Array(compressed), {
-      headers: { ...headers, 'Content-Encoding': 'gzip' },
-    });
+    // Next.js applies transport compression. Pre-compressing this body causes
+    // a second gzip layer and leaves compressed bytes after browser decoding.
+    return NextResponse.json(page, { headers: privateResponse });
   } catch {
     return NextResponse.json({ error: 'Could not load grid page' }, {
       status: 503,
       headers: privateResponse,
     });
   }
-}
-
-function acceptsGzip(header: string | null): boolean {
-  let wildcard = false;
-  for (const entry of header?.split(',') ?? []) {
-    const [encoding, ...parameters] = entry.trim().toLowerCase().split(';');
-    const quality = parameters.find(parameter => /^\s*q\s*=/.test(parameter));
-    const accepted = quality === undefined || Number(quality.split('=')[1]) > 0;
-    if (encoding.trim() === 'gzip') { return accepted; }
-    if (encoding.trim() === '*') { wildcard = accepted; }
-  }
-  return wildcard;
 }
 
 function parseParameters(parameters: string): unknown {

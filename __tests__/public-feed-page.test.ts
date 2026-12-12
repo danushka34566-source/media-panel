@@ -1,6 +1,5 @@
 import { GET } from '../app/api/media/grid-page/route';
 import { type NextRequest } from 'next/server';
-import { gunzipSync } from 'node:zlib';
 import { getGridMetadataPageCached, getMediaPageCached } from '@/media/cache';
 
 jest.mock('next/server', () => ({
@@ -38,18 +37,16 @@ it('keeps the grid projection and rejects unknown views', async () => {
 });
 
 it.each([
-  ['br, gzip', 'gzip'],
-  ['br, *;q=0.5', 'gzip'],
-  ['gzip;q=0, *;q=1', null],
-  ['identity', null],
-])('serves the same page for Accept-Encoding %s', async (encoding, expectedEncoding) => {
+  'br, gzip',
+  'br, *;q=0.5',
+  'gzip;q=0, *;q=1',
+  'identity',
+])('leaves transport compression to Next.js for Accept-Encoding %s', async encoding => {
   const page = { photos: [{ id: 'media', title: 'Large payload '.repeat(500) }], hasMore: true };
   jest.mocked(getGridMetadataPageCached).mockResolvedValueOnce(page as Awaited<ReturnType<typeof getGridMetadataPageCached>>);
   const response = await GET(request('grid', 864, encoding));
 
-  expect(response.headers.get('Content-Encoding')).toBe(expectedEncoding);
+  expect(response.headers.get('Content-Encoding')).toBeNull();
   expect(response.headers.get('Vary')).toBe('Accept-Encoding');
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const json = expectedEncoding ? gunzipSync(bytes).toString() : bytes.toString();
-  expect(JSON.parse(json)).toEqual(page);
+  expect(await response.json()).toEqual(page);
 });

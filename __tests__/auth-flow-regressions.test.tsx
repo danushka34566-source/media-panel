@@ -378,7 +378,7 @@ it('preserves the callback query through canonical admin navigation', async () =
     .toBe('https://panel.example/admin/media?page=2');
 });
 
-it.each([SignInPage, VerifyLoginPage])(
+it.each([VerifyLoginPage])(
   'returns an already-verified auth page visitor to the requested destination',
   async (page) => {
     mockAuth.mockResolvedValue(verifiedSession);
@@ -393,9 +393,22 @@ it('falls back when the callback would reopen an authentication screen', async (
   mockAuth.mockResolvedValue(verifiedSession);
   const searchParams = Promise.resolve({ callbackUrl: '/verify-login' });
   await expect(SignInPage({ searchParams })).rejects.toMatchObject({
-    digest: 'NEXT_REDIRECT;replace;/admin;307;',
+    digest: 'NEXT_REDIRECT;replace;/;307;',
   });
 });
+
+it.each(['user', 'admin', 'superadmin'] as const)(
+  'redirects a signed-in %s from sign-in to the default home page',
+  async role => {
+    mockAuth.mockResolvedValue({
+      ...verifiedSession, user: { ...verifiedSession.user, role },
+    });
+    for (const callbackUrl of [undefined, destination, '/sign-in']) {
+      await expect(SignInPage({ searchParams: Promise.resolve({ callbackUrl }) }))
+        .rejects.toMatchObject({ digest: 'NEXT_REDIRECT;replace;/;307;' });
+    }
+  },
+);
 
 it('keeps SMS selectable after the initial email send fails', async () => {
   jest.mocked(verifyPassword).mockResolvedValue({
@@ -697,7 +710,7 @@ it('starts validating the sign-in session before the site access read finishes',
   mockAuth.mockResolvedValueOnce(verifiedSession);
   const pending = SignInPage({ searchParams: Promise.resolve({}) });
   const redirect = expect(pending).rejects.toMatchObject({
-    digest: 'NEXT_REDIRECT;replace;/admin;307;',
+    digest: 'NEXT_REDIRECT;replace;/;307;',
   });
   try {
     await waitFor(() => expect(mockAuth).toHaveBeenCalledTimes(1));
