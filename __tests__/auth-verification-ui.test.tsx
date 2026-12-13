@@ -86,3 +86,26 @@ it('shows exactly one aligned spinner on the selected submitter and replaces its
   expect(container.querySelectorAll('[aria-busy="true"]')).toHaveLength(1);
   await act(async () => finish());
 });
+
+it('can select the current authenticator again without a back control or a delivery request', async () => {
+  render(<CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={[...methods]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
+  expect(screen.queryByRole('button', { name: 'Back to verification' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  for (const name of ['Authenticator app', 'Email', 'Text message']) expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Authenticator app' }));
+  expect(screen.getByLabelText(/^Verification code$/i)).toBeTruthy();
+  expect(pendingAction).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+});
+
+it('selecting the current email method sends one code and returns to its input', async () => {
+  render(<CompleteSignInVerificationForm defaultMethod="email" availableMethods={[...methods]} />);
+  await waitFor(() => expect(pendingAction).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Email' }));
+  await waitFor(() => expect(pendingAction).toHaveBeenCalledTimes(2));
+  expect(screen.getByLabelText(/^Verification code$/i)).toBeTruthy();
+  expect(screen.queryByText('Please wait...')).toBeNull();
+});

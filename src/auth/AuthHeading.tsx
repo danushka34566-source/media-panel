@@ -1,3 +1,4 @@
+import { META_TITLE } from '@/app/config';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
 import Link from 'next/link';
@@ -27,7 +28,7 @@ export default function AuthHeading({
 }) {
   return (
     <div className={clsx(headingFont.variable, 'flex w-full flex-col items-center gap-2 text-center')}>
-      {brand ? <Link href="/" prefetch={false} className="auth-brand mb-2 flex items-center justify-center" aria-label="Nileframe home">
+      {brand ? <Link href="/" prefetch={false} className="auth-brand mb-2 flex items-center justify-center" aria-label={`${META_TITLE} home`}>
         <span aria-hidden="true"><IconFull width={48} includeTitle={false} /></span>
       </Link> : <span className="flex size-8 items-center justify-center text-main" aria-hidden="true">{icon}</span>}
       <h1 className={clsx(brand && headingFont.className, brand

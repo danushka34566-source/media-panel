@@ -1,5 +1,7 @@
 'use client';
 
+import VerificationSignOut from './VerificationSignOut';
+import { META_TITLE } from '@/app/config';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import Container from '@/components/Container';
 import {
@@ -183,7 +185,7 @@ export default function SignInForm({
   }, [needsTwoFactor, showCode, twoFactorMethod]);
 
   if (includeTitle) return <AuthEntryLayout className={className}
-    title={needsTwoFactor ? appText.auth.verifyTitle : 'Welcome to Nileframe'}
+    title={needsTwoFactor ? appText.auth.verifyTitle : `Welcome to ${META_TITLE}`}
     description={needsTwoFactor ? verificationInstruction : undefined}
     action={!needsTwoFactor && (passwordStep
       ? <>Continue as{' '}<bdi className="break-all font-medium text-foreground">{email.trim()}</bdi></>
@@ -238,6 +240,7 @@ export default function SignInForm({
         </>}
       </FieldGroup>
     </form>
+    {needsTwoFactor && <VerificationSignOut disabled={isActionPending} />}
     {!needsTwoFactor && googleSignInEnabled && <>
       <FieldSeparator>{appText.auth.or}</FieldSeparator>
       <form action={signInWithGoogleAction}>
@@ -384,6 +387,7 @@ export default function SignInForm({
             {appText.auth.forgotPassword}
           </LinkWithStatus>
         </div>}
+      {needsTwoFactor && <VerificationSignOut disabled={isActionPending} />}
     </Container>
   );
 }

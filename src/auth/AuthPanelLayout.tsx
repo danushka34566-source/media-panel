@@ -1,3 +1,4 @@
+import { META_TITLE } from '@/app/config';
 import type { ReactNode, Ref } from 'react';
 import IconFull from '@/components/icons/IconFull';
 import styles from './auth-panel.module.css';
@@ -26,7 +27,7 @@ export default function AuthPanelLayout({ labelledBy, children }: {
       <section className={styles.panel} aria-labelledby={labelledBy}>
         <header className={styles.brand}>
           <span className={styles.mark}><IconFull includeTitle={false} width={29} /></span>
-          <span>Nileframe</span>
+          <span>{META_TITLE}</span>
         </header>
         {children}
       </section>

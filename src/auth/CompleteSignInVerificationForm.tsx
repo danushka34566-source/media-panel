@@ -3,14 +3,14 @@
 import ErrorNote from '@/components/ErrorNote';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
-import { completePendingSignInVerificationAction, signOutAction } from './actions';
+import { completePendingSignInVerificationAction } from './actions';
 import { KEY_2FA_CODE_SENT, KEY_CREDENTIALS_SUCCESS, parseTwoFactorResponse, type TwoFactorMethod } from '.';
 import AuthCodeField from './AuthCodeField';
 import AuthEntryLayout from './AuthEntryLayout';
 import AuthSubmitButton from './AuthSubmitButton';
 import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
-import { FieldDescription, FieldGroup } from '@/components/ui/field';
-import { PATH_SIGN_IN } from '@/app/path';
+import { FieldGroup } from '@/components/ui/field';
+import VerificationSignOut from './VerificationSignOut';
 import { useAppText } from '@/i18n/state/client';
 
 export default function CompleteSignInVerificationForm({ defaultMethod, availableMethods, callbackUrl }: {
@@ -25,7 +25,6 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   const [code, setCode] = useState('');
   const [selectedMethod, setSelectedMethod] = useState(defaultMethod);
   const resendRequested = useRef(false);
-  const [signOutError, setSignOutError] = useState('');
   const [response, action, pending] = useActionState(completePendingSignInVerificationAction, undefined);
   const state = parseTwoFactorResponse(response);
   const methods = state?.available ?? availableMethods;
@@ -80,18 +79,10 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
               onClick={() => { resendRequested.current = true; }}>
               <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
             </AuthSubmitButton>}
-            {pending && <FieldDescription role="status" className="text-center">Please wait...</FieldDescription>}
           </FieldGroup>
         </AuthVerificationMethodPicker>
       </FieldGroup>
     </form>
-    {signOutError && <ErrorNote>{signOutError}</ErrorNote>}
-    <form action={async () => {
-      setSignOutError('');
-      try { await signOutAction(); window.location.replace(PATH_SIGN_IN); }
-      catch { setSignOutError('Could not sign out. Please try again.'); }
-    }}>
-      <AuthSubmitButton variant="link" className="w-full" disabled={pending}>Sign out</AuthSubmitButton>
-    </form>
+    <VerificationSignOut disabled={pending} />
   </AuthEntryLayout>;
 }

@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import type { TwoFactorMethod } from '.';
 
 const methods = {
-  authenticator: { title: 'Authenticator app', hint: 'Use the code from your app', Icon: ShieldCheck },
-  email: { title: 'Email', hint: 'Send a code to your email', Icon: Mail },
-  sms: { title: 'Text message', hint: 'Send a code to your phone', Icon: Smartphone },
+  authenticator: { title: 'Authenticator app', Icon: ShieldCheck },
+  email: { title: 'Email', Icon: Mail },
+  sms: { title: 'Text message', Icon: Smartphone },
 };
 
 export default function AuthVerificationMethodPicker({
@@ -27,28 +27,26 @@ export default function AuthVerificationMethodPicker({
   const { pending } = useFormStatus();
   return <>
     <input type="hidden" name={name} value={method} />
-    {showMethods && availableMethods.length > 1 ? <div className="space-y-4">
+    {showMethods && availableMethods.length > 1 ? <div className="flex flex-col gap-4">
       <p className="text-center text-sm text-muted-foreground">Choose how to verify</p>
-      <ToggleGroup orientation="vertical" variant="outline" value={[method]} multiple={false}
+      <ToggleGroup orientation="vertical" variant="primary" value={[method]} multiple={false}
         disabled={pending || disabled} aria-label="Verification methods" className="auth-method-options w-full"
         onValueChange={values => {
-          const next = (values[0] ?? method) as TwoFactorMethod;
-          if (availableMethods.includes(next)) { onChange(next); setShowMethods(false); }
+          const next = values[0] as TwoFactorMethod | undefined;
+          if (next && next !== method && availableMethods.includes(next)) { onChange(next); setShowMethods(false); }
         }}>
         {availableMethods.map(option => {
-          const { title, hint, Icon } = methods[option];
-          return <ToggleGroupItem key={option} value={option} className="auth-method-option" aria-label={title}>
-            <Icon aria-hidden="true" />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-              <span className="text-sm font-medium">{title}</span>
-              <span className="text-xs text-muted-foreground">{hint}</span>
-            </span>
+          const { title, Icon } = methods[option];
+          return <ToggleGroupItem key={option} value={option} className="auth-method-option" aria-label={title}
+            onClick={() => {
+              if (option === method) { onChange(option); setShowMethods(false); }
+            }}>
+            <Icon aria-hidden="true" data-icon="inline-start" />
+            <span>{title}</span>
             {method === option && <Check aria-hidden="true" />}
           </ToggleGroupItem>;
         })}
       </ToggleGroup>
-      <Button variant="link" type="button" disabled={pending || disabled}
-        className="auth-method-link mx-auto flex" onClick={() => setShowMethods(false)}>Back to verification</Button>
     </div> : <>
       {children}
       {availableMethods.length > 1 && <Button variant="link" type="button" disabled={pending || disabled}

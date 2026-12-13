@@ -385,7 +385,8 @@ it('reveals the hidden sticky navigation when a control receives focus', () => {
 
     const classes = result.current.classNameStickyNav.split(' ');
     expect(classes).toContain('translate-y-[-100%]');
-    expect(classes).toContain('focus-within:translate-y-0');
+    expect(classes).toContain('has-[:focus-visible]:translate-y-0');
+    expect(classes).toContain('has-[[aria-expanded=true]]:translate-y-0');
   } finally {
     scrollY.restore();
   }

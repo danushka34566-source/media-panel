@@ -538,10 +538,10 @@ body:has(.auth-entry-page) [data-site-layout] {
 }
 .auth-entry-form .auth-method-option {
   width: 100%;
-  height: auto;
-  min-height: 3.5rem;
-  gap: .75rem;
-  padding: .75rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  gap: .5rem;
+  padding: .5rem .75rem;
   border-radius: .625rem;
   box-shadow: none;
   white-space: normal;

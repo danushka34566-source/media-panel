@@ -1,5 +1,6 @@
 'use client';
 
+import { META_TITLE } from '@/app/config';
 import { useActionState, useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import Spinner from '@/components/Spinner';
 import { checkPanelSetupFieldAction, setupSuperAdminAction, setupWithGoogleAction } from './actions';
@@ -10,11 +11,11 @@ import { useAccountAvailability } from './useAccountAvailability';
 import styles from './auth-panel.module.css';
 
 const steps = [
-  { label: 'Name', title: 'Set up Media Panel', description: 'Create the first administrator for your Nileframe installation.' },
+  { label: 'Name', title: `Set up ${META_TITLE}`, description: `Create the first administrator for ${META_TITLE}.` },
   { label: 'Email', title: 'Add your email', description: 'Use an email address you can access.' },
   { label: 'Username', title: 'Choose a username', description: 'Use a username you’ll recognize when signing in.' },
   { label: 'Password', title: 'Set your password', description: 'Choose a password for your administrator account.' },
-  { label: 'Verify', title: 'Verify setup', description: 'Enter the one-time code from your Media Panel logs.' },
+  { label: 'Verify', title: 'Verify setup', description: 'Enter the one-time code from your runtime logs.' },
 ];
 const VERIFY_STEP = steps.length - 1;
 const FORM_ID = 'panel-setup-form';
@@ -126,7 +127,7 @@ export default function SetupForm({ googleSignInEnabled = false }: { googleSignI
             <FiTerminal aria-hidden="true" />
             <div>
               <strong>Where to find your code</strong>
-              <p>Open the service logs in your hosting platform or terminal. Copy the value after <code>Media Panel setup OTP</code>.</p>
+              <p>Open the service logs in your hosting platform or terminal. Copy the value after <code>setup OTP</code>.</p>
             </div>
           </div>
           <SetupField id="setup-code" name="setupCode" label="One-time setup code" autoComplete="one-time-code"
