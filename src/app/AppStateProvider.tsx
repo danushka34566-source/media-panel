@@ -100,7 +100,6 @@ export default function AppStateProvider({
     useState<string | undefined>(initialAuth?.user?.status === 'active'
       ? initialAuth.user.email ?? undefined
       : undefined);
-  const isUserSignedIn = Boolean(userEmail);
   const isUserSignedInEager = Boolean(userEmailEager);
   // ADMIN
   const [adminUpdateTimes, setAdminUpdateTimes] =
@@ -159,6 +158,10 @@ export default function AppStateProvider({
     fallbackData: initialAuth,
     revalidateOnMount: initialAuth === undefined,
   });
+  const isUserSignedIn = Boolean(auth?.user?.id && auth.user.status === 'active' && !auth.user.twoFactorPending);
+  const needsLoginVerification = Boolean(auth?.user?.status === 'active' && auth.user.twoFactorPending);
+  const hasAuthCheckError = auth === undefined && Boolean(authError);
+  const retryAuthCheck = useCallback(() => { void mutate(SWR_KEYS.GET_AUTH).catch(() => undefined); }, [mutate]);
   const { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode } =
     useMediaDisplayPreferences(
       auth?.user?.twoFactorPending ? undefined : auth?.user?.id,
@@ -182,7 +185,7 @@ export default function AppStateProvider({
       }
     });
   }, [mutate, pathname, router]);
-  const userRole = auth?.user?.status === 'active' &&
+  const userRole = auth?.user?.status === 'active' && !auth.user.twoFactorPending &&
       isUserRole(auth.user.role)
     ? auth.user.role
     : undefined;
@@ -192,10 +195,12 @@ export default function AppStateProvider({
   const userProfileImageUrl = auth?.user?.status === 'active'
     ? auth.user.image ?? undefined
     : undefined;
-  const isAccountIdentityPending = (auth === undefined && !authError) ||
+  const isAccountIdentityPending = auth === undefined ||
     Boolean(auth?.user?.status === 'active' && auth.user.email && !userEmail);
   useEffect(() => {
-    if (auth === null || authError) {
+    // A failed revalidation is not evidence that the panel session ended.
+    if (auth === undefined) return;
+    if (!auth?.user || auth.user.status !== 'active') {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setUserEmail(undefined);
       setUserEmailEager(undefined);
@@ -203,7 +208,7 @@ export default function AppStateProvider({
     } else {
       setUserEmail(auth?.user?.email ?? undefined);
     }
-  }, [auth, authError]);
+  }, [auth]);
 
   const {
     data: adminData,
@@ -407,6 +412,9 @@ export default function AppStateProvider({
         // AUTH
         isCheckingAuth,
         isAccountIdentityPending,
+        hasAuthCheckError,
+        retryAuthCheck,
+        needsLoginVerification,
         userEmail,
         userEmailEager,
         userName,

@@ -49,6 +49,9 @@ export type AppStateContextType = {
   confirmDialog?: (options: string | ConfirmDialogOptions) => Promise<boolean>
   // AUTH
   isAccountIdentityPending?: boolean
+  hasAuthCheckError?: boolean
+  retryAuthCheck?: () => void
+  needsLoginVerification?: boolean
   userEmail?: string
   userEmailEager?: string
   favoritesPreloadEmail?: string

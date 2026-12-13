@@ -1,21 +1,21 @@
 'use client';
 
 import { useAppState } from '@/app/AppState';
-import SignInForm from '@/auth/SignInForm';
+import LinkWithStatus from '@/components/LinkWithStatus';
+import { PATH_SIGN_IN, PATH_VERIFY_LOGIN } from '@/app/path';
 import clsx from 'clsx/lite';
 import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { useAppText } from '@/i18n/state/client';
 
 export default function SignInOrUploadClient({
   shouldResize,
-  googleSignInEnabled,
   onLastUpload,
 }: {
   shouldResize: boolean
-  googleSignInEnabled: boolean
   onLastUpload: () => Promise<void>
 }) {
-  const { isUserSignedIn, canUpload, isCheckingAuth } = useAppState();
+  const { isUserSignedIn, canUpload, isCheckingAuth, isAccountIdentityPending, hasAuthCheckError, retryAuthCheck, needsLoginVerification } = useAppState();
+  const checking = isCheckingAuth || isAccountIdentityPending;
 
   const appText = useAppText();
 
@@ -25,23 +25,23 @@ export default function SignInOrUploadClient({
       'min-h-[4.5rem]',
     )}>
       <div>
-        {isCheckingAuth
+        {hasAuthCheckError
+          ? 'Could not check your sign-in status.'
+          : checking
           ? appText.utility.loading
+          : needsLoginVerification
+            ? 'Complete verification to access uploads.'
           : canUpload
             ? appText.onboarding.setupFirstMedia
             : isUserSignedIn
               ? 'Your account does not have upload access.'
               : appText.onboarding.setupSignIn}
       </div>
-      {!isCheckingAuth && isUserSignedIn === false &&
-        <div className="flex justify-center my-2 sm:my-4">
-          <SignInForm
-            className="max-w-[90%] sm:max-w-none"
-            includeTitle={false}
-            googleSignInEnabled={googleSignInEnabled}
-            shouldRedirect={false}
-          />
-        </div>}
+      {hasAuthCheckError && <button type="button" className="button" onClick={retryAuthCheck}>Try again</button>}
+      {!checking && !hasAuthCheckError && needsLoginVerification &&
+        <LinkWithStatus href={PATH_VERIFY_LOGIN} className="button">Verify and continue</LinkWithStatus>}
+      {!checking && !hasAuthCheckError && !needsLoginVerification && isUserSignedIn === false &&
+        <LinkWithStatus href={PATH_SIGN_IN} className="button">{appText.auth.signIn}</LinkWithStatus>}
       {canUpload &&
         <MediaUploadWithStatus
           inputId="admin-cta"

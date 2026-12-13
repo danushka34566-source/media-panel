@@ -20,7 +20,7 @@ jest.mock('../src/admin/config/AdminAppConfiguration', () => {
 
 it('loads installation diagnostics only for a manager when setup is incomplete', async () => {
   const mockAuth = jest.mocked(auth as () => Promise<unknown>);
-  const manager = { user: { role: 'superadmin' } };
+  const manager = { user: { id: 'manager', role: 'superadmin', status: 'active', twoFactorPending: false } };
   jest.mocked(getAppText).mockResolvedValue({
     onboarding: { setupComplete: 'Done', setupIncomplete: 'Pending' },
   } as Awaited<ReturnType<typeof getAppText>>);
@@ -30,6 +30,10 @@ it('loads installation diagnostics only for a manager when setup is incomplete',
 
   mockIsReady = false;
   mockAuth.mockResolvedValue(null);
+  await MediaEmptyState();
+  expect(mockLoadDiagnostics).not.toHaveBeenCalled();
+
+  mockAuth.mockResolvedValue({ user: { ...manager.user, twoFactorPending: true } });
   await MediaEmptyState();
   expect(mockLoadDiagnostics).not.toHaveBeenCalled();
 

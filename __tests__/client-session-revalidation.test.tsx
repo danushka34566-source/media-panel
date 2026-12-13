@@ -1,0 +1,55 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+import AppStateProvider from '@/app/AppStateProvider';
+import { useAppState } from '@/app/AppState';
+import SignInOrUploadClient from '@/admin/SignInOrUploadClient';
+import type { Session } from 'next-auth';
+
+jest.mock('../src/app/media-navigation-animation', () => ({createMediaNavigationAnimation:()=>({set:jest.fn()})}));
+jest.mock('../src/media/useMediaDisplayPreferences', () => ({__esModule:true,default:()=>({isWideGrid:false,setIsWideGrid:jest.fn(),videoPreviewMode:'hover',setVideoPreviewMode:jest.fn()})}));
+jest.mock('../src/auth/actions', () => ({signOutAction:jest.fn()}));
+jest.mock('../src/admin/actions', () => ({getAdminDataAction:jest.fn()}));
+jest.mock('../src/auth', () => ({storeAuthEmailCookie:jest.fn(),clearAuthEmailCookie:jest.fn(),getAuthEmailCookie:()=>undefined}));
+jest.mock('../src/utility/timezone', () => ({storeTimezoneCookie:jest.fn()}));
+jest.mock('../src/utility/useSupportsHover', () => ({__esModule:true,default:()=>false}));
+jest.mock('../src/toast', () => ({toastSuccess:jest.fn(),toastWarning:jest.fn()}));
+jest.mock('../src/components/ConfirmModal', () => ({__esModule:true,default:()=>null}));
+jest.mock('../src/components/LinkWithStatus', () => ({__esModule:true,default:({href,children}:any)=><a href={href}>{children}</a>}));
+jest.mock('../src/media/MediaUploadWithStatus', () => ({__esModule:true,default:()=><button>Upload media</button>}));
+jest.mock('../src/i18n/state/client', () => ({useAppText:()=>({utility:{loading:'Checking session'},auth:{signIn:'Sign in'},onboarding:{setupFirstMedia:'Upload your first media',setupSignIn:'Sign in to upload'}})}));
+jest.mock('../src/app/path', () => ({PATH_ROOT:'/',PATH_SIGN_IN:'/sign-in',PATH_VERIFY_LOGIN:'/verify-login',isPathProtected:()=>false,isPathSignIn:(path:string)=>path==='/sign-in'}));
+jest.mock('next/navigation', () => ({usePathname:()=> '/',useRouter:()=>({refresh:jest.fn(),replace:jest.fn()})}));
+const session = {user:{id:'admin',email:'admin@example.test',role:'admin',status:'active',twoFactorPending:false},expires:'2099-01-01'} as Session;
+function Probe(){const state=useAppState();return <><output>{JSON.stringify({signedIn:state.isUserSignedIn,email:state.userEmail,canUpload:state.canUpload})}</output><button onClick={state.retryAuthCheck}>Refresh session</button><SignInOrUploadClient shouldResize={false} onLastUpload={async()=>undefined}/></>;}
+function mount(initialAuth?:Session|null){return render(<SWRConfig value={{provider:()=>new Map(),dedupingInterval:0,shouldRetryOnError:false,revalidateOnFocus:false}}><AppStateProvider initialAuth={initialAuth}><Probe/></AppStateProvider></SWRConfig>);}
+const response = (data:unknown) => Promise.resolve({ok:true,json:async()=>data});
+
+it('preserves a confirmed login across a failed session request and clears it only on a signed-out response',async()=>{
+  let fail=false;let data:Session|null=session;
+  global.fetch=jest.fn(()=>{if(fail)return Promise.reject(new Error('Network disconnected'));return response(data);}) as any;
+  const {container}=mount();
+  await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('"signedIn":true'));
+  fail=true;fireEvent.click(screen.getByRole('button',{name:'Refresh session'}));
+  await waitFor(()=>expect(global.fetch).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('status').textContent).toContain('"email":"admin@example.test"');
+  expect(screen.queryByRole('link',{name:'Sign in'})).toBeNull();expect(container.querySelector('input[type=password]')).toBeNull();
+  fail=false;data=null;fireEvent.click(screen.getByRole('button',{name:'Refresh session'}));
+  await screen.findByRole('link',{name:'Sign in'});
+  expect(screen.getByRole('status').textContent).toContain('"signedIn":false');
+  expect(screen.queryByRole('button',{name:'Upload media'})).toBeNull();
+});
+
+it('offers retry instead of a login form when the first session check fails',async()=>{
+  global.fetch=jest.fn(()=>Promise.reject(new Error('Panel unavailable')));
+  const {container}=mount();
+  await screen.findByRole('button',{name:'Try again'});
+  expect(screen.queryByRole('link',{name:'Sign in'})).toBeNull();expect(container.querySelector('form')).toBeNull();
+  global.fetch=jest.fn(()=>response(session)) as any;fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+  await screen.findByRole('button',{name:'Upload media'});
+});
+
+it('never grants upload controls to an account waiting for panel MFA',async()=>{
+  global.fetch=jest.fn(()=>response({...session,user:{...session.user,twoFactorPending:true}})) as any;
+  const {container}=mount();await screen.findByRole('link',{name:'Verify and continue'});
+  expect(screen.queryByRole('button',{name:'Upload media'})).toBeNull();expect(container.querySelector('form')).toBeNull();
+});

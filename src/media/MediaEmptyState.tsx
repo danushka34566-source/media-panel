@@ -10,12 +10,12 @@ import Link from 'next/link';
 import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
 import { getAppText } from '@/i18n/state/server';
 import { auth } from '@/auth/server';
+import { isVerifiedSession } from '@/auth/session';
 import { hasCapability } from '@/auth/permissions';
-import { isGoogleAuthConfigured } from '@/auth/config';
 
 export default async function MediaEmptyState() {
   const [appText, session] = await Promise.all([getAppText(), auth()]);
-  const canManageConfiguration = hasCapability(
+  const canManageConfiguration = isVerifiedSession(session) && hasCapability(
     session?.user?.role,
     'manage-configuration',
   );
@@ -40,7 +40,6 @@ export default async function MediaEmptyState() {
             ? <AdminAppConfiguration simplifiedView />
             : <div className="max-w-md text-center space-y-6">
               <SignInOrUploadClient
-                googleSignInEnabled={isGoogleAuthConfigured()}
                 shouldResize={false}
                 onLastUpload={async () => {
                   'use server';
