@@ -14,6 +14,8 @@ The Windows x64 build downloads and checks the SHA-256 digest of the pinned FFmp
 
 ## Windows workflow
 
+The Windows installer uses a setup wizard. Choose the installation scope and folder, then select desktop and Start Menu shortcuts independently. Both shortcuts are selected by default, and the choices are saved for later installers. The final page also offers a launch checkbox.
+
 Electron opens the selected installation in an isolated browser view. The local launcher manages the account, protected sessions, file picker, upload journal, and portable processor controls. The panel has the final say on local permissions.
 
 Use the compact window toolbar to open **My Panels**, **Uploads**, or **Sign out**. While viewing a panel, **Switch panel** in its profile menu opens the panel directory inside Media Panel when another linked panel is available. Opening another panel uses the native isolated handoff. The encrypted directory session remains valid across app restarts until it expires or is revoked. The launcher reopens the last panel if it is still linked. After first sign-in, it opens the only linked panel or shows the picker if several panels are available. An empty picker shows **Connect an existing panel** with setup instructions.

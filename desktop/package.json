@@ -23,6 +23,16 @@
                               "target":  "nsis",
                               "icon":  "nileframe.ico"
                           },
+                  "nsis": {
+                      "oneClick": false,
+                      "perMachine": false,
+                      "allowElevation": true,
+                      "allowToChangeInstallationDirectory": true,
+                      "createDesktopShortcut": true,
+                      "createStartMenuShortcut": true,
+                      "runAfterFinish": true,
+                      "include": "installer.nsh"
+                  },
                   "files":  [
                                 "*.cjs",
                                 "launcher.html",
