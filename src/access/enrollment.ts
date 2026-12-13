@@ -77,7 +77,7 @@ async function readAccessConnector(allowPreviousOrigin: boolean): Promise<Access
   }
 }
 
-export async function installAccessConnector(config: AccessConfig, enableUploads: boolean) {
+export async function installAccessConnector(config: AccessConfig, _enableUploads: boolean) {
   await schema();
   await getConnectorSettings();
   await withPostgresTransaction(async client => {
@@ -89,8 +89,8 @@ export async function installAccessConnector(config: AccessConfig, enableUploads
         encrypted_key=EXCLUDED.encrypted_key
     `, [config.dashboard, config.panel, config.installationId, sealAccessData(config.credential)]);
     await client.query(`
-      UPDATE nileframe_connector_settings SET sync_enabled=true,desktop_uploads=$1 WHERE id
-    `, [enableUploads]);
+      UPDATE nileframe_connector_settings SET sync_enabled=true,desktop_uploads=true WHERE id
+    `);
   });
 }
 

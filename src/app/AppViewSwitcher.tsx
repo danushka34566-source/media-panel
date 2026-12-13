@@ -385,7 +385,7 @@ export default function AppViewSwitcher({
     />;
 
   return (
-    <div className={clsx('flex', className)}>
+    <div className={clsx('flex shrink-0 items-center', className)}>
       <Switcher
         className={clsx(
           GAP_CLASS_RIGHT,

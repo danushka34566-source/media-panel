@@ -27,8 +27,7 @@ export async function desktopUser(request: Request, canUpload = true) {
   if (canUpload && request.headers.get('x-panel-account') !== session.user.id) {
     throw new UploadError(409, 'account_changed', 'Reopen the panel to confirm the current account.');
   }
-  if (canUpload && (!hasCapability(session.user.role, 'upload') ||
-      !settings.desktopUploads || !desktopUploadStorage())) {
+  if (canUpload && (!hasCapability(session.user.role, 'upload') || !desktopUploadStorage())) {
     throw new UploadError(403, 'upload_unavailable', 'Desktop uploads are unavailable for this account.');
   }
   return session.user;

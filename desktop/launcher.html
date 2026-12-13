@@ -17,6 +17,7 @@
     <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6"/></symbol>
     <symbol id="icon-view" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
     <symbol id="icon-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 1 0 16Z"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
     <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></symbol>
     <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   </svg>
@@ -28,6 +29,7 @@
         <button type="button" data-command="uploads" aria-label="Uploads" title="Uploads"><svg aria-hidden="true"><use href="#icon-upload"></use></svg><span class="toolbar-label">Uploads</span></button>
         <button type="button" data-command="view" aria-label="View controls" aria-haspopup="menu" title="View controls"><svg aria-hidden="true"><use href="#icon-view"></use></svg><span class="toolbar-label">View</span></button>
         <button type="button" data-command="theme" aria-label="Appearance" aria-haspopup="menu" title="Appearance"><svg aria-hidden="true"><use href="#icon-theme"></use></svg><span class="toolbar-label">Theme</span></button>
+        <button type="button" data-command="settings-menu" aria-label="Settings" aria-haspopup="menu" title="Settings"><svg aria-hidden="true"><use href="#icon-settings"></use></svg><span class="toolbar-label">Settings</span></button>
         <button type="button" data-command="return" id="return-panel" hidden>Return to panel</button>
         <button type="button" data-command="signout">Sign out</button>
       </nav>
@@ -114,17 +116,42 @@
             <label class="switch-row">
               <span>Hidden media</span><input class="switch" type="checkbox" role="switch" id="hidden-media">
             </label>
-            <label class="switch-row">
-              <span>Register after upload</span><input class="switch" type="checkbox" role="switch" id="auto-register" checked>
-            </label>
-            <label class="switch-row">
-              <span>Process video on this PC<small>Starts a dedicated video processor.</small></span>
-              <input class="switch" type="checkbox" role="switch" id="local-processor">
-            </label>
+            <p class="field-hint">Registration and local processing are managed in app Settings.</p>
           </div>
         </div>
       </details>
     </div>
+  </main>
+  <main id="settings-page" class="app-settings-page" hidden>
+    <div class="workspace-heading"><div><h1>App settings</h1><p>Preferences and security for this device.</p></div><button class="button" id="close-settings" type="button">Done</button></div>
+    <p id="settings-status" role="status"></p>
+    <section class="surface settings-section"><h2>Sessions and uploads</h2>
+      <label class="switch-row"><span>Keep panel sessions<small>Stay signed in after closing Nileframe.</small></span><input type="checkbox" role="switch" class="switch" id="keep-sessions"></label>
+      <label class="field" for="reauth-days">Ask to sign in again<select id="reauth-days"><option value="1">Every day</option><option value="7">Every 7 days</option><option value="30">Every 30 days</option></select></label>
+      <label class="switch-row"><span>Register uploaded files<small>Publish uploads automatically when they finish.</small></span><input type="checkbox" role="switch" class="switch" id="app-register"></label>
+      <label class="switch-row"><span>Process video on this PC<small>Runs a dedicated processor. Panel admin access is required.</small></span><input type="checkbox" role="switch" class="switch" id="app-processor"></label>
+    </section>
+    <section class="surface settings-section"><h2>App lock</h2><p class="field-hint">This lock protects the desktop app. Each panel keeps its own sign-in and permissions.</p>
+      <label class="switch-row"><span>Lock when the app opens</span><input type="checkbox" role="switch" class="switch" id="lock-on-launch"></label>
+      <label class="field" for="idle-minutes">Lock after this device is idle<select id="idle-minutes"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="0">Never</option></select></label>
+      <form id="app-password-form" class="security-form">
+        <label class="field" id="current-password-field" hidden>Current app password<input id="current-app-password" type="password" autocomplete="current-password"></label>
+        <label class="field" id="current-code-field" hidden>Current authenticator code<input id="current-app-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+        <label class="field">New app password<input id="new-app-password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="field">Confirm app password<input id="confirm-app-password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <div class="actions"><button class="button primary" type="submit">Save app password</button><button class="button" id="disable-app-lock" type="button" hidden>Disable app lock</button></div>
+      </form>
+      <div id="app-recovery-output" class="security-notice" hidden><strong>Save your app recovery code</strong><p>Keep this code somewhere safe. It can remove the app lock if you lose your password or authenticator.</p><code id="app-recovery-code"></code><button class="button" id="recovery-saved" type="button">I saved this code</button></div>
+      <div class="actions"><button class="button" id="setup-app-authenticator" type="button" hidden>Set up authenticator</button><button class="button" id="remove-app-authenticator" type="button" hidden>Remove authenticator</button><button class="button" id="lock-app-now" type="button" hidden>Lock now</button></div>
+      <form id="app-authenticator-form" class="security-form security-notice" hidden><h3>Connect your authenticator</h3><p>Add a time-based account named Nileframe Desktop in your authenticator app using this setup key.</p><code id="app-authenticator-secret"></code><label class="field">Authenticator code<input id="new-authenticator-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button class="button primary" type="submit">Verify authenticator</button></form>
+    </section>
+  </main>
+  <main id="app-lock-page" class="app-lock-page" hidden>
+    <img src="nileframe-transparent.png" width="48" height="48" alt="">
+    <h1>Nileframe is locked</h1><p>Unlock the app to continue where you left off.</p>
+    <p id="lock-status" role="status"></p>
+    <form id="app-unlock-form" class="security-form"><label class="field">App password<input id="unlock-password" type="password" autocomplete="current-password" required></label><label class="field" id="unlock-code-field" hidden>Authenticator code<input id="unlock-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button class="button primary" type="submit">Unlock Nileframe</button></form>
+    <details><summary>Use an app recovery code</summary><form id="app-recover-form" class="security-form"><label class="field">Recovery code<input id="unlock-recovery" autocomplete="off" required></label><button class="button" type="submit">Recover app access</button></form></details>
   </main>
   <script src="launcher.js"></script>
 </body>

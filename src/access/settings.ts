@@ -10,13 +10,15 @@ export function ensureConnectorSettingsTable() {
       CREATE TABLE IF NOT EXISTS nileframe_connector_settings (
         id boolean PRIMARY KEY DEFAULT true CHECK (id),
         sync_enabled boolean NOT NULL DEFAULT true,
-        desktop_uploads boolean NOT NULL DEFAULT false
+        desktop_uploads boolean NOT NULL DEFAULT true
       )
     `);
     await client.query(`
       INSERT INTO nileframe_connector_settings (id,desktop_uploads)
       VALUES (true,$1) ON CONFLICT (id) DO NOTHING
-    `, [process.env.NILEFRAME_DESKTOP_UPLOADS === '1']);
+    `, [true]);
+    // Older connectors can share this schema; PC preferences now live locally.
+    await client.query('UPDATE nileframe_connector_settings SET desktop_uploads=true WHERE NOT desktop_uploads');
   }).catch(error => {
     initialized = undefined;
     throw error;
@@ -30,15 +32,15 @@ export async function getConnectorSettings(client?: Pick<PoolClient, 'query'>) {
   const { rows } = client ? await client.query<Settings>(statement) : await query<Settings>(statement);
   return {
     syncEnabled: rows[0]?.sync_enabled ?? true,
-    desktopUploads: rows[0]?.desktop_uploads ?? process.env.NILEFRAME_DESKTOP_UPLOADS === '1',
+    desktopUploads: true,
   };
 }
 
-export async function saveConnectorSettings(syncEnabled: boolean, desktopUploads: boolean) {
+export async function saveConnectorSettings(syncEnabled: boolean) {
   await ensureConnectorSettingsTable();
   await query(`
     INSERT INTO nileframe_connector_settings (id,sync_enabled,desktop_uploads)
     VALUES (true,$1,$2) ON CONFLICT (id) DO UPDATE
     SET sync_enabled=EXCLUDED.sync_enabled,desktop_uploads=EXCLUDED.desktop_uploads
-  `, [syncEnabled, desktopUploads]);
+  `, [syncEnabled, true]);
 }

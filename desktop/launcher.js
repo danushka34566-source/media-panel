@@ -26,8 +26,7 @@ const albums = document.querySelector('#albums');
 const albumsEmpty = document.querySelector('#albums-empty');
 const tags = document.querySelector('#tags');
 const hiddenMedia = document.querySelector('#hidden-media');
-const autoRegister = document.querySelector('#auto-register');
-const localProcessor = document.querySelector('#local-processor');
+let appState;
 let activePanel;
 let openingPanel = false;
 let uploadVisit = 0;
@@ -58,6 +57,10 @@ function setCurrentPage(command) {
 }
 
 function showDirectory() {
+  if (appState?.locked) return;
+  settingsPage.hidden = true;
+  lockPage.hidden = true;
+  clearSecurityFields();
   uploadVisit++;
   directoryPage.hidden = false;
   uploadPage.hidden = true;
@@ -234,7 +237,8 @@ function filterPanels() {
   panelNoResults.hidden = !query || found;
 }
 
-function display({ signedIn, panels: entries }) {
+function display({ signedIn, panels: entries, reauthRequired }) {
+  if (appState?.locked) return;
   activePanel = undefined;
   panels.replaceChildren(...entries.map(panelRow));
   if (entries.length < 2) panelFilter.value = '';
@@ -246,21 +250,20 @@ function display({ signedIn, panels: entries }) {
   panelSearch.hidden = entries.length < 2;
   toolbar.dataset.signedIn = String(signedIn);
   directoryPage.classList.toggle('signed-out', !signedIn);
-  pageTitle.textContent = signedIn ? 'My Panels' : 'Sign in to Nileframe';
+  pageTitle.textContent = signedIn ? 'My Panels' : reauthRequired ? 'Verify your account' : 'Sign in to Nileframe';
+  signIn.textContent = reauthRequired ? 'Sign in again' : 'Continue with Nileframe';
   const available = entries.filter(panel => !panel.requiresLink).length;
   status.textContent = signedIn
     ? available === 1 ? '1 panel ready to open.' :
       available ? available + ' panels ready to open.' :
         entries.length ? 'Link an account to open its panel.' : 'Your connected Media Panels.'
-    : 'Sign in to see the Media Panels you can access.';
+    : reauthRequired ? 'Sign in again to continue. Your verification interval is set in app Settings.' : 'Sign in to see the Media Panels you can access.';
   if (!signedIn) {
     showQueue([]);
     albumPanelId = undefined;
     albums.replaceChildren();
     tags.value = '';
     hiddenMedia.checked = false;
-    autoRegister.checked = true;
-    localProcessor.checked = false;
   }
   showDirectory();
 }
@@ -297,6 +300,10 @@ function showUploadUnavailable(title, description) {
 }
 
 async function showUploads() {
+  if (appState?.locked) return;
+  settingsPage.hidden = true;
+  lockPage.hidden = true;
+  clearSecurityFields();
   const visit = ++uploadVisit;
   const destination = activePanel;
   await api.showPanel(false);
@@ -321,7 +328,6 @@ async function showUploads() {
   try {
     const options = await api.uploadOptions();
     if (visit !== uploadVisit) return;
-    localProcessor.checked = options.processorEnabled;
     showAlbums(options.albums, destination.id);
     uploadSettings.hidden = false;
     uploadOptions.hidden = false;
@@ -331,8 +337,11 @@ async function showUploads() {
 }
 
 function runCommand(command) {
+  if (command === 'settings-menu') return run(status, null, () => api.settingsMenu());
+  if (command === 'settings' || command === 'unlock') return void showAppSettingsPage();
   if (command === 'view') return run(status, null, () => api.viewMenu());
   if (command === 'theme') return run(status, null, () => api.themeMenu());
+  if (appState?.locked) return void showAppSettingsPage();
   if (openingPanel) return;
   if (command === 'panels') return run(status, null, async () => {
     await api.close();
@@ -363,22 +372,113 @@ for (const [id, folders] of [['files', false], ['folders', true]]) {
   button.onclick = () => run(uploadStatus, button, async () => showQueue(await api.addUploads({
     folders,
     hidden: hiddenMedia.checked,
-    autoRegister: autoRegister.checked,
     tags: tags.value.split(',').map(value => value.trim()).filter(Boolean),
     albums: chosenAlbums(),
   })));
 }
 api.onUploads(jobs => { if (!uploadPage.hidden) showQueue(jobs); });
 api.onDirectory(display);
-api.onProcessor(enabled => { localProcessor.checked = enabled; });
-localProcessor.onchange = () => {
-  const requested = localProcessor.checked;
-  void run(uploadStatus, localProcessor, async () => {
-    try { localProcessor.checked = await api.setProcessor(requested); }
-    catch (error) {
-      localProcessor.checked = !requested;
-      throw error;
-    }
+api.onProcessor(() => undefined);
+const settingsPage = document.querySelector('#settings-page');
+const lockPage = document.querySelector('#app-lock-page');
+const settingsStatus = document.querySelector('#settings-status');
+const lockStatus = document.querySelector('#lock-status');
+const field = id => document.querySelector('#'+id);
+function clearSecurityFields() {
+  for (const id of ['current-app-password','current-app-code','new-app-password','confirm-app-password','new-authenticator-code','unlock-password','unlock-code','unlock-recovery']) field(id).value = '';
+  field('app-authenticator-secret').textContent = '';
+  field('app-authenticator-form').hidden = true;
+  field('app-recovery-code').textContent = '';
+  field('app-recovery-output').hidden = true;
+}
+function renderAppState(state) {
+  const canProcess = state.canProcess ?? appState?.canProcess ?? false;
+  const { recovery: _recovery, ...publicState } = state;
+  appState = { ...publicState, canProcess };
+  document.body.dataset.appLocked = String(state.locked);
+  field('keep-sessions').checked = state.retainSessions;
+  field('app-register').checked = state.autoRegister;
+  field('app-processor').checked = state.processorEnabled;
+  field('app-processor').disabled = !canProcess && !state.processorEnabled;
+  field('lock-on-launch').checked = state.lockOnLaunch;
+  field('reauth-days').value = state.reauthDays;
+  field('idle-minutes').value = state.idleMinutes;
+  field('current-password-field').hidden = !state.lockEnabled;
+  field('current-code-field').hidden = !state.authenticatorEnabled;
+  field('unlock-code-field').hidden = !state.authenticatorEnabled;
+  field('unlock-code').required = state.authenticatorEnabled;
+  field('disable-app-lock').hidden = !state.lockEnabled;
+  field('setup-app-authenticator').hidden = !state.lockEnabled;
+  field('remove-app-authenticator').hidden = !state.authenticatorEnabled;
+  field('setup-app-authenticator').textContent = state.authenticatorEnabled ? 'Replace authenticator' : 'Set up authenticator';
+  field('lock-app-now').hidden = !state.lockEnabled;
+  if (state.locked) { uploadVisit++; clearSecurityFields(); settingsPage.hidden = true; lockPage.hidden = false; directoryPage.hidden = true; uploadPage.hidden = true; field('unlock-password').focus(); }
+}
+async function showAppSettingsPage() {
+  uploadVisit++;
+  renderAppState(await api.appState());
+  directoryPage.hidden = true; uploadPage.hidden = true;
+  settingsPage.hidden = appState.locked; lockPage.hidden = !appState.locked;
+  if (!appState.locked) setCurrentPage('settings-menu');
+}
+async function restoreWorkspace() {
+  clearSecurityFields(); settingsPage.hidden = true; lockPage.hidden = true;
+  const hasPanel = await api.closeSettings();
+  if (hasPanel && activePanel) { showDirectory(); await api.showPanel(true); }
+  else showInitialDirectory(await api.list());
+}
+field('close-settings').onclick = () => run(settingsStatus, field('close-settings'), restoreWorkspace);
+for (const [id, key] of [['keep-sessions','retainSessions'],['app-register','autoRegister'],['app-processor','processorEnabled'],['lock-on-launch','lockOnLaunch'],['reauth-days','reauthDays'],['idle-minutes','idleMinutes']]) {
+  const input = field(id);
+  input.onchange = () => run(settingsStatus, input, async () => {
+    try { renderAppState(await api.preferences({ [key]: input.type === 'checkbox' ? input.checked : Number(input.value) })); settingsStatus.textContent = 'Settings saved.'; }
+    catch (error) { renderAppState(appState); throw error; }
+  });
+}
+field('app-password-form').onsubmit = event => {
+  event.preventDefault();
+  void run(settingsStatus, event.submitter, async () => {
+    const state = await api.setAppPassword({ currentPassword: field('current-app-password').value, currentCode: field('current-app-code').value,
+      password: field('new-app-password').value, confirmPassword: field('confirm-app-password').value });
+    clearSecurityFields(); renderAppState(state);
+    field('app-recovery-code').textContent = state.recovery;
+    field('app-recovery-output').hidden = false;
+    settingsStatus.textContent = 'App password saved. Save the recovery code below.';
   });
 };
-run(status, null, async () => showInitialDirectory(await api.list()));
+field('recovery-saved').onclick = () => { field('app-recovery-code').textContent = ''; field('app-recovery-output').hidden = true; };
+field('disable-app-lock').onclick = event => run(settingsStatus, event.currentTarget, async () => {
+  renderAppState(await api.disableAppLock(field('current-app-password').value,field('current-app-code').value)); clearSecurityFields(); settingsStatus.textContent = 'App lock disabled.';
+});
+field('setup-app-authenticator').onclick = event => run(settingsStatus, event.currentTarget, async () => {
+  const setup = await api.beginAuthenticator(field('current-app-password').value,field('current-app-code').value);
+  field('current-app-password').value = ''; field('current-app-code').value = '';
+  field('app-authenticator-secret').textContent = setup.secret;
+  field('app-authenticator-form').hidden = false; field('new-authenticator-code').focus();
+  settingsStatus.textContent = 'Add the setup key to your authenticator, then enter its code.';
+});
+field('remove-app-authenticator').onclick = event => run(settingsStatus, event.currentTarget, async () => {
+  renderAppState(await api.disableAuthenticator(field('current-app-password').value,field('current-app-code').value));
+  clearSecurityFields(); settingsStatus.textContent = 'App authenticator removed. Password lock remains enabled.';
+});
+field('app-authenticator-form').onsubmit = event => {
+  event.preventDefault();
+  void run(settingsStatus, event.submitter, async () => {
+    renderAppState(await api.confirmAuthenticator(field('new-authenticator-code').value)); clearSecurityFields(); settingsStatus.textContent = 'Authenticator enabled for this app.';
+  });
+};
+field('lock-app-now').onclick = event => run(settingsStatus, event.currentTarget, async () => { await api.lock(); renderAppState(await api.appState()); });
+field('app-unlock-form').onsubmit = event => {
+  event.preventDefault();
+  void run(lockStatus, event.submitter, async () => {
+    renderAppState(await api.unlock(field('unlock-password').value,field('unlock-code').value)); lockStatus.textContent = ''; await restoreWorkspace();
+  });
+};
+field('app-recover-form').onsubmit = event => {
+  event.preventDefault();
+  void run(lockStatus, event.submitter, async () => {
+    renderAppState(await api.recover(field('unlock-recovery').value)); lockStatus.textContent = ''; await restoreWorkspace();
+  });
+};
+api.onAppState(state => renderAppState(state));
+run(status, null, async () => { renderAppState(await api.appState()); if (!appState.locked) showInitialDirectory(await api.list()); });

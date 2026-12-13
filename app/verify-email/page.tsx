@@ -20,7 +20,7 @@ export default async function VerifyEmailPage({
     redirect(PATH_SIGN_IN);
   }
   return (
-    <AuthPageShell>
+    <AuthPageShell className="auth-entry-page">
       <VerifyEmailForm
         initialEmail={email}
         initialDeliveryFailed={sent === '0'}

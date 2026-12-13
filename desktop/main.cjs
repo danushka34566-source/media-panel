@@ -1,10 +1,12 @@
-const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, nativeTheme, powerMonitor, safeStorage, screen, session, shell } = require('electron');
 const { renameSync, writeFileSync } = require('node:fs');
 const { readFile, writeFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { challenge, opaque, secret, waitForBrowser } = require('./sign-in.cjs');
 const { createQueue } = require('./upload-queue.cjs');
+const { panelSwitchRequest } = require('./panel-navigation.cjs');
+const { createAppSettings } = require('./app-settings.cjs');
 const API = '/api/v1';
 const titleBarHeight = 38;
 const themes = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -22,6 +24,10 @@ let directory = [];
 let uploads;
 let processor;
 let changingProcessor = false;
+let appSettings;
+let settingsVisible = false;
+let quitting = false;
+let sessionSave = Promise.resolve();
 let workspaceZoom = 0;
 const partitions = new Map();
 const launchPath = path.join(__dirname, 'launcher.html');
@@ -67,20 +73,39 @@ async function readWindowSize() {
 
 async function readSession() {
   try {
+    if (!appSettings.snapshot().retainSessions) {
+      await rm(sessionFile(), { force: true });
+      return;
+    }
     if (!await safeStorage.isAsyncEncryptionAvailable()) return;
     const { result } = await safeStorage.decryptStringAsync(await readFile(sessionFile()));
     const value = JSON.parse(result);
     if (opaque(value.token) && typeof value.subject === 'string' && value.origin === dashboardOrigin()) {
       persisted = value;
+      if (!Number.isFinite(persisted.authenticatedAt)) persisted.authenticatedAt = Date.now();
+      for (const entry of persisted.savedPanels ?? []) {
+        if (typeof entry.id !== 'string' || !validOrigin(entry.origin)) continue;
+        const key = 'persist:nileframe-' + challenge(value.subject + ':' + entry.id + ':' + entry.origin);
+        partitions.set(key, { id: entry.id, origin: entry.origin, session: session.fromPartition(key) });
+      }
     }
   } catch { /* First run or an expired local key. */ }
 }
 
-async function saveSession() {
+function saveSession() {
+  sessionSave = sessionSave.catch(() => undefined).then(writeSessionState);
+  return sessionSave;
+}
+async function writeSessionState() {
+  const current = persisted;
+  if (!current) { await rm(sessionFile(), { force: true }); return; }
+  if (!appSettings.snapshot().retainSessions) { await rm(sessionFile(), { force: true }); return; }
   if (!await safeStorage.isAsyncEncryptionAvailable()) return;
   const target = sessionFile();
   const temp = target + '.tmp';
-  await writeFile(temp, await safeStorage.encryptStringAsync(JSON.stringify(persisted)));
+  const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(current));
+  if (persisted !== current || !appSettings.snapshot().retainSessions) return;
+  await writeFile(temp, encrypted);
   await rename(temp, target);
 }
 
@@ -100,7 +125,7 @@ async function directoryRequest(route, { method = 'GET', data, authenticated = t
     persisted = undefined;
     closePanel();
     await clearPanelSessions();
-    await rm(sessionFile(), { force: true });
+    await saveSession();
   }
   if (!response.ok) throw new Error(payload.error ?? 'Nileframe request failed.');
   return payload;
@@ -137,6 +162,11 @@ function refresh() {
 const hasUploadRole = entry => !entry.requiresLink && ['admin', 'superadmin'].includes(entry.role);
 
 async function refreshDirectory() {
+  if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
+  if (persisted && Date.now() - persisted.authenticatedAt >= appSettings.snapshot().reauthDays * 86400000) {
+    await signOut();
+    return { signedIn: false, panels: [], reauthRequired: true };
+  }
   if (!persisted) {
     directory = [];
     return { signedIn: false, panels: directory };
@@ -172,7 +202,8 @@ async function signIn() {
       method: 'POST', data: grant, authenticated: false,
     });
     if (!opaque(data.token) || typeof data.subject !== 'string') throw new Error('Invalid directory session.');
-    persisted = { ...data, origin: dashboardOrigin() };
+    if (persisted?.subject && persisted.subject !== data.subject) await clearPanelSessions();
+    persisted = { ...data, origin: dashboardOrigin(), authenticatedAt: Date.now(), savedPanels: [] };
     await saveSession();
     return refresh();
   })().finally(() => { signingIn = undefined; });
@@ -242,6 +273,7 @@ async function loadPanelPage(contents, url) {
 }
 
 async function openPanel(id) {
+  if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
   if (opening) throw new Error('A panel is already opening.');
   const entry = directory.find(item => item.id === id);
   const account = persisted;
@@ -253,7 +285,8 @@ async function openPanel(id) {
   opening = true;
   try {
     const timeout = app.isPackaged ? 45_000 : 90_000;
-    const partition = 'nileframe-' + challenge(account.subject + ':' + entry.id + ':' + entry.origin);
+    const keepSession = appSettings.snapshot().retainSessions;
+    const partition = (keepSession ? 'persist:' : '') + 'nileframe-' + challenge(account.subject + ':' + entry.id + ':' + entry.origin);
     const panelSession = session.fromPartition(partition);
     panelSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     panelSession.setPermissionCheckHandler(() => false);
@@ -276,7 +309,7 @@ async function openPanel(id) {
     if (!opaque(code)) throw new Error('Invalid panel handoff.');
     const nextPath = await openingStep(async () => {
       const exchange = await panelSession.fetch(endpoint, {
-        ...options, method: 'POST', body: JSON.stringify({ code, verifier }), signal: AbortSignal.timeout(timeout),
+        ...options, method: 'POST', body: JSON.stringify({ code, verifier, reuseSession: keepSession }), signal: AbortSignal.timeout(timeout),
       });
       const payload = await exchange.json();
       if (!exchange.ok || !['/', '/verify-login'].includes(payload.nextPath)) {
@@ -293,6 +326,7 @@ async function openPanel(id) {
       },
     });
     const contents = view.webContents;
+    let switchingPanel = false;
     contents.setZoomMode('isolated');
     contents.setWindowOpenHandler(({ url }) => {
       if (!showPanelsForDashboardLink(url) && (inside(url, entry.origin) || inside(url, dashboardOrigin()))) {
@@ -305,6 +339,18 @@ async function openPanel(id) {
         const url = request.url ?? details;
         if (!inside(url, entry.origin)) {
           request.preventDefault();
+          const destination = request.isMainFrame !== false && panelSwitchRequest(url);
+          if (destination) {
+            if (switchingPanel) return;
+            switchingPanel = true;
+            void refresh().then(() => {
+              const target = directory.find(item => item.origin === destination && !item.requiresLink);
+              if (!target) throw new Error('This panel is no longer linked to your account.');
+              return openPanel(target.id);
+            }).catch(error => dialog.showErrorBox('Could not switch panel', error.message))
+              .finally(() => { switchingPanel = false; });
+            return;
+          }
           if (request.isMainFrame !== false && !showPanelsForDashboardLink(url) && inside(url, dashboardOrigin())) {
             void shell.openExternal(url);
           }
@@ -314,7 +360,7 @@ async function openPanel(id) {
     try {
       await loadPanelPage(contents, new URL(nextPath, entry.origin));
       if (launcher.isDestroyed()) throw new Error('The launcher was closed.');
-      if (persisted !== account || !directory.some(item => item.id === id &&
+      if (appSettings.isLocked() || persisted !== account || !directory.some(item => item.id === id &&
           item.origin === entry.origin && !item.requiresLink)) {
         throw new Error('Panel access changed while it was opening.');
       }
@@ -322,17 +368,18 @@ async function openPanel(id) {
       launcher.contentView.addChildView(view);
       panelView = view;
       activePanel = { ...entry, session: panelSession, subject: account.subject };
+      account.savedPanels = [...(account.savedPanels ?? []).filter(item => item.id !== entry.id), { id: entry.id, origin: entry.origin }];
       layout();
     } catch (error) {
       if (panelView === view) closePanel();
       else if (!contents.isDestroyed()) contents.close();
       throw error;
     }
-    if (account.lastPanelId !== id) {
-      account.lastPanelId = id;
-      await saveSession().catch(() => undefined);
-    }
-    void connectUploads().catch(() => undefined);
+    account.lastPanelId = id;
+    await saveSession().catch(() => undefined);
+    void connectUploads().then(() => {
+      if (appSettings.snapshot().processorEnabled) return setProcessor(true);
+    }).catch(() => undefined);
     return entry.name;
   } finally {
     opening = false;
@@ -349,12 +396,13 @@ async function signOut() {
   finally {
     persisted = undefined;
     directory = [];
-    await rm(sessionFile(), { force: true });
+    await saveSession();
   }
   return { signedIn: false, panels: [] };
 }
 
 async function requestPanel(connection, pathname, method = 'GET', data, timeout = 180_000) {
+  if (pathname.endsWith('/registration') && !appSettings.snapshot().autoRegister) throw new Error('Registration is disabled in app settings.');
   if (persisted?.subject !== connection.subject) throw new Error('Reconnect your Nileframe account.');
   const headers = { ...desktopHeaders };
   if (connection.accountId) headers['x-panel-account'] = connection.accountId;
@@ -405,7 +453,7 @@ async function pickUploads(options) {
   });
   if (pick.canceled) return uploads.snapshot();
   return uploads.enqueue(connection, pick.filePaths, {
-    folders, hidden: options.hidden === true, autoRegister: options.autoRegister !== false,
+    folders, hidden: options.hidden === true, autoRegister: appSettings.snapshot().autoRegister,
     tags: Array.isArray(options.tags) ? options.tags.filter(value => typeof value === 'string').slice(0,24) : [],
     albums: Array.isArray(options.albums) ? options.albums.filter(value => typeof value === 'string').slice(0,24) : [],
   });
@@ -478,6 +526,9 @@ function trustedHandler(channel, handler) {
     if (!launcher || event.sender !== launcher.webContents ||
         event.senderFrame !== launcher.webContents.mainFrame ||
         event.senderFrame.url !== launchUrl) throw new Error('Untrusted window.');
+    if (appSettings.isLocked() && !['app:state','app:unlock','app:recover','launcher:view-menu','launcher:theme-menu','launcher:settings-menu'].includes(channel)) {
+      throw new Error('Unlock Nileframe first.');
+    }
     return handler(...args);
   });
 }
@@ -502,7 +553,7 @@ function sendLauncherCommand(name, allowSignedOut = false) {
 
 function visiblePanelContents() {
   const contents = panelView?.webContents;
-  return uploadsVisible || opening || contents?.isDestroyed() ? undefined : contents;
+  return settingsVisible || appSettings.isLocked() || uploadsVisible || opening || contents?.isDestroyed() ? undefined : contents;
 }
 
 function changeZoom(change) {
@@ -571,6 +622,8 @@ async function startLauncher() {
     app.quit();
     return;
   }
+  appSettings = createAppSettings({ safeStorage, file: path.join(app.getPath('userData'), 'app-settings.enc') });
+  await appSettings.load();
   const [theme, savedSize] = await Promise.all([
     readFile(themeFile(), 'utf8').catch(() => 'system'), readWindowSize(), readSession(),
   ]);
@@ -620,7 +673,24 @@ async function startLauncher() {
   trustedHandler('panel:close', closePanel);
   trustedHandler('launcher:view-menu', openViewMenu);
   trustedHandler('launcher:theme-menu', openThemeMenu);
+  trustedHandler('launcher:settings-menu', openSettingsMenu);
+  trustedHandler('app:state', () => ({ ...appSettings.snapshot(), canProcess: Boolean(activePanel && hasUploadRole(activePanel)) }));
+  trustedHandler('app:preferences', updateAppPreferences);
+  trustedHandler('app:lock', lockApp);
+  trustedHandler('app:unlock', async (password, code) => appSettings.unlock(password, code));
+  trustedHandler('app:recover', async code => appSettings.recover(code));
+  trustedHandler('app:password', input => appSettings.setPassword(input));
+  trustedHandler('app:disable-lock', (password, code) => appSettings.disableLock(password, code));
+  trustedHandler('app:authenticator-start', (password, code) => appSettings.beginAuthenticator(password, code));
+  trustedHandler('app:authenticator-confirm', code => appSettings.confirmAuthenticator(code));
+  trustedHandler('app:authenticator-disable', (password, code) => appSettings.disableAuthenticator(password, code));
+  trustedHandler('app:settings-close', () => {
+    settingsVisible = false;
+    if (panelView && !uploadsVisible) panelView.setVisible(true);
+    return Boolean(activePanel);
+  });
   trustedHandler('panel:visible', visible => {
+    settingsVisible = false;
     uploadsVisible = visible === false;
     panelView?.setVisible(visible === true);
   });
@@ -633,9 +703,12 @@ async function startLauncher() {
   }));
   trustedHandler('uploads:add', pickUploads);
   trustedHandler('uploads:retry', id => uploads.retry(id));
-  trustedHandler('uploads:register', id => uploads.registerNow(id));
+  trustedHandler('uploads:register', id => {
+    if (!appSettings.snapshot().autoRegister) throw new Error('Enable registration in app settings first.');
+    return uploads.registerNow(id);
+  });
   trustedHandler('uploads:remove', id => uploads.remove(id));
-  trustedHandler('processor:set', setProcessor);
+  trustedHandler('processor:set', enabled => updateAppPreferences({ processorEnabled: enabled === true }));
   launcher.on('resize', layout);
   launcher.contentView.on('bounds-changed', layout);
   launcher.on('close', () => {
@@ -647,7 +720,7 @@ async function startLauncher() {
     closePanel();
   });
   const refreshTimer = setInterval(async () => {
-    if (!persisted || signingIn || opening || directoryRefresh) return;
+    if (!persisted || appSettings.isLocked() || signingIn || opening || directoryRefresh) return;
     const wasOpen = Boolean(activePanel);
     const state = await refresh().catch(() => undefined);
     if (state && (!state.signedIn || (wasOpen && !activePanel)) && !launcher.isDestroyed()) {
@@ -658,8 +731,18 @@ async function startLauncher() {
     }
   }, 60_000);
   refreshTimer.unref();
+  const idleTimer = setInterval(() => {
+    const idle = appSettings.snapshot().idleMinutes;
+    if (idle && powerMonitor.getSystemIdleTime() >= idle * 60) lockApp();
+  }, 15_000);
+  idleTimer.unref();
+  powerMonitor.on('lock-screen', lockApp);
+  powerMonitor.on('suspend', lockApp);
   launcher.once('closed', () => {
     clearInterval(refreshTimer);
+    clearInterval(idleTimer);
+    powerMonitor.off('lock-screen', lockApp);
+    powerMonitor.off('suspend', lockApp);
     nativeTheme.off('updated', updateTitleBar);
   });
   await launcher.loadFile(launchPath);
@@ -683,8 +766,66 @@ if (app.requestSingleInstanceLock()) {
 
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', event => {
-  if (processor) {
-    event.preventDefault();
-    void disableProcessor().finally(() => app.quit());
-  }
+  if (quitting || !appSettings) return;
+  event.preventDefault();
+  quitting = true;
+  void (async () => {
+    await disableProcessor();
+    await appSettings.flush();
+    await sessionSave.catch(() => undefined);
+    if (appSettings?.snapshot().retainSessions) {
+      await Promise.allSettled([...partitions.values()].map(panel => panel.session.cookies.flushStore()));
+    } else {
+      if (persisted) await directoryRequest('/desktop/session', { method: 'DELETE' }).catch(() => undefined);
+      persisted = undefined;
+      await clearPanelSessions();
+      await saveSession();
+    }
+  })().finally(() => app.quit());
 });
+function showAppSettings() {
+  settingsVisible = true;
+  panelView?.setVisible(false);
+  launcher?.webContents.send('launcher:command', appSettings.isLocked() ? 'unlock' : 'settings');
+}
+function lockApp() {
+  if (!appSettings || !appSettings.snapshot().lockEnabled) return;
+  const alreadyLocked = appSettings.isLocked();
+  appSettings.lock();
+  if (alreadyLocked) return;
+  showAppSettings();
+  launcher?.webContents.send('app:changed', appSettings.snapshot());
+}
+async function updateAppPreferences(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid app settings.');
+  if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
+  const previous = appSettings.snapshot();
+  if (typeof input.processorEnabled === 'boolean' && input.processorEnabled !== previous.processorEnabled) {
+    if (input.processorEnabled) await connectUploads();
+    await setProcessor(input.processorEnabled);
+  }
+  let state;
+  try { state = await appSettings.update(input); }
+  catch (error) { if (input.processorEnabled && !previous.processorEnabled) await disableProcessor(); throw error; }
+  await saveSession();
+  launcher?.webContents.send('app:changed', state);
+  return state;
+}
+function openSettingsMenu() {
+  const prefs = appSettings.snapshot();
+  const update = patch => { void updateAppPreferences(patch).catch(error => dialog.showErrorBox('Nileframe settings', error.message)); };
+  const items = [
+    { label: 'Keep panel sessions after closing', type: 'checkbox', checked: prefs.retainSessions, enabled: !prefs.locked,
+      click: item => update({ retainSessions: item.checked }) },
+    { label: 'Ask to sign in again', enabled: !prefs.locked, submenu: [1,7,30].map(days => ({ label: days === 1 ? 'Every day' : `Every ${days} days`, type: 'radio', checked: prefs.reauthDays === days, click: () => update({ reauthDays: days }) })) },
+    { type: 'separator' },
+    { label: 'Register uploaded files', type: 'checkbox', checked: prefs.autoRegister, enabled: !prefs.locked,
+      click: item => update({ autoRegister: item.checked }) },
+    { label: 'Process video on this PC', type: 'checkbox', checked: prefs.processorEnabled,
+      enabled: !prefs.locked && (prefs.processorEnabled || Boolean(activePanel && hasUploadRole(activePanel))), click: item => update({ processorEnabled: item.checked }) },
+    { type: 'separator' },
+    { label: prefs.locked ? 'Unlock app...' : 'App lock and security...', click: showAppSettings },
+    { label: 'Lock now', enabled: prefs.lockEnabled && !prefs.locked, accelerator: 'CommandOrControl+L', click: lockApp },
+  ];
+  Menu.buildFromTemplate(items).popup({ window: launcher });
+}

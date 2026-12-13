@@ -1,14 +1,11 @@
 'use client';
 
-import Container from '@/components/Container';
 import ErrorNote from '@/components/ErrorNote';
-import Note from '@/components/Note';
-import FieldsetWithStatus from '@/components/FieldsetWithStatus';
-import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import BackLink from '@/components/BackLink';
 import { clsx } from 'clsx/lite';
-import { FiArrowLeft, FiMail, FiKey } from 'react-icons/fi';
+import { FiArrowLeft } from 'react-icons/fi';
+import { RotateCw } from 'lucide-react';
 import { FcGoogle } from 'react-icons/fc';
 import { useActionState, useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useAccountAvailability } from './useAccountAvailability';
@@ -17,7 +14,6 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
 import AuthSubmitButton from './AuthSubmitButton';
-import AuthHeading from './AuthHeading';
 import AuthEntryLayout from './AuthEntryLayout';
 import AuthCodeField from './AuthCodeField';
 import { SIGNUP_VERIFICATION_REQUESTED } from '.';
@@ -86,53 +82,53 @@ export function SignUpForm({ googleSignInEnabled = false }: { googleSignInEnable
       <form ref={form} action={step === 3 ? action : undefined} onSubmit={continueRegistration}
         method={step === 3 ? undefined : 'post'} className="w-full">
         <FieldGroup>
-        {step > 0 && <Progress value={step * 25} aria-label="Signup progress" aria-valuetext={`${step} of 4 steps completed`} />}
-        {step === 0 ? <FieldGroup>
-          <RegistrationField id="registration-first-name" name="firstName" label="First name" autoComplete="given-name"
-            value={firstName} onChange={event => setFirstName(event.target.value)} maxLength={255} required />
-          <RegistrationField id="registration-last-name" name="lastName" label="Last name" autoComplete="family-name"
-            value={lastName} onChange={event => setLastName(event.target.value)} maxLength={255} required />
-        </FieldGroup> : <>
-          <input type="hidden" name="firstName" value={firstName} />
-          <input type="hidden" name="lastName" value={lastName} />
-        </>}
-        {step === 1 && <RegistrationField id="registration-email" name="email" label="Email" type="email"
-          value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" maxLength={254}
-          error={emailStatus.error} message={emailStatus.message} required />}
-        {step > 1 && <input type="hidden" name="email" value={email} />}
-        {step === 2 && <RegistrationField id="registration-username" name="username" label="Username" autoComplete="username"
-          value={username} onChange={event => setUsername(event.target.value)} autoCapitalize="none" spellCheck={false}
-          error={usernameStatus.error} message={usernameStatus.message} maxLength={30} required />}
-        {step > 2 && <input type="hidden" name="username" value={username} />}
-        {step === 3 && <>
-          <RegistrationField id="registration-password" name="password" label="Password" type="password"
-            value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password"
-            message="Use at least 8 characters with uppercase, lowercase and a number." minLength={8} readOnly={pending} required />
-          <RegistrationField id="registration-confirm-password" name="confirmPassword" label="Confirm password" type="password"
-            value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password"
-            error={confirmPassword && !passwordsMatch ? 'Passwords do not match' : undefined} readOnly={pending} required />
-          {response && <ErrorNote>{response}</ErrorNote>}
-        </>}
-        <Field>
-          {step === 3 ? <AuthSubmitButton disabled={!ready}>
-            Create account
-          </AuthSubmitButton> : <Button type="submit" disabled={!ready}>
-            Continue
-          </Button>}
-          {step > 0 && <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
-            <FiArrowLeft aria-hidden="true" data-icon="inline-start" /> Back
-          </Button>}
-        </Field>
+          {step > 0 && <Progress value={step * 25} aria-label="Signup progress" aria-valuetext={`${step} of 4 steps completed`} />}
+          {step === 0 ? <FieldGroup>
+            <RegistrationField id="registration-first-name" name="firstName" label="First name" autoComplete="given-name"
+              value={firstName} onChange={event => setFirstName(event.target.value)} maxLength={255} required />
+            <RegistrationField id="registration-last-name" name="lastName" label="Last name" autoComplete="family-name"
+              value={lastName} onChange={event => setLastName(event.target.value)} maxLength={255} required />
+          </FieldGroup> : <>
+            <input type="hidden" name="firstName" value={firstName} />
+            <input type="hidden" name="lastName" value={lastName} />
+          </>}
+          {step === 1 && <RegistrationField id="registration-email" name="email" label="Email" type="email"
+            value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" maxLength={254}
+            error={emailStatus.error} message={emailStatus.message} required />}
+          {step > 1 && <input type="hidden" name="email" value={email} />}
+          {step === 2 && <RegistrationField id="registration-username" name="username" label="Username" autoComplete="username"
+            value={username} onChange={event => setUsername(event.target.value)} autoCapitalize="none" spellCheck={false}
+            error={usernameStatus.error} message={usernameStatus.message} maxLength={30} required />}
+          {step > 2 && <input type="hidden" name="username" value={username} />}
+          {step === 3 && <>
+            <RegistrationField id="registration-password" name="password" label="Password" type="password"
+              value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password"
+              message="Use at least 8 characters with uppercase, lowercase and a number." minLength={8} readOnly={pending} required />
+            <RegistrationField id="registration-confirm-password" name="confirmPassword" label="Confirm password" type="password"
+              value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password"
+              error={confirmPassword && !passwordsMatch ? 'Passwords do not match' : undefined} readOnly={pending} required />
+            {response && <ErrorNote>{response}</ErrorNote>}
+          </>}
+          <Field>
+            {step === 3 ? <AuthSubmitButton disabled={!ready}>
+              Create account
+            </AuthSubmitButton> : <Button type="submit" disabled={!ready}>
+              Continue
+            </Button>}
+            {step > 0 && <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
+              <FiArrowLeft aria-hidden="true" data-icon="inline-start" /> Back
+            </Button>}
+          </Field>
         </FieldGroup>
       </form>
       {googleSignInEnabled && <>
         <FieldSeparator>Or</FieldSeparator>
         <form action={signInWithGoogleAction} className="w-full">
           <Field>
-          <AuthSubmitButton variant="outline">
-            <FcGoogle aria-hidden="true" data-icon="inline-start" />
-            Sign up with Google
-          </AuthSubmitButton>
+            <AuthSubmitButton variant="outline">
+              <FcGoogle aria-hidden="true" data-icon="inline-start" />
+              Sign up with Google
+            </AuthSubmitButton>
           </Field>
         </form>
       </>}
@@ -190,7 +186,7 @@ export function VerifyEmailForm({
   return (
     <AuthContainer
       title={isEmailChange ? 'Verify your new email' : 'Email verification'}
-      icon={<FiMail size={20} />}
+
       description="Enter the six-digit code sent to your inbox."
       action={<BackLink
         href={isEmailChange ? '/profile' : '/sign-in'}
@@ -203,16 +199,16 @@ export function VerifyEmailForm({
       <form action={verifyAction} className="w-full space-y-5">
         {delivery && (delivery.error
           ? <ErrorNote>{delivery.message}</ErrorNote>
-          : <Note role="status">{delivery.message}</Note>)}
+          : <FieldDescription role="status">{delivery.message}</FieldDescription>)}
         {verificationError && <ErrorNote>{verificationError}</ErrorNote>}
-        <FieldsetWithStatus
-          label="Email"
+        <RegistrationField
+          id="email" label="Email"
           type="email"
           autoComplete="email"
           value={email}
           readOnly={isEmailChange || isResending}
-          onChange={value => {
-            setEmail(value);
+          onChange={event => {
+            setEmail(event.target.value);
             setCode('');
             setVerificationError(undefined);
             setDelivery(undefined);
@@ -227,21 +223,21 @@ export function VerifyEmailForm({
             setVerificationError(undefined);
           }}
         />
-        <SubmitButtonWithStatus
+        <AuthSubmitButton
           disabled={!email || code.length < 6 || isResending}
-          className="auth-flow-button w-full justify-center"
+          className="w-full justify-center"
         >
           {isEmailChange ? 'Verify email' : 'Verify account'}
-        </SubmitButtonWithStatus>
+        </AuthSubmitButton>
       </form>
       <form action={resendAction} className="w-full">
         <input type="hidden" name="email" value={email} />
-        <SubmitButtonWithStatus
-          disabled={!email || isVerifying}
-          className="auth-flow-button w-full justify-center"
+        <AuthSubmitButton
+          variant="ghost" disabled={!email || isVerifying}
+          className="w-full justify-center"
         >
-          Resend verification code
-        </SubmitButtonWithStatus>
+          <RotateCw data-icon="inline-start" />Resend verification code
+        </AuthSubmitButton>
       </form>
     </AuthContainer>
   );
@@ -264,7 +260,7 @@ export function PasswordResetForm({
   return (
     <AuthContainer
       title={codeSent ? 'Enter reset code' : 'Reset your password'}
-      icon={<FiKey size={20} />}
+
       description={codeSent
         ? 'Enter the six-digit code from your email and choose a new password.'
         : 'We will email you a secure code to confirm this password change.'}
@@ -275,62 +271,41 @@ export function PasswordResetForm({
       {!codeSent
         ? <form action={requestAction} className="w-full space-y-5">
           {requestResponse && <ErrorNote>{requestResponse}</ErrorNote>}
-          <FieldsetWithStatus label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
-          <SubmitButtonWithStatus
+          <RegistrationField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} />
+          <AuthSubmitButton
             disabled={!email}
-            className="auth-flow-button w-full justify-center"
+            className="w-full justify-center"
           >
             Send reset code
-          </SubmitButtonWithStatus>
+          </AuthSubmitButton>
         </form>
         : <form action={confirmAction} className="w-full space-y-5">
           {confirmResponse && <ErrorNote>{confirmResponse}</ErrorNote>}
-          <FieldsetWithStatus label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
+          <RegistrationField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} />
           <AuthCodeField
             id="code"
             label="Reset code"
             value={code}
             onChange={setCode}
           />
-          <FieldsetWithStatus id="password" label="New password" type="password" autoComplete="new-password" value={password} onChange={setPassword} />
-          <SubmitButtonWithStatus
+          <RegistrationField id="password" label="New password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} />
+          <AuthSubmitButton
             disabled={!email || code.length < 6 || !password}
-            className="auth-flow-button w-full justify-center"
+            className="w-full justify-center"
           >
             Reset password
-          </SubmitButtonWithStatus>
+          </AuthSubmitButton>
         </form>}
     </AuthContainer>
   );
 }
 
-function AuthContainer({
-  title,
-  description,
-  icon,
-  brand,
-  action,
-  children,
-}: {
-  title: string
-  description?: string
-  icon?: React.ReactNode
-  brand?: boolean
-  action?: React.ReactNode
-  children: React.ReactNode
+function AuthContainer({ title, description, action, children }: {
+  title: string;
+  description?: string;
+  brand?: boolean;
+  action?: React.ReactNode;
+  children: React.ReactNode;
 }) {
-  if (brand) return <AuthEntryLayout title={title} description={description} action={action}>
-    {children}
-  </AuthEntryLayout>;
-  return (
-    <Container
-      color="auth"
-      className={clsx(
-        'auth-flow-card w-full max-w-sm rounded-lg bg-content p-5 sm:p-6',
-      )}
-    >
-      <AuthHeading icon={icon} brand={brand} title={title} description={description} action={action} />
-      {children}
-    </Container>
-  );
+  return <AuthEntryLayout title={title} description={description} action={action}>{children}</AuthEntryLayout>;
 }

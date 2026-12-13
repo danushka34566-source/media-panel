@@ -463,3 +463,21 @@ h3 { font-size: .875rem; line-height: 1.3; font-weight: 620; }
   .switch:checked { background: Highlight; }
   .switch::before, .switch:checked::before { background: ButtonText; }
 }
+.app-settings-page { max-width: 700px; }
+.settings-section { margin-block: 20px; padding: 20px; display: grid; gap: 20px; }
+.settings-section h2 { font-size: 15px; font-weight: 600; }
+.settings-section .switch-row { margin: 0; }
+.security-form { display: grid; gap: 14px; }
+.security-form .button { justify-content: center; }
+.security-notice { display: grid; gap: 12px; padding: 16px; background: var(--subtle); border: 1px solid var(--border); border-radius: 10px; }
+.security-notice code { word-break: break-all; user-select: all; font-size: 14px; }
+.security-notice p { font-size: 12px; line-height: 1.6; color: var(--muted); }
+.app-lock-page { max-width: 360px; min-height: calc(100svh - 100px); display: flex; flex-direction: column; justify-content: center; gap: 20px; margin-inline: auto; }
+.app-lock-page h1 { font-size: 24px; font-weight: 600; letter-spacing: -.03em; }
+.app-lock-page > p { color: var(--muted); font-size: 13px; }
+.app-lock-page details { font-size: 12px; }
+.app-lock-page details form { margin-top: 16px; }
+body[data-app-locked='true'] #toolbar :is([data-command='panels'],[data-command='uploads'],[data-command='return'],[data-command='signout']) { display: none; }
+.app-settings-page select { min-height: 34px; padding: 6px 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font: inherit; }
+.security-form input { width: 100%; min-width: 0; min-height: 34px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--page); color: var(--text); font: .8125rem var(--mono); }
+@media (prefers-color-scheme: dark) { .app-lock-page > img { filter: invert(1); } }

@@ -1,5 +1,4 @@
 import { getAccessConfig } from '@/access/enrollment';
-import { getConnectorSettings } from '@/access/settings';
 import { hasCapability } from '@/auth/permissions';
 import { desktopRequest, desktopResponse, desktopUser } from '@/access/uploads/http';
 import { MAX_UPLOAD_BYTES, PART_SIZE } from '@/access/uploads/jobs';
@@ -8,8 +7,7 @@ import { desktopUploadStorage } from '@/access/uploads/storage';
 export function GET(request: Request) {
   return desktopRequest(async () => {
     const user = await desktopUser(request, false);
-    const { desktopUploads } = await getConnectorSettings();
-    const storage = desktopUploads && hasCapability(user.role, 'upload')
+    const storage = hasCapability(user.role, 'upload')
       ? desktopUploadStorage() : undefined;
     return desktopResponse({
       protocol: 1,

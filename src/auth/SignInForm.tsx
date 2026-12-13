@@ -2,13 +2,13 @@
 
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import Container from '@/components/Container';
-import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import {
   useActionState,
   useEffect,
   useMemo,
   useRef,
   useState,
+  startTransition,
 } from 'react';
 import { preconnect } from 'react-dom';
 import {
@@ -18,11 +18,9 @@ import {
 import { useSWRConfig } from 'swr';
 import { SWR_KEYS } from '@/swr';
 import ErrorNote from '@/components/ErrorNote';
-import Note from '@/components/Note';
 import {
   KEY_CALLBACK_URL,
   KEY_2FA_CODE_SENT,
-  KEY_2FA_CODE_AVAILABLE,
   KEY_CREDENTIALS_SIGN_IN_ERROR,
   KEY_CREDENTIALS_SUCCESS,
   parseTwoFactorResponse,
@@ -38,7 +36,7 @@ import AuthCodeField from './AuthCodeField';
 import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
 import { useAppText } from '@/i18n/state/client';
 import LinkWithStatus from '@/components/LinkWithStatus';
-import { FiRefreshCw } from 'react-icons/fi';
+import { RotateCw } from 'lucide-react';
 import { FcGoogle } from 'react-icons/fc';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
@@ -79,6 +77,7 @@ export default function SignInForm({
   const [response, action, isActionPending] = useActionState(signInAction, undefined);
 
   const emailRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const twoFactorCodeRef = useRef<HTMLInputElement>(null);
   const resendRequestedRef = useRef(false);
@@ -140,9 +139,20 @@ export default function SignInForm({
   const needsTwoFactor = Boolean(twoFactorState);
   const codeSent = twoFactorState?.state === KEY_2FA_CODE_SENT &&
     twoFactorState.preferred === twoFactorMethod;
-  const codeAvailable = twoFactorState?.state === KEY_2FA_CODE_AVAILABLE &&
-    twoFactorState.preferred === twoFactorMethod;
-  const showCode = twoFactorMethod === 'authenticator' || codeSent || codeAvailable;
+  const showCode = needsTwoFactor;
+  function selectVerificationMethod(method: TwoFactorMethod) {
+    if (isActionPending) return;
+    setSelectedTwoFactorMethod(method);
+    setTwoFactorCode('');
+    resendRequestedRef.current = false;
+    if (method !== 'authenticator' && formRef.current) {
+      const data = new FormData(formRef.current);
+      data.set('twoFactorMethod', method);
+      data.delete('twoFactorCode');
+      data.set('intent', 'resend-2fa');
+      startTransition(() => action(data));
+    }
+  }
   const verificationInstruction = twoFactorMethod === 'sms'
     ? appText.auth.enterSmsCode
     : twoFactorMethod === 'email'
@@ -154,12 +164,12 @@ export default function SignInForm({
   const signInError = latestTwoFactorChallenge?.error ?? (
     response && response !== KEY_CREDENTIALS_SUCCESS &&
     !latestTwoFactorChallenge
-    ? response === KEY_CREDENTIALS_SIGN_IN_ERROR
-      ? needsTwoFactor
-        ? appText.auth.invalidVerificationCode
-        : appText.auth.invalidEmailPassword
-      : response
-    : undefined
+      ? response === KEY_CREDENTIALS_SIGN_IN_ERROR
+        ? needsTwoFactor
+          ? appText.auth.invalidVerificationCode
+          : appText.auth.invalidEmailPassword
+        : response
+      : undefined
   );
 
   useEffect(() => {
@@ -173,14 +183,14 @@ export default function SignInForm({
   }, [needsTwoFactor, showCode, twoFactorMethod]);
 
   if (includeTitle) return <AuthEntryLayout className={className}
-      title={needsTwoFactor ? appText.auth.verifyTitle : 'Welcome to Nileframe'}
-      description={needsTwoFactor ? verificationInstruction : undefined}
-      action={!needsTwoFactor && (passwordStep
-        ? <>Continue as{' '}<bdi className="break-all font-medium text-foreground">{email.trim()}</bdi></>
-        : newRegistrationsEnabled ? <>Don’t have an account?{' '}
-          <LinkWithStatus href="/sign-up" className="underline underline-offset-4">Sign up</LinkWithStatus>
-        </> : undefined)}>
-    <form action={passwordStep || needsTwoFactor ? action : undefined}
+    title={needsTwoFactor ? appText.auth.verifyTitle : 'Welcome to Nileframe'}
+    description={needsTwoFactor ? verificationInstruction : undefined}
+    action={!needsTwoFactor && (passwordStep
+      ? <>Continue as{' '}<bdi className="break-all font-medium text-foreground">{email.trim()}</bdi></>
+      : newRegistrationsEnabled ? <>Don’t have an account?{' '}
+        <LinkWithStatus href="/sign-up" className="underline underline-offset-4">Sign up</LinkWithStatus>
+      </> : undefined)}>
+    <form ref={formRef} action={passwordStep || needsTwoFactor ? action : undefined}
       onSubmit={event => {
         if (!passwordStep && !needsTwoFactor) {
           event.preventDefault();
@@ -194,16 +204,16 @@ export default function SignInForm({
           <input type="hidden" name="email" value={email} />
           <input type="hidden" name="password" value={password} />
           <AuthVerificationMethodPicker method={twoFactorMethod} availableMethods={twoFactorMethods}
-            onChange={method => { setSelectedTwoFactorMethod(method); setTwoFactorCode(''); resendRequestedRef.current = false; }}>
+            disabled={isActionPending} onChange={selectVerificationMethod}>
             <FieldGroup>
               {showCode && <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode}
-                inputRef={twoFactorCodeRef} value={twoFactorCode} onChange={setTwoFactorCode} />}
-              <AuthSubmitButton disabled={showCode && !isFormValid}>
+                inputRef={twoFactorCodeRef} value={twoFactorCode} onChange={setTwoFactorCode} disabled={isActionPending} />}
+              <AuthSubmitButton disabled={isActionPending || (showCode && !isFormValid)}>
                 {showCode ? appText.auth.verifyCode : twoFactorMethod === 'sms' ? 'Send SMS code' : 'Send email code'}
               </AuthSubmitButton>
-              {showCode && twoFactorMethod !== 'authenticator' && <AuthSubmitButton variant="outline" name="intent" value="resend-2fa"
+              {showCode && twoFactorMethod !== 'authenticator' && <AuthSubmitButton variant="ghost" name="intent" value="resend-2fa" disabled={isActionPending}
                 onClick={() => { resendRequestedRef.current = true; }}>
-                <FiRefreshCw data-icon="inline-start" />{appText.auth.resendCode}
+                <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
               </AuthSubmitButton>}
             </FieldGroup>
           </AuthVerificationMethodPicker>
@@ -249,15 +259,15 @@ export default function SignInForm({
         className,
       )}
     >
-      <form action={action} className="w-full">
+      <form ref={formRef} action={action} className="w-full">
         <div className="space-y-5 w-full">
           {signInError && <ErrorNote>{signInError}</ErrorNote>}
           {needsTwoFactor && showCode && !signInError &&
-            <Note>
+            <FieldDescription role="status">
               {codeSent
                 ? codeSentMessage
                 : appText.auth.enterCurrentCode}
-            </Note>}
+            </FieldDescription>}
           <div className="space-y-4 w-full">
             {needsTwoFactor
               ? <>
@@ -295,11 +305,8 @@ export default function SignInForm({
             ? <AuthVerificationMethodPicker
               method={twoFactorMethod}
               availableMethods={twoFactorMethods}
-              onChange={method => {
-                setSelectedTwoFactorMethod(method);
-                setTwoFactorCode('');
-                resendRequestedRef.current = false;
-              }}
+              disabled={isActionPending}
+              onChange={selectVerificationMethod}
             >
               <div className="space-y-4">
                 {showCode && <AuthCodeField
@@ -308,38 +315,37 @@ export default function SignInForm({
                   inputRef={twoFactorCodeRef}
                   value={twoFactorCode}
                   onChange={setTwoFactorCode}
+                  disabled={isActionPending}
                 />}
-                <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
-                  <SubmitButtonWithStatus
-                    disabled={showCode && !isFormValid}
-                    primary
+                <div className="grid w-full grid-cols-1 gap-2">
+                  <AuthSubmitButton
+                    disabled={isActionPending || (showCode && !isFormValid)}
                     className="w-full justify-center rounded-lg"
                   >
                     {showCode
                       ? appText.auth.verifyCode
                       : twoFactorMethod === 'sms' ? 'Send SMS code' : 'Send email code'}
-                  </SubmitButtonWithStatus>
+                  </AuthSubmitButton>
                   {showCode && twoFactorMethod !== 'authenticator' &&
-                    <SubmitButtonWithStatus
+                    <AuthSubmitButton
+                      variant="ghost"
+                      disabled={isActionPending}
                       name="intent"
                       value="resend-2fa"
-                      icon={<FiRefreshCw size={15} />}
-                      hideText="never"
                       onClick={() => { resendRequestedRef.current = true; }}
-                      className="auth-flow-button w-full justify-center"
+                      className="w-full justify-center"
                     >
-                      {appText.auth.resendCode}
-                    </SubmitButtonWithStatus>}
+                      <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
+                    </AuthSubmitButton>}
                 </div>
               </div>
             </AuthVerificationMethodPicker>
-            : <SubmitButtonWithStatus
+            : <AuthSubmitButton
               disabled={!isFormValid}
-              primary
               className="w-full justify-center rounded-lg"
             >
               {appText.auth.signIn}
-            </SubmitButtonWithStatus>}
+            </AuthSubmitButton>}
         </div>
       </form>
       {!needsTwoFactor && googleSignInEnabled && <>
@@ -356,15 +362,13 @@ export default function SignInForm({
             name={KEY_CALLBACK_URL}
             value={callbackPath}
           />}
-          <SubmitButtonWithStatus
-            icon={<FcGoogle size={18} />}
-            hideText="never"
+          <AuthSubmitButton variant="outline"
             onFocus={prepareGoogleSignInConnection}
             onPointerEnter={prepareGoogleSignInConnection}
-            className="auth-flow-button w-full justify-center"
+            className="w-full justify-center"
           >
-            {appText.auth.continueWithGoogle}
-          </SubmitButtonWithStatus>
+            <FcGoogle data-icon="inline-start" />{appText.auth.continueWithGoogle}
+          </AuthSubmitButton>
         </form>
       </>}
       {!needsTwoFactor &&

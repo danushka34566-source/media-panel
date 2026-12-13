@@ -2,6 +2,7 @@ import clsx from 'clsx/lite';
 import { type RefObject, useEffect, useState } from 'react';
 
 const INITIAL_NAV_STATE = { sticky: false, hidden: false, animate: false };
+const DIRECTION_CHANGE_DISTANCE = 12;
 
 export default function useStickyNav(
   ref: RefObject<HTMLElement | null>,
@@ -13,19 +14,40 @@ export default function useStickyNav(
     let nav: HTMLElement | null = null;
     let navHeight = 0;
     let previousY = 0;
+    let directionAnchor = 0;
     let scrollingDown = true;
     let previousState = INITIAL_NAV_STATE;
 
-    function updateNav() {
-      const scrollY = window.scrollY;
+    function updateNav(trackDirection = true) {
+      // Overscroll bounce must not look like a deliberate reversal.
+      const scrollY = Math.max(0, window.scrollY);
       if (scrollY !== previousY) {
         // A decreasing position can be the browser clamping the bottom after
         // a resize. Normal downward scrolling needs no document layout read.
-        scrollingDown = scrollY > previousY ||
-          previousY > document.documentElement.scrollHeight - window.innerHeight;
+        const layoutAdjustment = !trackDirection ||
+          document.documentElement.dataset.gridModeSwitching === 'true' ||
+          document.documentElement.dataset.mediaScrollRestoring === 'true' ||
+          (scrollY < previousY && previousY >
+            document.documentElement.scrollHeight - window.innerHeight);
+        if (layoutAdjustment) {
+          directionAnchor = scrollY;
+        } else if (scrollingDown) {
+          directionAnchor = Math.max(directionAnchor, scrollY);
+          if (directionAnchor - scrollY >= DIRECTION_CHANGE_DISTANCE) {
+            scrollingDown = false;
+            directionAnchor = scrollY;
+          }
+        } else {
+          directionAnchor = Math.min(directionAnchor, scrollY);
+          if (scrollY - directionAnchor >= DIRECTION_CHANGE_DISTANCE) {
+            scrollingDown = true;
+            directionAnchor = scrollY;
+          }
+        }
         previousY = scrollY;
       }
-      const sticky = scrollY > navHeight || !scrollingDown;
+      if (scrollY === 0) { scrollingDown = true; directionAnchor = 0; }
+      const sticky = scrollY > 0 && (scrollY > navHeight || !scrollingDown);
       const hidden = sticky && scrollingDown;
       const animate = sticky && (scrollY > navHeight * 2 || !scrollingDown);
       if (previousState.sticky === sticky && previousState.hidden === hidden &&
@@ -41,7 +63,8 @@ export default function useStickyNav(
         if (nav) { resizeObserver?.observe(nav, { box: 'border-box' }); }
       }
       navHeight = nav?.clientHeight ?? 0;
-      updateNav();
+      // Measuring the nav or resizing the viewport is not user scroll intent.
+      updateNav(false);
     };
     const resizeObserver = typeof ResizeObserver === 'undefined'
       ? undefined : new ResizeObserver(onResize);
@@ -69,7 +92,7 @@ export default function useStickyNav(
     ),
     classNameStickyNav: clsx(
       shouldHideStickyNav
-        ? 'translate-y-[-100%] focus-within:translate-y-0'
+        ? 'translate-y-[-100%] has-[:focus-visible]:translate-y-0 has-[[aria-expanded=true]]:translate-y-0'
         : 'translate-y-0',
       isNavSticky && state.animate && 'transition-transform duration-200',
     ),

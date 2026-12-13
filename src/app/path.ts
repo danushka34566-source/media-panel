@@ -18,6 +18,7 @@ export const PATH_SETUP                 = '/setup';
 export const PATH_ACCESS_DENIED         = '/access-denied';
 export const PATH_VERIFY_LOGIN          = '/verify-login';
 export const PATH_PROFILE               = '/profile';
+export const PATH_PANELS                = '/panels';
 export const PATH_FAVORITES             = '/favorites';
 export const PATH_OG                    = '/og';
 export const PATH_SEARCH                = '/search';
@@ -523,7 +524,7 @@ const stringCollectionKeys = new Map<string, keyof Pick<MediaSetCategory,
 
 const reservedRootPaths = new Set([
   PATH_GRID, PATH_FULL, PATH_ADMIN, PATH_API, PATH_SIGN_IN, PATH_SETUP,
-  PATH_ACCESS_DENIED, PATH_VERIFY_LOGIN, PATH_PROFILE, PATH_FAVORITES,
+  PATH_ACCESS_DENIED, PATH_VERIFY_LOGIN, PATH_PROFILE, PATH_PANELS, PATH_FAVORITES,
   PATH_OG, PATH_SEARCH, PATH_SITEMAP, PATH_RSS_XML, PATH_FEED_JSON,
   '/sign-up', '/verify-email', '/password-reset', '/home-image', '/film-demo',
   '/template-image', '/template-image-tight', '/template-url', '/favicon.ico',
@@ -662,6 +663,7 @@ export const isPathAdminInfo = (pathname?: string) =>
 export const isPathProtected = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN) ||
   checkPathPrefix(pathname, PATH_PROFILE) ||
+  checkPathPrefix(pathname, PATH_PANELS) ||
   checkPathPrefix(pathname, PATH_FAVORITES) ||
   checkPathPrefix(pathname, PATH_VERIFY_LOGIN) ||
   checkPathPrefix(pathname, pathForTag(TAG_PRIVATE)) ||

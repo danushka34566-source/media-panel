@@ -14,7 +14,7 @@ export default async function PasswordResetPage({
   if (!(await hasSuperAdmin())) { redirect(PATH_SETUP); }
   const { email, sent } = await searchParams;
   return (
-    <AuthPageShell>
+    <AuthPageShell className="auth-entry-page">
       <PasswordResetForm initialEmail={email} codeSent={sent === '1'} />
     </AuthPageShell>
   );

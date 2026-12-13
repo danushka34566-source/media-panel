@@ -243,7 +243,7 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
     `, [owner]);
     if (!permission.rowCount) throw new UploadError(403, 'access_revoked', 'Your panel access changed.');
     const enabled = await client.query(`
-      SELECT id FROM nileframe_connector_settings WHERE id AND sync_enabled AND desktop_uploads FOR SHARE
+      SELECT id FROM nileframe_connector_settings WHERE id AND sync_enabled FOR SHARE
     `);
     if (!enabled.rowCount) throw new UploadError(403, 'upload_unavailable', 'Desktop uploads were paused.');
     const media = job.input;

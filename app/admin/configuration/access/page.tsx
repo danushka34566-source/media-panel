@@ -28,9 +28,8 @@ async function save(form: FormData) {
   'use server';
   const userId = await administrator();
   const enabled = form.has('sync');
-  const uploads = form.has('uploads');
-  if (enabled && !await getAccessConfig()) return beginAccessEnrollment(userId, uploads);
-  await saveConnectorSettings(enabled, uploads);
+  if (enabled && !await getAccessConfig()) return beginAccessEnrollment(userId, true);
+  await saveConnectorSettings(enabled);
   const outcome = await syncAccessMembership().catch(() => 'pending');
   redirect(`${page}?saved=1&sync=${outcome}`);
 }

@@ -12,6 +12,7 @@ import {
   getCanonicalAdminMediaPath,
   PATH_FAVORITES,
   PATH_PROFILE,
+  PATH_PANELS,
   PATH_SETUP,
   isPathAdmin,
   isPathFull,
@@ -112,10 +113,10 @@ export default function NavClient({
   );
   const hydratedUser = hasHydratedUser
     ? {
-        name: userName,
-        email: userEmail || userEmailEager,
-        profileImageUrl: userProfileImageUrl,
-      }
+      name: userName,
+      email: userEmail || userEmailEager,
+      profileImageUrl: userProfileImageUrl,
+    }
     : undefined;
   const effectiveUser = (
     !isCheckingAuth && !isUserSignedIn && !hasHydratedUser
@@ -280,12 +281,9 @@ export default function NavClient({
               'Profile',
               <IoPersonOutline aria-hidden="true" size={16} className="text-dim" />,
             )}
-            {canSwitchPanel && accessDashboard && <DropdownMenu.Item asChild>
-              <a href={accessDashboard} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-dim data-highlighted:bg-dim">
-                <IoGridOutline aria-hidden="true" size={16} className="text-dim" />
-                <span>Switch panel</span>
-              </a>
-            </DropdownMenu.Item>}
+            {canSwitchPanel && accessDashboard && renderAvatarMenuLink(
+              PATH_PANELS, 'Switch panel', <IoGridOutline aria-hidden="true" size={16} className="text-dim" />,
+            )}
             <DropdownMenu.Separator className="my-1 h-px bg-medium" />
             <DropdownMenu.Item
               asChild
@@ -340,90 +338,90 @@ export default function NavClient({
         <div>{showNav && <div className={clsx(
           animate && !isPathAdmin(pathname) && !hasLoadedWithAnimations && 'site-header-enter',
         )}>
-            <nav
-              ref={ref}
-              data-site-header
-              className={clsx(
-                'w-full flex items-center bg-main',
-                NAV_HEIGHT_CLASS,
-                // Enlarge nav to ensure it fully masks underlying content
-                'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
-                classNameStickyNav,
-              )}>
-              <div className="site-header-back" data-open={showBack}
-                inert={!showBack} aria-hidden={showBack ? undefined : true}>
-                <div className="flex min-w-0 overflow-hidden">
-                  <Link
-                    href={backHref ?? PATH_ROOT}
-                    onPointerDown={event => {
-                      if (!showBack || !event.isPrimary || event.button !== 0 ||
+          <nav
+            ref={ref}
+            data-site-header
+            className={clsx(
+              'w-full flex items-center bg-main',
+              NAV_HEIGHT_CLASS,
+              // Enlarge nav to ensure it fully masks underlying content
+              'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
+              classNameStickyNav,
+            )}>
+            <div className="site-header-back" data-open={showBack}
+              inert={!showBack} aria-hidden={showBack ? undefined : true}>
+              <div className="flex min-w-0 overflow-hidden">
+                <Link
+                  href={backHref ?? PATH_ROOT}
+                  onPointerDown={event => {
+                    if (!showBack || !event.isPrimary || event.button !== 0 ||
                           event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
-                      // The nav can move between press and release while its
-                      // sticky and Back transitions settle. Keep a tap aimed
-                      // at the link and let the browser dispatch the click.
-                      const { clientX, clientY, currentTarget, pointerId } = event;
-                      currentTarget.setPointerCapture?.(pointerId);
-                      backPress.current = { id: pointerId, x: clientX, y: clientY };
-                    }}
-                    onPointerMove={event => {
-                      const press = backPress.current;
-                      if (press?.id !== event.pointerId ||
+                    // The nav can move between press and release while its
+                    // sticky and Back transitions settle. Keep a tap aimed
+                    // at the link and let the browser dispatch the click.
+                    const { clientX, clientY, currentTarget, pointerId } = event;
+                    currentTarget.setPointerCapture?.(pointerId);
+                    backPress.current = { id: pointerId, x: clientX, y: clientY };
+                  }}
+                  onPointerMove={event => {
+                    const press = backPress.current;
+                    if (press?.id !== event.pointerId ||
                           Math.hypot(event.clientX - press.x, event.clientY - press.y) <=
                             BACK_TAP_MOVE_TOLERANCE_PX) { return; }
+                    backPress.current = undefined;
+                    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+                      event.currentTarget.releasePointerCapture(event.pointerId);
+                    }
+                  }}
+                  onLostPointerCapture={event => {
+                    if (backPress.current?.id === event.pointerId) {
                       backPress.current = undefined;
-                      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-                        event.currentTarget.releasePointerCapture(event.pointerId);
-                      }
-                    }}
-                    onLostPointerCapture={event => {
-                      if (backPress.current?.id === event.pointerId) {
-                        backPress.current = undefined;
-                      }
-                    }}
-                    onNavigate={event => {
-                      event.preventDefault();
-                      if (showBack && getHeaderBackHref()) {
-                        announceMediaNavigationStart();
-                        router.back();
-                      }
-                    }}
-                    prefetch={false}
-                    aria-label="Go back"
-                    title="Go back"
-                    tabIndex={showBack ? undefined : -1}
-                    className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
-                  >
-                    <IoArrowBack aria-hidden="true" size={18} />
-                  </Link>
-                </div>
+                    }
+                  }}
+                  onNavigate={event => {
+                    event.preventDefault();
+                    if (showBack && getHeaderBackHref()) {
+                      announceMediaNavigationStart();
+                      router.back();
+                    }
+                  }}
+                  prefetch={false}
+                  aria-label="Go back"
+                  title="Go back"
+                  tabIndex={showBack ? undefined : -1}
+                  className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
+                >
+                  <IoArrowBack aria-hidden="true" size={18} />
+                </Link>
               </div>
-              <AppViewSwitcher
-                currentSelection={switcherSelectionForPath()}
-                className="translate-x-[-1px]"
-                animate={hasLoadedWithAnimations && isNavVisible}
-                accessoryAfter={avatarDropdown}
-                isAdminMenuOpen={isAdminMenuOpen}
-                setIsAdminMenuOpen={isOpen => {
-                  setIsAdminMenuOpen(isOpen);
-                  if (isOpen) { setIsAvatarMenuOpen(false); }
-                }}
-              />
-              <div className={clsx(
-                'grow text-right min-w-0',
-                'translate-y-[-1px]',
-              )}>
-                <div className="truncate overflow-hidden select-none">
-                  {renderLink(navTitle, PATH_ROOT)}
-                </div>
-                {navCaption &&
+            </div>
+            <AppViewSwitcher
+              currentSelection={switcherSelectionForPath()}
+              className="translate-x-[-1px]"
+              animate={hasLoadedWithAnimations && isNavVisible}
+              accessoryAfter={avatarDropdown}
+              isAdminMenuOpen={isAdminMenuOpen}
+              setIsAdminMenuOpen={isOpen => {
+                setIsAdminMenuOpen(isOpen);
+                if (isOpen) { setIsAvatarMenuOpen(false); }
+              }}
+            />
+            <div className={clsx(
+              'grow text-right min-w-0 pl-3 sm:pl-4',
+              'translate-y-[-1px]',
+            )}>
+              <div className="truncate overflow-hidden select-none">
+                {renderLink(navTitle, PATH_ROOT)}
+              </div>
+              {navCaption &&
                   <div className={clsx(
                     'hidden sm:block truncate overflow-hidden',
                     'leading-tight text-dim md:text-medium-dark',
                   )}>
                     {navCaption}
                   </div>}
-              </div>
-            </nav>
+            </div>
+          </nav>
         </div>}</div>
       }
     />

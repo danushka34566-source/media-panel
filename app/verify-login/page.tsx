@@ -37,7 +37,7 @@ export default async function VerifyLoginPage({
     : 'email';
 
   return (
-    <AuthPageShell>
+    <AuthPageShell className="auth-entry-page">
       <CompleteSignInVerificationForm
         defaultMethod={defaultMethod}
         availableMethods={availableMethods}

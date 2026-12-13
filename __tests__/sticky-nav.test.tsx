@@ -40,9 +40,38 @@ describe('sticky navigation while scrolling', () => {
 
     expect(render).toHaveBeenCalledTimes(renderedAtThreshold);
     expect(scrollHeight).not.toHaveBeenCalled();
-    scrollTo(440);
+    scrollTo(438);
     expect(result.current.isNavVisible).toBe(true);
     expect(result.current.classNameStickyNav).toContain('transition-transform');
+  });
+
+  it('ignores small reversals and accumulates deliberate direction changes', () => {
+    const { result, scrollTo } = setup();
+    [200, 199, 201, 200, 198, 200].forEach(scrollTo);
+    expect(result.current.isNavVisible).toBe(false);
+    [197, 193, 189].forEach(scrollTo);
+    expect(result.current.isNavVisible).toBe(true);
+    [190, 192, 194].forEach(scrollTo);
+    expect(result.current.isNavVisible).toBe(true);
+    scrollTo(201);
+    expect(result.current.isNavVisible).toBe(false);
+  });
+
+  it('does not reveal for grid layout restoration, resize or retained pointer focus', () => {
+    const { result, scrollTo } = setup();
+    scrollTo(500);
+    document.documentElement.dataset.gridModeSwitching = 'true';
+    scrollTo(300);
+    delete document.documentElement.dataset.gridModeSwitching;
+    expect(result.current.isNavVisible).toBe(false);
+    jest.replaceProperty(window, 'scrollY', 250);
+    fireEvent.resize(window);
+    expect(result.current.isNavVisible).toBe(false);
+    expect(result.current.classNameStickyNav).not.toContain('focus-within:');
+    expect(result.current.classNameStickyNav).toContain('focus-visible');
+    scrollTo(0);
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyContainer).not.toContain('sticky');
   });
 
   it('keeps the header hidden when the browser clamps scroll to a shorter page', () => {

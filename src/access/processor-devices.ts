@@ -48,7 +48,7 @@ export async function authenticateProcessorDevice(credential: string) {
   const { rows } = await query<{ id: string; owner: string }>(`
     UPDATE nileframe_processor_devices d SET touched_at=now()
     FROM auth_users u, nileframe_connector_settings s
-    WHERE d.owner=u.id AND s.id AND s.sync_enabled AND s.desktop_uploads
+    WHERE d.owner=u.id AND s.id AND s.sync_enabled
       AND u.status='active' AND u.role IN ('admin','superadmin')
       AND d.credential_hash=$1 AND d.expires_at>now() AND d.revoked_at IS NULL
     RETURNING d.id, d.owner

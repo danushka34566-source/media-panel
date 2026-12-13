@@ -4,7 +4,8 @@ import { ACCESS_STATE_PATTERN } from '@/access/config';
 import { getAccessConfig } from '@/access/enrollment';
 import { accessRequest, readBoundedJson } from '@/access/request';
 import { getConnectorSettings } from '@/access/settings';
-import { signInWithAccessIdentity } from '@/auth/server';
+import { auth, signInWithAccessIdentity } from '@/auth/server';
+import { isVerifiedSession } from '@/auth/session';
 
 const headers = { 'Cache-Control': 'no-store' };
 const desktopHeader = 'x-nileframe-desktop';
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
   const input = await readBoundedJson(request, 4096) as {
     code?: unknown
     verifier?: unknown
+    reuseSession?: unknown
   } | null;
   if (!nonce || !ACCESS_STATE_PATTERN.test(nonce) ||
       typeof input?.code !== 'string' || !ACCESS_STATE_PATTERN.test(input.code) ||
@@ -59,6 +61,14 @@ export async function POST(request: Request) {
       verifiedEmail?: unknown
     };
     if (typeof localId !== 'string' || !localId) return reply({ error: 'Access denied' }, 403);
+
+    // A fresh directory grant is still required on every open. Reusing the
+    // matching verified panel cookie avoids creating a new MFA challenge merely
+    // because the native window was closed or another panel was selected.
+    if (input.reuseSession === true) {
+      const session = await auth();
+      if (isVerifiedSession(session) && session.user.id === localId) return reply({ nextPath: '/' });
+    }
 
     const signIn = await signInWithAccessIdentity(
       localId, typeof googleSubject === 'string' ? googleSubject : undefined,
