@@ -92,3 +92,9 @@ Draft endpoints extend the existing resource:
 - `/admin/uploads/{jobId}` renders the panel's normal media form for an owned desktop job; existing encoded storage-upload routes remain unchanged.
 
 The API checks the verified local session, MFA state, panel account binding, upload capability, connector state and job ownership. The same job row lock serializes editing and registration. Revision conflicts require an explicit reload; lost identical save responses can be retried safely. Late draft saves cannot overwrite changes made after handoff to the regular editor. Video encoding stays with a dedicated video processor.
+
+## Packaging dependency security
+
+The desktop lockfile pins patched ASAR, glob, minimatch and tar releases through pnpm overrides. Use `pnpm install --frozen-lockfile` before packaging so build tools receive those fixes too. The packaging script adds the ESM compatibility flag only to build subprocesses on Node 22 versions before 22.12; the supported development version remains Node 22.18 or newer.
+
+Run `node --test desktop/test/*.test.cjs` from the repository root to check the native queue, local security and packaging compatibility. The packaging checks exercise ASAR creation, tar extraction with stripped paths and absolute glob exclusions in workspace paths containing braces.

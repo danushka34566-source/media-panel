@@ -57,6 +57,12 @@
                          "ipaddr.js":  "2.5.0"
                      },
     "pnpm":  {
+                 "overrides": {
+                     "@electron/asar": "4.3.4",
+                     "glob": "14.0.6",
+                     "minimatch@>=7.0.0": "11.0.10",
+                     "tar": "8.0.2"
+                 },
                  "onlyBuiltDependencies":  [
                                                "electron",
                                                "esbuild"
