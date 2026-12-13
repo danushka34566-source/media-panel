@@ -17,6 +17,7 @@ import { getRecipeTitleForData } from '@/media/query';
 import { getAlbumsWithMeta } from '@/album/query';
 import { addAiTextToFormData } from '@/media/ai/server';
 import AppGrid from '@/components/AppGrid';
+import { z } from 'zod';
 
 export const maxDuration = 60;
 
@@ -27,6 +28,10 @@ interface Params {
 
 export default async function UploadPage({ params, searchParams }: Params) {
   const uploadPath = (await params).uploadPath;
+  if (z.uuid().safeParse(uploadPath).success) {
+    const { default: DraftPage } = await import('@/access/uploads/DraftPage');
+    return <DraftPage id={uploadPath} />;
+  }
   const title = (await searchParams)[PARAM_UPLOAD_TITLE];
   const originalFileNameParam = (await searchParams)[PARAM_UPLOAD_ORIGINAL_NAME];
   const originalFileName = typeof originalFileNameParam === 'string'

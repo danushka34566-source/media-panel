@@ -38,6 +38,8 @@ export type UrlAddStatus = StorageListItem & {
 };
 
 export type ClientUploadItem = {
+  bytes?: number
+  batchId?: string
   id: string
   fileName: string
   previewUrl: string

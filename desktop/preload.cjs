@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('nileframe', {
   uploads: () => ipcRenderer.invoke('uploads:list'),
   uploadOptions: () => ipcRenderer.invoke('uploads:options'),
   addUploads: options => ipcRenderer.invoke('uploads:add', options),
+  editUpload: id => ipcRenderer.invoke('uploads:edit', id),
   retryUpload: id => ipcRenderer.invoke('uploads:retry', id),
   registerUpload: id => ipcRenderer.invoke('uploads:register', id),
   removeUpload: id => ipcRenderer.invoke('uploads:remove', id),

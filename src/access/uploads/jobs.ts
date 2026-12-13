@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { UNIQUE_MEDIA_NAMES } from '@/app/config';
+import { generateStorageId, sanitizeStorageFileNameBase } from '@/platforms/storage';
+import { parameterize } from '@/utility/string';
+import { detailList, uploadDetails, type UploadDetails, type detailsUpdate } from './details';
 import type { PoolClient } from 'pg';
 import { query, sqlInTransaction, withPostgresTransaction } from '@/platforms/postgres';
 import { safelyQuery } from '@/db/query';
@@ -25,6 +29,7 @@ const photoForm = z.object({
 });
 const metadata = z.object({
   id: z.uuid(),
+  originalName: z.string().min(1).max(255).regex(/^[^/\\\x00-\x1f]+$/).optional(),
   title: z.string().trim().min(1).max(200),
 
   hidden: z.boolean(),
@@ -71,6 +76,10 @@ type Job = {
   storage: UploadStorage
   multipart: Partial<Record<AssetName, string>>
   media_id: string | null
+  object_key: string | null
+  details: UploadDetails | null
+  details_closed: boolean
+  details_revision: number
   object_url: string | null
 };
 
@@ -88,6 +97,11 @@ const schema = () => jobsReady ??= withPostgresTransaction(async client => {
       media_id text, updated_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE nileframe_desktop_uploads ADD COLUMN IF NOT EXISTS object_url text;
+    ALTER TABLE nileframe_desktop_uploads ADD COLUMN IF NOT EXISTS object_key text;
+    ALTER TABLE nileframe_desktop_uploads ADD COLUMN IF NOT EXISTS details jsonb;
+    ALTER TABLE nileframe_desktop_uploads ADD COLUMN IF NOT EXISTS details_closed boolean NOT NULL DEFAULT false;
+    ALTER TABLE nileframe_desktop_uploads ADD COLUMN IF NOT EXISTS details_revision integer NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX IF NOT EXISTS nileframe_upload_object ON nileframe_desktop_uploads(storage,object_key) WHERE object_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS nileframe_upload_owner
       ON nileframe_desktop_uploads(owner,status);
     CREATE INDEX IF NOT EXISTS nileframe_upload_cleanup
@@ -101,7 +115,7 @@ function extensionFor(input: Input) {
 }
 
 function describeAsset(job: Job): Asset {
-  return { key: `desktop/${job.id}/${job.id.replaceAll('-', '')}.${extensionFor(job.input)}`, ...job.input.source };
+  return { key: job.object_key ?? `desktop/${job.id}/${job.id.replaceAll('-', '')}.${extensionFor(job.input)}`, ...job.input.source };
 }
 
 function describeJob(job: Job) {
@@ -109,6 +123,8 @@ function describeJob(job: Job) {
   const count = asset.size > MULTIPART_THRESHOLD ? Math.ceil(asset.size / PART_SIZE) : 1;
   return {
     id: job.id, status: job.status, mediaId: job.media_id,
+    type: job.input.type, details: job.details, revision: job.details_revision, detailsClosed: job.details_closed,
+    defaults: { title: job.input.title, tags: job.input.tags, hidden: job.input.hidden, albums: job.input.albums },
     ...(job.storage === 'cloudflare-r2' && { partChecksum: 'md5' as const }),
     processing: job.input.type === 'video' && job.status === 'registered',
     assets: [{ name: 'source', bytes: asset.size, partSize: count > 1 ? PART_SIZE : asset.size, parts: count }],
@@ -149,9 +165,10 @@ export async function createJob(owner: string, input: Input) {
     `, [owner]);
     if (pending.rows[0].count >= 24) throw new UploadError(429, 'queue_full', 'Finish or cancel pending uploads first.');
     await client.query(`
-      INSERT INTO nileframe_desktop_uploads (id, owner, input, storage)
-      VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING
-    `, [input.id, owner, JSON.stringify(input), storage]);
+      INSERT INTO nileframe_desktop_uploads (id, owner, input, storage, object_key)
+      VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING
+    `, [input.id, owner, JSON.stringify(input), storage,
+      `desktop/${input.id}/${sanitizeStorageFileNameBase(input.originalName ? input.originalName.replace(/\.[^.]*$/, '') : input.title, 'upload', { preserveCase: true })}${UNIQUE_MEDIA_NAMES ? '-' + generateStorageId() : ''}.${extensionFor(input)}`]);
     return describeJob(await getJob(client, owner, input.id));
   });
 }
@@ -246,7 +263,22 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
       SELECT id FROM nileframe_connector_settings WHERE id AND sync_enabled FOR SHARE
     `);
     if (!enabled.rowCount) throw new UploadError(403, 'upload_unavailable', 'Desktop uploads were paused.');
+    // A job directory plus a preserved filename can exceed older URL columns.
+    // Widen only when needed, before publication; keep lock waits bounded.
+    if (job.object_url.length > 255) await client.query(`
+      DO $migration$ BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema=current_schema() AND table_name='media'
+            AND column_name='url' AND data_type='character varying'
+        ) THEN
+          PERFORM set_config('lock_timeout','3s',true);
+          ALTER TABLE media ALTER COLUMN url TYPE text;
+        END IF;
+      END $migration$;
+    `);
     const media = job.input;
+    const editorial = job.details ? editorialValues(job.details) : {};
     const mediaId = await insertMediaWithSql({
       id: generateMediaNanoid(),
       url: job.object_url,
@@ -261,12 +293,14 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
       transcodeStatus: processing ? 'pending' : undefined,
       takenAt: generateLocalPostgresString(),
       takenAtNaive: generateLocalNaivePostgresString(),
+      ...editorial,
     }, sqlInTransaction(client));
     if (!mediaId) throw new Error('Media registration did not return an ID');
     if (processing && deviceId && !await assignProcessor(client, owner, mediaId, deviceId)) {
       throw new UploadError(409, 'processor_offline', 'The selected local processor is no longer available.');
     }
-    if (media.albums.length) await client.query(`
+    if (job.details) await replaceAlbums(client, mediaId, job.details.albums);
+    else if (media.albums.length) await client.query(`
       INSERT INTO album_media (album_id,media_id)
       SELECT id,$1 FROM albums WHERE id::text=ANY($2::text[]) ON CONFLICT DO NOTHING
     `, [mediaId, media.albums]);
@@ -276,6 +310,79 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
     `, [id, mediaId]);
     return { mediaId, processing };
   }), 'registerDesktopUpload');
+}
+
+function editorialValues(details: UploadDetails) {
+  return {
+    title: details.title, caption: details.caption, semanticDescription: details.semanticDescription,
+    tags: [...new Set([...detailList(details.tags).filter(tag => tag !== 'favs'), ...(details.favorite === 'true' ? ['favs'] : [])])],
+    categories: detailList(details.categories), studio: details.studio || undefined,
+    performers: detailList(details.performers), contentType: detailList(details.contentType),
+    hidden: details.hidden === 'true', excludeFromFeeds: details.excludeFromFeeds === 'true',
+    posterUrl: details.posterUrl || undefined, previewUrl: details.previewUrl || undefined,
+  };
+}
+
+async function replaceAlbums(client: PoolClient, mediaId: string, titles: string) {
+  await client.query('DELETE FROM album_media WHERE media_id=$1', [mediaId]);
+  // Deterministic order prevents deadlocks between simultaneous multi-file edits.
+  for (const title of detailList(titles).sort()) {
+    const slug = parameterize(title);
+    if (!slug) throw new UploadError(400, 'invalid_album', 'Choose an album name containing letters or numbers.');
+    const { rows } = await client.query<{ id: string }>(`
+      INSERT INTO albums(title,slug) VALUES ($1,$2)
+      ON CONFLICT (slug) DO UPDATE SET slug=EXCLUDED.slug RETURNING id
+    `, [title, slug]);
+    await client.query('INSERT INTO album_media(album_id,media_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [rows[0].id,mediaId]);
+  }
+}
+
+export async function updateJobDetails(owner: string, id: string, update: z.infer<typeof detailsUpdate>) {
+  await schema();
+  return withPostgresTransaction(async client => {
+    const job = await getJob(client, owner, id, true);
+    if (job.status === 'cancelled') throw new UploadError(409, 'upload_closed', 'This upload was cancelled.');
+    if (job.details_closed) throw new UploadError(409, 'editor_opened', 'Continue editing on the media edit page.');
+    const details = uploadDetails.parse(update.details);
+    if (job.details_revision !== update.revision) {
+      // A lost response may safely be retried without overwriting a newer edit.
+      if (job.details && JSON.stringify(uploadDetails.parse(job.details)) === JSON.stringify(details)) return describeJob(job);
+      throw new UploadError(409, 'details_changed', 'Details changed in another editor. Reload before editing again.');
+    }
+    const enabled = await client.query('SELECT id FROM nileframe_connector_settings WHERE id AND sync_enabled FOR SHARE');
+    if (!enabled.rowCount) throw new UploadError(403, 'upload_unavailable', 'Desktop uploads were paused.');
+    const permission = await client.query("SELECT id FROM auth_users WHERE id=$1 AND status='active' AND role IN ('admin','superadmin') FOR SHARE", [owner]);
+    if (!permission.rowCount) throw new UploadError(403, 'access_revoked', 'Your panel access changed.');
+    // Registration holds the same row lock: edits immediately before or after it are retained.
+    if (job.media_id) {
+      const values = editorialValues(details);
+      const result = await client.query(`
+        UPDATE media SET title=$2,caption=$3,semantic_description=$4,tags=$5,categories=$6,
+          studio=$7,performers=$8,content_type=$9,hidden=$10,exclude_from_feeds=$11,
+          poster_url=CASE WHEN $14::boolean THEN $12 ELSE poster_url END,
+          preview_url=CASE WHEN $15::boolean THEN $13 ELSE preview_url END,updated_at=now() WHERE id=$1
+      `, [job.media_id,values.title,values.caption,values.semanticDescription,values.tags,values.categories,
+        values.studio ?? null,values.performers,values.contentType,values.hidden,values.excludeFromFeeds,
+        values.posterUrl ?? null,values.previewUrl ?? null,
+        details.posterUrl !== (job.details?.posterUrl ?? ''), details.previewUrl !== (job.details?.previewUrl ?? '')]);
+      if (!result.rowCount) throw new UploadError(410, 'media_removed', 'This media was removed.');
+      await replaceAlbums(client, job.media_id, details.albums);
+    }
+    await client.query('UPDATE nileframe_desktop_uploads SET details=$2,details_revision=details_revision+1,updated_at=now() WHERE id=$1', [id,JSON.stringify(details)]);
+    return describeJob({ ...job, details, details_revision: job.details_revision + 1 });
+  });
+}
+
+// Seal the draft before the regular editor takes over; stale autosaves cannot replace later edits.
+export async function openJobEditor(owner: string, id: string, revision: number) {
+  await schema();
+  return withPostgresTransaction(async client => {
+    const job = await getJob(client, owner, id, true);
+    if (job.status !== 'registered' || !job.media_id) throw new UploadError(409, 'upload_not_registered', 'Wait for registration to finish.');
+    if (job.details_revision !== revision) throw new UploadError(409, 'details_changed', 'Save the latest details first.');
+    await client.query('UPDATE nileframe_desktop_uploads SET details_closed=true WHERE id=$1', [id]);
+    return { path: `/admin/media/${job.media_id}/edit` };
+  });
 }
 
 export async function cancelJob(owner: string, id: string) {

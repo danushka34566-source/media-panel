@@ -1,6 +1,7 @@
 import {
   getFileNamePartsFromStorageUrl,
   getCurrentStorageUrlsForPrefix,
+  getStorageKeyFromUrl,
 } from '@/platforms/storage';
 import { getMedia } from '@/media/query';
 import type { Media } from '..';
@@ -35,6 +36,8 @@ const isStorageItemPendingMediaUpload = (
   knownStorageUrls: Set<string>,
   knownFileNameBases: Set<string>,
 ) => {
+  // Desktop-owned objects are registered only by their upload job, never by the panel inventory.
+  try { if (getStorageKeyFromUrl(item.url).startsWith('desktop/')) return false; } catch {}
   const {
     fileExtension,
     fileNameBase,

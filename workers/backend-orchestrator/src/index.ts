@@ -3977,6 +3977,7 @@ const discoverRegistrationPage = async (
     .map(object => {
       const { fileName, fileNameBase, extension } = getFileParts(object.key);
       if (
+        object.key.startsWith('desktop/') ||
         !MEDIA_EXTENSIONS.has(extension) ||
         GENERATED_MEDIA_SUFFIX_REGEX.test(fileNameBase) ||
         Array.from(deletionPrefixes).some(prefix =>
@@ -5428,6 +5429,7 @@ const scanAndRegisterWithLease = async (
 
     const pending = objects.filter(object => {
       const { fileNameBase, extension } = getFileParts(object.key);
+      if (object.key.startsWith('desktop/')) { return false; }
       if (!MEDIA_EXTENSIONS.has(extension)) { return false; }
       if (GENERATED_MEDIA_SUFFIX_REGEX.test(fileNameBase)) { return false; }
       const objectUrl = urlForKey(env, object.key);
@@ -5494,7 +5496,7 @@ const scanAndRegisterWithLease = async (
     );
     for (const hint of hintRows) {
       const hintKey = keyFromStorageUrl(env, hint.url);
-      if (!hintKey) { continue; }
+      if (!hintKey || hintKey.startsWith('desktop/')) { continue; }
 
       const canonicalHintUrl = urlForKey(env, hintKey);
       if (canonicalHintUrl !== hint.url) {

@@ -1,0 +1,27 @@
+import { z } from 'zod';
+
+const list = z.string().max(2400).refine(value => {
+  const values = value.split(',').map(item => item.trim()).filter(Boolean);
+  return values.length <= 24 && values.every(item => item.length <= 80);
+}, 'Use up to 24 values, each at most 80 characters.');
+const link = z.union([z.literal(''), z.url().max(255).refine(value => /^https?:\/\//.test(value))]);
+
+// Only editorial fields belong to a draft. Storage and processor fields are never accepted.
+export const uploadDetails = z.object({
+  title: z.string().trim().min(1).max(255),
+  caption: z.string().max(1000).default(''),
+  semanticDescription: z.string().max(1000).default(''),
+  tags: list.default(''), categories: list.default(''),
+  studio: z.string().max(255).default(''), performers: list.default(''),
+  contentType: list.default(''),
+  albums: z.string().max(6144).refine(value => { const titles = value.split(',').map(item => item.trim()).filter(Boolean); return titles.length <= 24 && titles.every(title => title.length <= 255); }, 'Use up to 24 album names, each at most 255 characters.').default(''),
+  hidden: z.enum(['true', 'false']).default('false'),
+  excludeFromFeeds: z.enum(['true', 'false']).default('false'),
+  favorite: z.enum(['true', 'false']).default('false'),
+  posterUrl: link.default(''), previewUrl: link.default(''),
+});
+export type UploadDetails = z.infer<typeof uploadDetails>;
+export const detailsUpdate = z.object({
+  revision: z.number().int().nonnegative(), details: uploadDetails,
+});
+export const detailList = (value: string) => [...new Set(value.split(',').map(item => item.trim()).filter(Boolean))];

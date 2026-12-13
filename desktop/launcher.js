@@ -109,6 +109,7 @@ function queueRow(job) {
 
   const actions = element('div', 'queue-actions');
   actions.append(element('span', 'badge', queueStatus(job)));
+  if (job.editable) actions.append(queueButton(job, job.mediaId ? 'Edit media' : 'Edit details', async id => { await api.editUpload(id); return api.uploads(); }));
   if (job.status === 'Paused') actions.append(queueButton(job, 'Retry', api.retryUpload, true));
   if (job.status === 'Awaiting registration') actions.append(queueButton(job, 'Register', api.registerUpload, true));
   if (['Queued', 'Paused', 'Awaiting registration', 'Published', 'Sent to video processor'].includes(job.status)) {
@@ -123,7 +124,7 @@ function updateQueueRow(job) {
   const old = previous?.job;
   if (!old || old.name !== job.name || old.panel !== job.panel ||
       old.status !== job.status || old.error !== job.error ||
-      old.processorStatus !== job.processorStatus || Boolean(old.mediaId) !== Boolean(job.mediaId)) {
+      old.editable !== job.editable || old.processorStatus !== job.processorStatus || Boolean(old.mediaId) !== Boolean(job.mediaId)) {
     const row = queueRow(job);
     previous?.row.replaceWith(row);
     queueRows.set(job.id, { job, row });
@@ -329,7 +330,8 @@ async function showUploads() {
     const options = await api.uploadOptions();
     if (visit !== uploadVisit) return;
     showAlbums(options.albums, destination.id);
-    uploadSettings.hidden = false;
+    uploadSettings.hidden = options.desktopRegistration === false;
+    if (options.desktopRegistration === false) uploadStatus.textContent = 'Files use the panel upload flow and its automatic registration. Enable desktop registration in App settings to edit details during uploads.';
     uploadOptions.hidden = false;
   } catch (error) {
     if (visit === uploadVisit) showUploadUnavailable('Uploads unavailable', formatError(error));

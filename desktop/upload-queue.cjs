@@ -7,7 +7,7 @@ const { putPart } = require('./storage-transfer.cjs');
 const activeStates = new Set(['Queued', 'Preparing', 'Transferring', 'Registering']);
 const idPattern = /^[0-9a-f-]{36}$/;
 
-function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, selectedProcessor }) {
+function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, selectedProcessor, registrationEnabled = () => true, onRegistered = () => undefined }) {
   const root = path.join(app.getPath('userData'), 'desktop-uploads');
   const journal = path.join(root, 'queue.enc');
   let jobs = [];
@@ -21,7 +21,10 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     return jobs.filter(job => job.subject === currentSubject()).map(job => ({
       id: job.id, name: path.basename(job.path), panel: job.panelName, status: job.status,
       error: job.error, progress: job.progress, mediaId: job.mediaId,
-      processorStatus: job.processorStatus,
+      processorStatus: job.processorStatus, panelId: job.panel, origin: job.origin, accountId: job.accountId,
+      bytes: job.original?.size ?? 0, batchId: job.batchId ?? job.id,
+      createdAt: job.createdAt ?? 0, completedAt: job.completedAt,
+      editable: Boolean(job.mediaId) || (registrationEnabled() && Boolean(connectionForJob(job)?.draftDetails)),
     }));
   }
 
@@ -74,6 +77,8 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     if (!files.length) throw new Error('No supported photos or videos were selected.');
     if (files.length > 250) throw new Error('Choose fewer files or clear completed jobs.');
     const additions = [];
+    const batchId = randomUUID();
+    const createdAt = Date.now();
     for (const filename of files) {
       const original = await stat(filename);
       if (!original.isFile() || !original.size) throw new Error('A selected file is empty or unavailable.');
@@ -82,6 +87,8 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
         origin: connection.origin, panelName: connection.name, accountId: connection.accountId,
         original: { size: original.size, mtime: original.mtimeMs },
         status: 'Queued', hidden, autoRegister, tags, albums, parts: {}, progress: 0,
+        batchId, createdAt, inputVersion: 2,
+        autoEdit: autoRegister && !folders && files.length === 1 && /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(filename),
       });
     }
     if (!isAttached(connection)) throw new Error('Reconnect to the panel to add uploads.');
@@ -117,7 +124,11 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     if (connection.subject !== currentSubject()) throw new Error('Reconnect your Nileframe account.');
     const key = connectionKey(connection.subject, connection.id, connection.origin, connection.accountId);
     const existing = connections.get(key);
-    if (existing && existing.session === connection.session) return existing;
+    if (existing && existing.session === connection.session) {
+      existing.draftDetails = connection.draftDetails;
+      existing.name = connection.name;
+      return existing;
+    }
     for (const [previousKey, previous] of connections) {
       if (previous.subject === connection.subject && previous.id === connection.id &&
           previous.origin === connection.origin && previousKey !== key) connections.delete(previousKey);
@@ -142,6 +153,46 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     } finally { await handle.close(); }
   }
 
+  // The request describes immutable bytes, not editable library details.
+  async function ensureRemote(job, connection) {
+    if (!job.transferInput && !job.mediaId) {
+      const original = await stat(job.path);
+      if (original.size !== job.original.size || original.mtimeMs !== job.original.mtime) throw new Error('The selected file changed. Cancel the job and select it again.');
+      if (!job.prepared) job.prepared = await prepare(job);
+      if (job.prepared.files.source.size !== job.original.size || job.prepared.files.source.mtime !== job.original.mtime) throw new Error('The selected file changed. Cancel the job and select it again.');
+    }
+    if (!job.transferInput) {
+      job.transferInput = {
+        id: job.id, title: path.parse(job.path).name.slice(0,200) || 'Untitled',
+        ...job.prepared.media, hidden: job.hidden, tags: job.tags, albums: job.albums,
+        ...(job.inputVersion === 2 && connection.draftDetails ? { originalName: path.basename(job.path).slice(0,255) } : {}),
+        source: { size: job.prepared.files.source.size, mime: job.prepared.files.source.mime },
+      };
+      await save();
+    }
+    const state = await requestPanel(requireAttached(connection), '/uploads', 'POST', job.transferInput);
+    requireAttached(connection);
+    job.remoteReady = true;
+    return state;
+  }
+
+  async function editor(id) {
+    const job = find(id);
+    if (!registrationEnabled() && !job.mediaId) throw new Error('Enable desktop registration in app settings to edit uploads.');
+    const connection = requireAttached(connectionForJob(job));
+    const state = job.mediaId
+      ? await requestPanel(connection, `/uploads/${job.id}`)
+      : await ensureRemote(job, connection);
+    requireAttached(connection);
+    return { connection, state, autoEdit: job.autoEdit === true };
+  }
+
+  async function consumeAutoEdit(id) {
+    const job = find(id);
+    job.autoEdit = false;
+    await save();
+  }
+
   async function run(job) {
     const connection = requireAttached(connectionForJob(job));
     if (!job.prepared) {
@@ -154,14 +205,7 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
       job.prepared = await prepare(job);
       await save();
     }
-    const options = {
-      id: job.id, title: path.parse(job.path).name.slice(0, 200) || 'Untitled',
-      ...job.prepared.media, hidden: job.hidden, tags: job.tags, albums: job.albums,
-    };
-    for (const [name, { size, mime }] of Object.entries(job.prepared.files)) {
-      options[name] = { size, mime };
-    }
-    const plan = await requestPanel(requireAttached(connection), '/uploads', 'POST', options);
+    const plan = await ensureRemote(job, connection);
     if (plan.status === 'cancelled') throw new Error('This job was cancelled on the panel.');
     if (plan.mediaId) {
       await published(job, plan.mediaId, plan.processing);
@@ -199,7 +243,13 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
         });
         if (grant.size !== size) throw new Error('The granted part size did not match the local file.');
         requireAttached(connection);
-        const etag = await putPart(grant, chunk, checksum);
+        let lastProgress = 0;
+        const etag = await putPart(grant, chunk, checksum, loaded => {
+          if (Date.now() - lastProgress < 150) return;
+          lastProgress = Date.now();
+          job.progress = Math.min(99, Math.floor(100 * (sent - size + loaded) / total));
+          publish(snapshot());
+        });
         if (asset.parts > 1 && !etag) throw new Error('Storage did not return a part receipt.');
         parts.push({ partNumber: number, etag: etag || 'single' });
         job.progress = Math.round(100 * sent / total);
@@ -235,8 +285,10 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     job.mediaId = mediaId;
     job.error = undefined;
     job.progress = 100;
+    job.completedAt = Date.now();
     delete job.prepared;
     await save();
+    if (job.autoEdit) void Promise.resolve(onRegistered(job.id)).catch(() => undefined);
   }
   async function drain() {
     if (working) return;
@@ -343,7 +395,7 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     if (changed) await save();
   }
 
-  return { restore, snapshot, attach, isAttached, enqueue, retry, registerNow, remove, detach, reconcile, refreshProcessing };
+  return { restore, snapshot, editor, consumeAutoEdit, attach, isAttached, enqueue, retry, registerNow, remove, detach, reconcile, refreshProcessing };
 }
 
 module.exports = { createQueue };

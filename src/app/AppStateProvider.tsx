@@ -47,6 +47,7 @@ import {
 } from '@/swr';
 import useSupportsHover from '@/utility/useSupportsHover';
 import ConfirmModal from '@/components/ConfirmModal';
+import UploadProgress from '@/media/UploadProgress';
 import { ImageFallbackDebugContext } from '@/components/image/ImageFallbackDebugContext';
 import { ConfirmDialogOptions } from './AppState';
 
@@ -471,6 +472,7 @@ export default function AppStateProvider({
         <ImageFallbackDebugContext value={shouldDebugImageFallbacks}>
           <AppMediaStateContext value={appMediaState}>
             {children}
+            <UploadProgress />
           </AppMediaStateContext>
           {confirmDialogState &&
             <ConfirmModal

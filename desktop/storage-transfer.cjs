@@ -2,7 +2,7 @@ const { lookup } = require('node:dns/promises');
 const { request } = require('node:https');
 const ipaddr = require('ipaddr.js');
 
-async function putPart(grant, bytes, checksum) {
+async function putPart(grant, bytes, checksum, onProgress = () => undefined) {
   const url = new URL(grant.url);
   if (url.protocol !== 'https:' || url.username || url.password || url.port && url.port !== '443') {
     throw new Error('The panel returned an unsafe storage destination.');
@@ -40,7 +40,19 @@ async function putPart(grant, bytes, checksum) {
     });
     upload.setTimeout(60_000, () => upload.destroy(new Error('Storage transfer timed out.')));
     upload.once('error', reject);
-    upload.end(bytes);
+    let offset = 0;
+    function writeNext() {
+      if (upload.destroyed) return;
+      if (offset >= bytes.length) { upload.end(); return; }
+      const end = Math.min(offset + 256 * 1024, bytes.length);
+      upload.write(bytes.subarray(offset,end), error => {
+        if (error) { upload.destroy(error); return; }
+        offset = end;
+        onProgress(offset);
+        writeNext();
+      });
+    }
+    writeNext();
   });
 }
 

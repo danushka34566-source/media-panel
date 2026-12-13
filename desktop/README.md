@@ -71,3 +71,24 @@ All application endpoints use the neutral `/api/v1` prefix. The dashboard and se
 Directory tokens, connector keys, processor device credentials, local browser sessions, and upload grants have distinct lifetimes and scopes. A panel can suspend a local account immediately. Existing local browser sessions use that panel's normal session policy after a dashboard disconnect.
 
 When a panel moves to a new address, an administrator approves reconnection from its new origin using its existing connector credential. The installation retains its membership and dashboard permissions. Desktop panel sessions are keyed by origin, so the launcher opens a new isolated session at the updated address.
+
+
+## Upload ownership and editing
+
+With **Register uploaded files** enabled, files selected through the desktop queue use resumable desktop jobs. Every queued item has Edit details, including items waiting behind another transfer. Details autosave to the panel independently of immutable file/part receipts. Registration copies the latest details into media in the same transaction. A single selected video opens its media editor after registration; a batch stays in the list and never automatically changes the selected panel.
+
+With registration disabled, Add files and Add folder open the panel's existing browser uploader. The panel or configured backend orchestrator registers those files normally. Desktop registration never inventories storage or adopts uploads from a browser or another device. Desktop-owned objects use the reserved `desktop/` namespace, excluded from normal panel/worker discovery. Deploy the updated panel and external backend worker together when using an external worker.
+
+Registered media can be edited in either mode with the panel's normal edit permission. Turning registration off while an existing desktop job is transferring does not delete its receipts or publish it without permission: its registration pauses until registration is enabled again and the job is retried. The setting determines the pipeline for new selections.
+
+Switching panels keeps native transfers attached to their original account and origin. A hosted view with active browser uploads is retained in the background and reused after fresh authorization; idle hidden views are released after completion. The local app lock still prevents a retained view from becoming visible. A compact circular indicator tracks byte-weighted upload progress across the panel's pages, with a shortcut to its upload list. Remote panels receive only their own account's upload information.
+
+Original filenames are sanitized once. Unique naming adds a random suffix when enabled. Each desktop job also has its own UUID directory, so identical names cannot overwrite another job even when random names are disabled. The persisted object key does not change when a job resumes.
+
+Draft endpoints extend the existing resource:
+
+- `PATCH /api/v1/uploads/{jobId}` saves allowed editorial fields against a revision.
+- `POST /api/v1/uploads/{jobId}/editor` seals a registered draft before the regular editor takes over.
+- `/admin/uploads/{jobId}` renders the panel's normal media form for an owned desktop job; existing encoded storage-upload routes remain unchanged.
+
+The API checks the verified local session, MFA state, panel account binding, upload capability, connector state and job ownership. The same job row lock serializes editing and registration. Revision conflicts require an explicit reload; lost identical save responses can be retried safely. Late draft saves cannot overwrite changes made after handoff to the regular editor. Video encoding stays with a dedicated video processor.

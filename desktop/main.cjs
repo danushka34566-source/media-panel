@@ -30,6 +30,7 @@ let quitting = false;
 let sessionSave = Promise.resolve();
 let workspaceZoom = 0;
 const partitions = new Map();
+const panelContexts = new Map();
 const launchPath = path.join(__dirname, 'launcher.html');
 const launchUrl = pathToFileURL(launchPath).href;
 
@@ -132,6 +133,9 @@ async function directoryRequest(route, { method = 'GET', data, authenticated = t
 }
 
 async function clearPanelSessions(keep = []) {
+  for (const record of panelContexts.values()) {
+    if (!keep.some(panel => panel.id === record.panel.id && panel.origin === record.panel.origin)) record.view.webContents.close();
+  }
   const cleanup = [];
   for (const [key, panel] of partitions) {
     if (keep.some(entry => entry.id === panel.id && entry.origin === panel.origin)) continue;
@@ -141,11 +145,13 @@ async function clearPanelSessions(keep = []) {
   await Promise.allSettled(cleanup);
 }
 
-function closePanel() {
+function closePanel({ preserveUploads = false } = {}) {
   uploadsVisible = false;
   if (!panelView) return;
   launcher.contentView.removeChildView(panelView);
-  panelView.webContents.close();
+  const record = panelContexts.get(panelView.webContents.id);
+  if (preserveUploads && record?.browserUploading) panelView.setVisible(false);
+  else panelView.webContents.close();
   panelView = undefined;
   activePanel = undefined;
 }
@@ -284,6 +290,13 @@ async function openPanel(id) {
   }
   opening = true;
   try {
+    if (panelView && /^\/admin\/uploads\/[0-9a-f-]{36}$/.test(new URL(panelView.webContents.getURL()).pathname)) {
+      const flushed = await Promise.race([
+        panelView.webContents.executeJavaScript('window.nileframeUploadDraftFlush ? window.nileframeUploadDraftFlush().catch(() => false) : true'),
+        new Promise(resolve => setTimeout(() => resolve(false),16000)),
+      ]);
+      if (!flushed) throw new Error('Save the upload details before switching panels.');
+    }
     const timeout = app.isPackaged ? 45_000 : 90_000;
     const keepSession = appSettings.snapshot().retainSessions;
     const partition = (keepSession ? 'persist:' : '') + 'nileframe-' + challenge(account.subject + ':' + entry.id + ':' + entry.origin);
@@ -317,15 +330,48 @@ async function openPanel(id) {
       }
       return payload.nextPath;
     }, 'The panel could not finish signing in. Try opening it again.');
+    const cached = [...panelContexts.values()].find(record => record.panel.subject === account.subject &&
+      record.panel.id === id && record.panel.origin === entry.origin && !record.view.webContents.isDestroyed());
+    if (cached && nextPath === '/') {
+      const caps = await requestPanel({ ...entry, session: panelSession, subject: account.subject }, '/capabilities');
+      if (appSettings.isLocked() || persisted !== account || !directory.some(item => item.id === id && item.origin === entry.origin && !item.requiresLink)) {
+        throw new Error('Panel access changed while it was opening.');
+      }
+      if (caps.accountId === cached.panel.accountId) {
+        if (panelView !== cached.view) {
+          closePanel({ preserveUploads: true });
+          launcher.contentView.addChildView(cached.view);
+        }
+        clearTimeout(cached.pendingClose);
+        cached.panel.role = entry.role;
+        panelView = cached.view; activePanel = cached.panel;
+        panelView.setVisible(true); layout();
+        account.lastPanelId = id; await saveSession();
+        void connectUploads().then(() => { if (appSettings.snapshot().processorEnabled) return setProcessor(true); }).catch(() => undefined);
+        return entry.name;
+      }
+      cached.view.webContents.close();
+    }
     const view = new WebContentsView({
       webPreferences: {
         partition,
+        preload: path.join(__dirname, 'panel-preload.cjs'),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
       },
     });
     const contents = view.webContents;
+    const contentsId = contents.id;
+    const sessionChanged = (_event, cookie) => {
+      if (panelView !== view || !/^(?:__Secure-)?(?:authjs|next-auth)\.session-token(?:\.\d+)?$/.test(cookie.name)) return;
+      activePanel.sessionEpoch = (activePanel.sessionEpoch ?? 0) + 1;
+      activePanel.accountId = undefined;
+      contents.send('panel-uploads:progress', panelUploadProgress([]));
+      void connectUploads().catch(() => undefined);
+    };
+    panelSession.cookies.on('changed', sessionChanged);
+    contents.once('destroyed', () => panelSession.cookies.removeListener('changed', sessionChanged));
     let switchingPanel = false;
     contents.setZoomMode('isolated');
     contents.setWindowOpenHandler(({ url }) => {
@@ -364,10 +410,15 @@ async function openPanel(id) {
           item.origin === entry.origin && !item.requiresLink)) {
         throw new Error('Panel access changed while it was opening.');
       }
-      closePanel();
+      closePanel({ preserveUploads: true });
       launcher.contentView.addChildView(view);
       panelView = view;
       activePanel = { ...entry, session: panelSession, subject: account.subject };
+      panelContexts.set(contentsId, { view, panel: activePanel, browserUploading: false });
+      contents.once('destroyed', () => {
+        clearTimeout(panelContexts.get(contentsId)?.pendingClose);
+        panelContexts.delete(contentsId);
+      });
       account.savedPanels = [...(account.savedPanels ?? []).filter(item => item.id !== entry.id), { id: entry.id, origin: entry.origin }];
       layout();
     } catch (error) {
@@ -425,26 +476,133 @@ async function connectUploads() {
   const panel = activePanel;
   if (!panel) throw new Error('Open a destination panel first.');
   const account = persisted;
+  const epoch = panel.sessionEpoch ?? 0;
   const caps = await requestPanel(panel, '/capabilities');
   if (caps.protocol !== 1 || caps.installationId !== panel.id ||
       !caps.upload || typeof caps.accountId !== 'string') {
     throw new Error('This panel or account does not support desktop uploads.');
   }
-  if (activePanel !== panel || persisted !== account) throw new Error('The selected panel changed.');
+  if (activePanel !== panel || persisted !== account || (panel.sessionEpoch ?? 0) !== epoch) throw new Error('The selected panel changed.');
   if (!directory.some(entry => entry.id === panel.id && entry.origin === panel.origin && hasUploadRole(entry))) {
     throw new Error('Your access to this panel changed. Reopen the panel to confirm your permissions.');
   }
-  const attached = uploads.attach({ ...panel, accountId: caps.accountId });
+  panel.accountId = caps.accountId;
+  panel.draftDetails = caps.upload.draftDetails === true;
+  const attached = uploads.attach({ ...panel });
   if (processor && !uploads.isAttached(processor.connection)) {
     await disableProcessor();
     if (!uploads.isAttached(attached)) throw new Error('The selected panel changed.');
   }
+  panelView?.webContents.send('panel-uploads:progress', panelUploadProgress(uploads.snapshot()));
   return attached;
+}
+
+function panelUploadProgress(entries, panel = activePanel) {
+  if (!panel?.accountId || appSettings.isLocked() || panel.subject !== persisted?.subject) return { jobs: [], registrationEnabled: false };
+  return { registrationEnabled: appSettings.snapshot().autoRegister, jobs: entries.filter(job => job.panelId === panel.id && job.origin === panel.origin && job.accountId === panel.accountId)
+    .map(({ id, name, status, progress, bytes, batchId, createdAt, completedAt }) => ({ id, name, status, progress, bytes, batchId, createdAt, completedAt })) };
+}
+
+function panelUploadHandler(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const record = panelContexts.get(event.sender.id);
+    if (!record || event.sender !== record.view.webContents || event.senderFrame !== record.view.webContents.mainFrame ||
+        !inside(event.senderFrame.url, record.panel.origin) || (appSettings.isLocked() && channel !== 'panel-uploads:browser-state') ||
+        record.panel.subject !== persisted?.subject) throw new Error('Untrusted panel.');
+    return handler(record, ...args);
+  });
+}
+
+function updateBrowserUploadState(record, active) {
+  record.browserUploading = active === true;
+  record.view.webContents.setBackgroundThrottling(!record.browserUploading);
+  clearTimeout(record.pendingClose);
+  if (!record.browserUploading && record.view !== panelView) {
+    record.pendingClose = setTimeout(() => {
+      if (!record.browserUploading && record.view !== panelView && !record.view.webContents.isDestroyed()) record.view.webContents.close();
+    },15000).unref();
+  }
+}
+
+let editingUpload = false;
+async function editUpload(id, automatic = false) {
+  if (editingUpload || appSettings.isLocked()) return;
+  if (automatic && !appSettings.snapshot().autoRegister) return;
+  const item = uploads.snapshot().find(job => job.id === id);
+  if (!item) throw new Error('Upload not found.');
+  if (!item.mediaId && !appSettings.snapshot().autoRegister) throw new Error('Enable desktop registration in app settings to edit uploads.');
+  if (automatic && (!activePanel || activePanel.id !== item.panelId || activePanel.origin !== item.origin ||
+      activePanel.accountId !== item.accountId || settingsVisible)) return;
+  const draftPath = `/admin/uploads/${id}`;
+  if (automatic && panelView && new URL(panelView.webContents.getURL()).pathname === draftPath) {
+    await uploads.consumeAutoEdit(id); // The draft page flushes its own pending changes before redirecting.
+    return;
+  }
+  if (automatic && !uploadsVisible) { await uploads.consumeAutoEdit(id); return; }
+  editingUpload = true;
+  try {
+    if (!activePanel || activePanel.id !== item.panelId || activePanel.origin !== item.origin) await openPanel(item.panelId);
+    const connection = await connectUploads();
+    const view = panelView;
+    const panel = activePanel;
+    if (!view || connection.accountId !== item.accountId || connection.origin !== item.origin) throw new Error('Reopen the upload with its original panel account.');
+    const current = new URL(view.webContents.getURL());
+    if (/^\/admin\/uploads\/[0-9a-f-]{36}$/.test(current.pathname)) {
+      const flushed = await Promise.race([
+        view.webContents.executeJavaScript('window.nileframeUploadDraftFlush ? window.nileframeUploadDraftFlush().catch(() => false) : true'),
+        new Promise(resolve => setTimeout(() => resolve(false), 16000)),
+      ]);
+      if (!flushed) throw new Error('Save the current upload details before opening another editor.');
+    }
+    const { state, autoEdit } = await uploads.editor(id);
+    let target = draftPath + (autoEdit ? '?autoEdit=1' : '');
+    if (state.mediaId) {
+      if (connection.draftDetails) {
+        const result = await requestPanel(connection, `/uploads/${id}/editor`, 'POST', { revision: state.revision });
+        if (result.path !== `/admin/media/${state.mediaId}/edit`) throw new Error('The panel returned an invalid editor.');
+      }
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(state.mediaId)) throw new Error('The panel returned an invalid media ID.');
+      target = `/admin/media/${state.mediaId}/edit`;
+    } else if (!connection.draftDetails) throw new Error('Update this panel to edit details during uploads.');
+    if (activePanel !== panel || panelView !== view || appSettings.isLocked() || (!state.mediaId && !appSettings.snapshot().autoRegister) || !uploads.isAttached(connection)) throw new Error('The panel connection changed.');
+    if (automatic) await uploads.consumeAutoEdit(id);
+    const navigated = await view.webContents.executeJavaScript(`Boolean(window.nileframeNavigateEditor && window.nileframeNavigateEditor(${JSON.stringify(target)}))`);
+    if (!navigated) await loadPanelPage(view.webContents, new URL(target, connection.origin));
+    if (activePanel !== panel || panelView !== view || appSettings.isLocked()) return;
+    settingsVisible = false;
+    uploadsVisible = false;
+    view.setVisible(true);
+    launcher.webContents.send('launcher:command', 'return');
+  } finally { editingUpload = false; }
 }
 
 async function pickUploads(options) {
   const connection = await connectUploads();
   const folders = options.folders === true;
+  if (!appSettings.snapshot().autoRegister) {
+    const view = panelView;
+    if (!view || activePanel?.accountId !== connection.accountId) throw new Error('Reopen the destination panel.');
+    if (view !== panelView || appSettings.isLocked()) throw new Error('The panel connection changed.');
+    uploadsVisible = false;
+    view.setVisible(true);
+    launcher.webContents.send('launcher:command', 'return');
+    // This is the panel's existing browser input and upload pipeline, including worker registration.
+    const opened = await view.webContents.executeJavaScript(`new Promise(resolve => {
+      const end = Date.now() + 10000;
+      function pick() {
+        const input = document.querySelector('#global-media-upload');
+        if (!input) { if (Date.now() < end) return setTimeout(pick,100); resolve(false); return; }
+        input.value = '';
+        input.webkitdirectory = ${folders ? 'true' : 'false'};
+        const reset = () => { input.webkitdirectory = false; input.removeEventListener('change',reset); input.removeEventListener('cancel',reset); };
+        input.addEventListener('change',reset,{once:true}); input.addEventListener('cancel',reset,{once:true});
+        input.click(); resolve(true);
+      }
+      pick();
+    })`, true);
+    if (!opened) throw new Error('Use Upload media in the panel to select files.');
+    return uploads.snapshot();
+  }
   const pick = await dialog.showOpenDialog(launcher, {
     properties: [folders ? 'openDirectory' : 'openFile', 'multiSelections'],
     ...(folders ? {} : { filters: [
@@ -452,6 +610,8 @@ async function pickUploads(options) {
     ] }),
   });
   if (pick.canceled) return uploads.snapshot();
+  if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
+  if (!appSettings.snapshot().autoRegister) throw new Error('The upload mode changed. Select the files again to use the panel uploader.');
   return uploads.enqueue(connection, pick.filePaths, {
     folders, hidden: options.hidden === true, autoRegister: appSettings.snapshot().autoRegister,
     tags: Array.isArray(options.tags) ? options.tags.filter(value => typeof value === 'string').slice(0,24) : [],
@@ -660,8 +820,11 @@ async function startLauncher() {
   launcher.webContents.on('did-finish-load', () => launcher.webContents.send('launcher:zoom', 1.2 ** workspaceZoom));
   uploads = createQueue({
     app, safeStorage, currentSubject: () => persisted?.subject, requestPanel,
+    registrationEnabled: () => appSettings.snapshot().autoRegister,
+    onRegistered: id => editUpload(id, true),
     selectedProcessor: connection => processorEnabled(connection) ? processor.device.id : undefined,
     publish: entries => {
+      for (const record of panelContexts.values()) if (!record.view.webContents.isDestroyed()) record.view.webContents.send('panel-uploads:progress', panelUploadProgress(entries,record.panel));
       if (uploadsVisible && launcher && !launcher.isDestroyed()) launcher.webContents.send('uploads:events', entries);
     },
   });
@@ -699,7 +862,7 @@ async function startLauncher() {
     return uploads.snapshot();
   });
   trustedHandler('uploads:options', async () => ({
-    ...await requestPanel(await connectUploads(), '/albums'), processorEnabled: processorEnabled(),
+    ...await requestPanel(await connectUploads(), '/albums'), processorEnabled: processorEnabled(), desktopRegistration: appSettings.snapshot().autoRegister,
   }));
   trustedHandler('uploads:add', pickUploads);
   trustedHandler('uploads:retry', id => uploads.retry(id));
@@ -707,6 +870,10 @@ async function startLauncher() {
     if (!appSettings.snapshot().autoRegister) throw new Error('Enable registration in app settings first.');
     return uploads.registerNow(id);
   });
+  trustedHandler('uploads:edit', id => editUpload(id));
+  panelUploadHandler('panel-uploads:progress', record => panelUploadProgress(uploads.snapshot(),record.panel));
+  panelUploadHandler('panel-uploads:browser-state', updateBrowserUploadState);
+  panelUploadHandler('panel-uploads:open', record => { if (record.view === panelView) sendLauncherCommand('uploads'); });
   trustedHandler('uploads:remove', id => uploads.remove(id));
   trustedHandler('processor:set', enabled => updateAppPreferences({ processorEnabled: enabled === true }));
   launcher.on('resize', layout);
@@ -809,6 +976,8 @@ async function updateAppPreferences(input) {
   catch (error) { if (input.processorEnabled && !previous.processorEnabled) await disableProcessor(); throw error; }
   await saveSession();
   launcher?.webContents.send('app:changed', state);
+  panelView?.webContents.send('panel-uploads:progress', panelUploadProgress(uploads.snapshot()));
+  if (uploadsVisible) launcher?.webContents.send('uploads:events', uploads.snapshot());
   return state;
 }
 function openSettingsMenu() {

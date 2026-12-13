@@ -322,6 +322,8 @@ export default function MediaUploadWithStatus({
                 ...files.map(({ id, file, previewUrl }) => ({
                   id,
                   fileName: file.name,
+                  bytes: file.size,
+                  batchId,
                   previewUrl,
                   createdAt: Date.now(),
                   updatedAt: Date.now(),
@@ -345,6 +347,7 @@ export default function MediaUploadWithStatus({
               mediaType,
               originalFileName,
             }) => {
+              updateClientUpload(clientUploadId, { bytes: blob.size });
               const resolvedOriginalFileName = originalFileName;
               const resolvedExtension = extension;
 

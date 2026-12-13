@@ -15,8 +15,12 @@ export function desktopResponse(data: unknown, status = 200) {
 }
 
 export async function desktopUser(request: Request, canUpload = true) {
-  if (!await getAccessConfig() || request.headers.get('x-nileframe-desktop') !== '1') {
+  const config = await getAccessConfig();
+  if (!config || request.headers.get('x-nileframe-desktop') !== '1') {
     throw new UploadError(404, 'api_unavailable', 'Desktop access is unavailable.');
+  }
+  if (!['GET','HEAD'].includes(request.method) && request.headers.has('origin') && request.headers.get('origin') !== config.panel) {
+    throw new UploadError(403, 'invalid_origin', 'Open this editor from the connected panel.');
   }
   const session = await auth();
   const settings = await getConnectorSettings();

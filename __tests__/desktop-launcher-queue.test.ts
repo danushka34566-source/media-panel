@@ -36,6 +36,8 @@ function launcherQueue() {
       onUploads() {},
       onDirectory() {},
       onProcessor() {},
+      onAppState() {},
+      appState: async () => ({ locked: false, autoRegister: true }),
     },
   }, { escape: (value: string) => value }) as (jobs: Upload[]) => void;
   const queue = document.querySelector('#queue')!;

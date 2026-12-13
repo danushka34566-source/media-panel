@@ -15,7 +15,7 @@ export function GET(request: Request) {
       accountId: user.id,
       upload: storage ? {
         storage, multipart: true, partSize: PART_SIZE, maxBytes: MAX_UPLOAD_BYTES,
-        profile: 'original-media-v1',
+        profile: 'original-media-v1', draftDetails: true,
       } : null,
     });
   });

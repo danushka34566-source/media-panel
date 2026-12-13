@@ -232,6 +232,7 @@ export default function MediaForm({
   excludeFields = [],
   onCancel,
   onUpdated,
+  uploadDraft,
 }: {
   type?: 'create' | 'edit'
   initialMediaForm: Partial<MediaFormData>
@@ -259,6 +260,10 @@ export default function MediaForm({
   excludeFields?: FormFields[]
   onCancel?: () => void
   onUpdated?: () => void
+  uploadDraft?: {
+    onChange: (data: Partial<MediaFormData>) => void
+    onSave: () => Promise<void>
+  }
 }) {
   const router = useRouter();
   const formMode = type;
@@ -454,10 +459,10 @@ export default function MediaForm({
   const formHasMeaningfulChanges =
     meaningfulChangedFormKeys.length > 0 || areAlbumTitlesModified;
 
-  usePreventNavigation(formHasMeaningfulChanges);
+  usePreventNavigation(!uploadDraft && formHasMeaningfulChanges);
 
   const canFormBeSubmitted =
-    (type === 'create' || formHasChanged) &&
+    (Boolean(uploadDraft) || type === 'create' || formHasChanged) &&
     isFormValid(formData) &&
     !aiContent?.isLoading;
 
@@ -563,6 +568,10 @@ export default function MediaForm({
   useEffect(() => {
     onFormDataChange?.(formData);
   }, [onFormDataChange, formData]);
+
+  useEffect(() => {
+    uploadDraft?.onChange({ ...formData, albums: albumTitles });
+  }, [uploadDraft, formData, albumTitles]);
 
   useEffect(() => {
     if (!activeSection) { return; }
@@ -900,6 +909,7 @@ export default function MediaForm({
         </div>
       );
     }
+    if (uploadDraft) return <div className="size-24 rounded-md bg-gray-100 dark:bg-gray-900 flex items-center justify-center text-dim text-xs">Uploading</div>;
     return (
       <ImageWithFallback
         alt="Upload"
@@ -939,7 +949,7 @@ export default function MediaForm({
             'sm:flex-row sm:items-start sm:gap-3',
           )}
         >
-          <div ref={ref} className="relative shrink-0 self-start">
+          {!uploadDraft && <div ref={ref} className="relative shrink-0 self-start">
             {thumbnail(true)}
             <div className={clsx(
               'hidden min-[1500px]:block',
@@ -977,13 +987,13 @@ export default function MediaForm({
                 {isVideoForm ? 'Analyzing media' : 'Analyzing image'}
               </div>
             </div>
-          </div>
+          </div>}
           <div className={clsx(
             'min-w-0 flex-1 space-y-2',
             'sm:pt-1',
           )}>
             <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
-              {isVideoForm ? 'Library Edit' : 'Photo Edit'}
+              {uploadDraft ? 'Upload details' : isVideoForm ? 'Library Edit' : 'Photo Edit'}
             </div>
             <div className="text-xl font-semibold leading-tight break-words">
               {formData.title || 'Untitled'}
@@ -1004,7 +1014,9 @@ export default function MediaForm({
               </span>}
             </div>
             <div className="text-sm text-dim max-w-xl">
-              {isVideoForm
+              {uploadDraft
+                ? 'Details save to this upload and carry into its media editor.'
+                : isVideoForm
                 ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
                 : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
             </div>
@@ -1050,6 +1062,7 @@ export default function MediaForm({
         <form
           action={async data => {
             try {
+              if (uploadDraft) { await uploadDraft.onSave(); return; }
               await (type === 'create'
                 ? createMediaAction
                 : inlineEdit
@@ -1559,7 +1572,7 @@ export default function MediaForm({
               hideText="never"
               primary
             >
-              {type === 'create' ? 'Add' : 'Update'}
+              {uploadDraft ? 'Save details' : type === 'create' ? 'Add' : 'Update'}
             </SubmitButtonWithStatus>
             <div className={clsx(
               'absolute -top-16 -left-2 right-0 bottom-0 -z-10',
