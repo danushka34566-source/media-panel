@@ -65,6 +65,7 @@ it('offers passkey under other verification methods after Google without sending
   jest.mocked(startAuthentication).mockRejectedValueOnce(new DOMException('cancelled','NotAllowedError'));
   render(<CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={['authenticator','email']} hasPasskeys />);
   await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('button', { name: 'Continue with passkey' })).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
   fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
@@ -76,7 +77,8 @@ it('tries a registered verification passkey once in StrictMode and quietly falls
   jest.mocked(startAuthentication).mockRejectedValue(new DOMException('cancelled','NotAllowedError'));
   render(<StrictMode><CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={['authenticator','email']} hasPasskeys /></StrictMode>);
   await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue with passkey' }).hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(screen.getByLabelText(/^Verification code$/i).hasAttribute('disabled')).toBe(false));
+  expect(screen.queryByRole('button', { name: 'Continue with passkey' })).toBeNull();
   expect(completePendingSignInVerificationAction).not.toHaveBeenCalled();
   expect(screen.queryByText('No passkey was used. Try again or choose another sign-in method.')).toBeNull();
   expect(screen.getByLabelText(/^Verification code$/i)).toBeTruthy();
@@ -88,6 +90,9 @@ it('sends email only after the automatic verification passkey is refused when no
   jest.mocked(completePendingSignInVerificationAction).mockResolvedValue(buildTwoFactorResponse(KEY_2FA_REQUIRED,'email',['email']));
   render(<CompleteSignInVerificationForm defaultMethod="email" availableMethods={['email']} hasPasskeys />);
   await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('Use your passkey to verify it’s you.')).toBeTruthy();
+  expect(screen.queryByLabelText(/^Verification code$/i)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Continue with passkey' })).toBeNull();
   expect(completePendingSignInVerificationAction).not.toHaveBeenCalled();
   await act(async () => refuse(new DOMException('cancelled','NotAllowedError')));
   await waitFor(() => expect(completePendingSignInVerificationAction).toHaveBeenCalledTimes(1));
@@ -105,6 +110,7 @@ it('prioritizes passkey after a verified password challenge, then falls back onc
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
   await waitFor(() => expect(signInAction).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: 'Continue with passkey' })).toBeNull();
   expect(startAuthentication).toHaveBeenCalledTimes(1);
   expect(jest.mocked(signInAction).mock.calls[1][1].get('twoFactorMethod')).toBe('email');
   await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));

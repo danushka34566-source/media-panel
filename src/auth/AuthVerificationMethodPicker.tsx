@@ -14,12 +14,13 @@ const methods = {
   sms: { title: 'Mobile (SMS)', Icon: Smartphone },
 };
 const methodOrder = ['passkey', 'authenticator', 'email', 'sms'] as const;
+export type VerificationMethod = TwoFactorMethod | 'passkey';
 
 export default function AuthVerificationMethodPicker({
   name = 'twoFactorMethod', method, availableMethods, onChange, onPasskey, children, disabled,
 }: {
   name?: string;
-  method: TwoFactorMethod;
+  method: VerificationMethod;
   availableMethods: TwoFactorMethod[];
   onChange: (method: TwoFactorMethod) => void;
   onPasskey?: () => void;
@@ -31,7 +32,7 @@ export default function AuthVerificationMethodPicker({
   const configuredMethods = methodOrder.filter(option =>
     option === 'passkey' ? Boolean(onPasskey) : availableMethods.includes(option));
   return <>
-    <input type="hidden" name={name} value={method} />
+    {method !== 'passkey' && <input type="hidden" name={name} value={method} />}
     {showMethods && configuredMethods.length > 1 ? <div className="flex flex-col gap-4">
       <p className="text-center text-sm text-muted-foreground">Choose how to verify</p>
       <ToggleGroup orientation="vertical" variant="primary" value={[method]} multiple={false}
@@ -47,7 +48,11 @@ export default function AuthVerificationMethodPicker({
           return <ToggleGroupItem key={option} value={option} className="auth-method-option" aria-label={title}
             disabled={pending || disabled}
             onClick={() => {
-              if (!pending && !disabled && option === method) { onChange(option); setShowMethods(false); }
+              if (!pending && !disabled && option === method) {
+                setShowMethods(false);
+                if (option === 'passkey') onPasskey?.();
+                else onChange(option);
+              }
             }}>
             <Icon aria-hidden="true" data-icon="inline-start" />
             <span>{title}</span>

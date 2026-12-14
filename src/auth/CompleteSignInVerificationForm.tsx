@@ -8,11 +8,11 @@ import { KEY_2FA_CODE_SENT, KEY_CREDENTIALS_SUCCESS, parseTwoFactorResponse, typ
 import AuthCodeField from './AuthCodeField';
 import AuthEntryLayout from './AuthEntryLayout';
 import AuthSubmitButton from './AuthSubmitButton';
-import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
+import AuthVerificationMethodPicker, { type VerificationMethod } from './AuthVerificationMethodPicker';
 import { FieldGroup } from '@/components/ui/field';
 import VerificationSignOut from './VerificationSignOut';
 import { useAppText } from '@/i18n/state/client';
-import PasskeySignInButton from './PasskeySignInButton';
+import { PasskeyVerification, PasskeyVerificationStatus, type PasskeyVerificationHandle } from './PasskeySignInButton';
 
 export default function CompleteSignInVerificationForm({ defaultMethod, availableMethods, callbackUrl, hasPasskeys = false }: {
   defaultMethod: TwoFactorMethod;
@@ -23,17 +23,18 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   const appText = useAppText();
   const formRef = useRef<HTMLFormElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
-  const passkeyButtonRef = useRef<HTMLButtonElement>(null);
+  const passkeyRef = useRef<PasskeyVerificationHandle>(null);
   const initialized = useRef(false);
   const automaticPasskey = useRef(false);
   const [code, setCode] = useState('');
   const [passkeyBusy, setPasskeyBusy] = useState(false);
-  const [selectedMethod, setSelectedMethod] = useState(defaultMethod);
+  const [selectedMethod, setSelectedMethod] = useState<VerificationMethod>(hasPasskeys ? 'passkey' : defaultMethod);
   const resendRequested = useRef(false);
   const [response, action, pending] = useActionState(completePendingSignInVerificationAction, undefined);
   const state = parseTwoFactorResponse(response);
   const methods = state?.available ?? availableMethods;
-  const method = methods.includes(selectedMethod) ? selectedMethod : state?.preferred ?? defaultMethod;
+  const method = selectedMethod === 'passkey' && hasPasskeys ? 'passkey'
+    : selectedMethod !== 'passkey' && methods.includes(selectedMethod) ? selectedMethod : state?.preferred ?? defaultMethod;
   const error = state?.error ?? (response && response !== KEY_CREDENTIALS_SUCCESS && !state ? response : undefined);
 
   function selectMethod(next: TwoFactorMethod) {
@@ -52,9 +53,9 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
-    if (hasPasskeys && passkeyButtonRef.current) {
+    if (hasPasskeys && passkeyRef.current) {
       automaticPasskey.current = true;
-      passkeyButtonRef.current.click();
+      void passkeyRef.current.start();
       return;
     }
     if (defaultMethod !== 'authenticator' && formRef.current) {
@@ -72,17 +73,17 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
     }
     resendRequested.current = false;
   }, [pending, state?.state]);
-  useEffect(() => { if (!pending && !passkeyBusy && !automaticPasskey.current) codeRef.current?.focus(); }, [pending, method, passkeyBusy]);
+  useEffect(() => { if (method !== 'passkey' && !pending && !passkeyBusy && !automaticPasskey.current) codeRef.current?.focus(); }, [pending, method, passkeyBusy]);
 
   return <AuthEntryLayout title={appText.auth.verifyTitle}
-    description={method === 'authenticator' ? appText.auth.enterAuthenticatorCode : method === 'sms' ? appText.auth.enterSmsCode : appText.auth.enterEmailCode}>
+    description={method === 'passkey' ? 'Use your passkey to verify it’s you.' : method === 'authenticator' ? appText.auth.enterAuthenticatorCode : method === 'sms' ? appText.auth.enterSmsCode : appText.auth.enterEmailCode}>
     <form ref={formRef} action={action}>
       <FieldGroup>
         {callbackUrl && <input type="hidden" name="callbackUrl" value={callbackUrl} />}
         {error && <ErrorNote>{error}</ErrorNote>}
         <AuthVerificationMethodPicker method={method} availableMethods={methods} onChange={selectMethod}
-          onPasskey={hasPasskeys ? () => passkeyButtonRef.current?.click() : undefined} disabled={pending || passkeyBusy}>
-          <FieldGroup>
+          onPasskey={hasPasskeys ? () => { setSelectedMethod('passkey');void passkeyRef.current?.start(); } : undefined} disabled={pending || passkeyBusy}>
+          {method === 'passkey' ? <PasskeyVerificationStatus busy={passkeyBusy} /> : <FieldGroup>
             <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode} inputRef={codeRef}
               value={code} onChange={setCode} disabled={pending || passkeyBusy} />
             <AuthSubmitButton disabled={pending || passkeyBusy || code.length !== 6}>Verify and continue</AuthSubmitButton>
@@ -90,13 +91,13 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
               onClick={() => { resendRequested.current = true; }}>
               <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
             </AuthSubmitButton>}
-          </FieldGroup>
+          </FieldGroup>}
         </AuthVerificationMethodPicker>
       </FieldGroup>
     </form>
-    {hasPasskeys && <PasskeySignInButton buttonRef={passkeyButtonRef} disabled={pending} onBusyChange={setPasskeyBusy}
+    {hasPasskeys && <PasskeyVerification ref={passkeyRef} disabled={pending} onBusyChange={setPasskeyBusy}
       onFailure={() => {
-        if (!automaticPasskey.current) return false;
+        const wasAutomatic = automaticPasskey.current;
         automaticPasskey.current = false;
         const fallback = methods.includes('authenticator') ? 'authenticator' : 'email';
         setSelectedMethod(fallback);setCode('');
@@ -104,7 +105,7 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
           const data = new FormData(formRef.current);data.set('twoFactorMethod',fallback);data.delete('twoFactorCode');data.set('intent','resend-2fa');
           startTransition(() => action(data));
         }
-        return true;
+        return wasAutomatic;
       }} />}
     <VerificationSignOut disabled={pending || passkeyBusy} />
   </AuthEntryLayout>;
