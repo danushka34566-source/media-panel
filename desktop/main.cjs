@@ -9,6 +9,7 @@ const { panelSwitchRequest, panelSessionState, switchablePanel } = require('./pa
 const { panelPosition, restoredPosition } = require('./panel-state.cjs');
 const { createAppSettings } = require('./app-settings.cjs');
 const { installPasskeySelector } = require('./passkeys.cjs');
+const { createLocalPasskeys } = require('./local-passkeys.cjs');
 const API = '/api/v1';
 const titleBarHeight = 38;
 const themes = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -16,6 +17,8 @@ const desktopHeaders = { 'x-nileframe-desktop': '1' };
 
 let persisted;
 let launcher;
+let settingsWindow;
+let localPasskeys;
 let panelView;
 let activePanel;
 let signingIn;
@@ -38,6 +41,10 @@ const partitions = new Map();
 const panelContexts = new Map();
 const launchPath = path.join(__dirname, 'launcher.html');
 const launchUrl = pathToFileURL(launchPath).href;
+const settingsUrl = launchUrl + '?settings=1';
+const settingsChannels = new Set(['app:state','app:preferences','app:lock','app:password','app:disable-lock',
+  'app:authenticator-start','app:authenticator-confirm','app:authenticator-disable','app:settings-close','app:portfolio',
+  'app:pin','app:passkey-add','app:method-remove']);
 
 function dashboardOrigin() {
   const configured = app.isPackaged
@@ -800,9 +807,10 @@ async function setProcessor(enabled) {
 
 function trustedHandler(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!launcher || event.sender !== launcher.webContents ||
-        event.senderFrame !== launcher.webContents.mainFrame ||
-        event.senderFrame.url !== launchUrl) throw new Error('Untrusted window.');
+    const source = event.sender === launcher?.webContents ? launcher
+      : event.sender === settingsWindow?.webContents && settingsChannels.has(channel) ? settingsWindow : undefined;
+    if (!source || event.senderFrame !== source.webContents.mainFrame ||
+        event.senderFrame.url !== (source === launcher ? launchUrl : settingsUrl)) throw new Error('Untrusted window.');
     if (appSettings.isLocked() && !['app:state','app:unlock','app:recover','launcher:view-menu','launcher:theme-menu','launcher:settings-menu'].includes(channel)) {
       throw new Error('Unlock Nileframe first.');
     }
@@ -899,7 +907,8 @@ async function startLauncher() {
     app.quit();
     return;
   }
-  appSettings = createAppSettings({ safeStorage, file: path.join(app.getPath('userData'), 'app-settings.enc') });
+  localPasskeys = createLocalPasskeys({ BrowserWindow, session, parent: () => settingsWindow ?? launcher, isCurrent: () => !quitting });
+  appSettings = createAppSettings({ safeStorage, file: path.join(app.getPath('userData'), 'app-settings.enc'), passkeys: localPasskeys });
   await appSettings.load();
   const [theme, savedSize] = await Promise.all([
     readFile(themeFile(), 'utf8').catch(() => 'system'), readWindowSize(), readSession(),
@@ -955,21 +964,26 @@ async function startLauncher() {
   trustedHandler('launcher:view-menu', openViewMenu);
   trustedHandler('launcher:theme-menu', openThemeMenu);
   trustedHandler('launcher:settings-menu', openSettingsMenu);
-  trustedHandler('app:state', () => ({ ...appSettings.snapshot(), canProcess: Boolean(activePanel && hasUploadRole(activePanel)) }));
+  trustedHandler('app:state', () => ({ ...appSettings.snapshot(), version: app.getVersion(), canProcess: Boolean(activePanel && hasUploadRole(activePanel)) }));
   trustedHandler('app:preferences', updateAppPreferences);
   trustedHandler('app:lock', lockApp);
   trustedHandler('app:unlock', async (password, code) => appSettings.unlock(password, code));
   trustedHandler('app:recover', async code => appSettings.recover(code));
   trustedHandler('app:password', input => appSettings.setPassword(input));
+  trustedHandler('app:pin', input => appSettings.setPin(input));
+  trustedHandler('app:passkey-add', proof => appSettings.addPasskey(proof));
+  trustedHandler('app:method-remove', (method,id,proof) => appSettings.removeMethod(method,id,proof));
   trustedHandler('app:disable-lock', (password, code) => appSettings.disableLock(password, code));
   trustedHandler('app:authenticator-start', (password, code) => appSettings.beginAuthenticator(password, code));
   trustedHandler('app:authenticator-confirm', code => appSettings.confirmAuthenticator(code));
   trustedHandler('app:authenticator-disable', (password, code) => appSettings.disableAuthenticator(password, code));
   trustedHandler('app:settings-close', () => {
+    if (settingsWindow) { settingsWindow.close(); return Boolean(activePanel); }
     settingsVisible = false;
     if (panelView && !uploadsVisible) panelView.setVisible(true);
     return Boolean(activePanel);
   });
+  trustedHandler('app:portfolio', () => shell.openExternal('https://www.nadith.pro'));
   trustedHandler('panel:visible', visible => {
     settingsVisible = false;
     uploadsVisible = visible === false;
@@ -1056,6 +1070,7 @@ app.on('before-quit', event => {
   if (quitting || !appSettings) return;
   event.preventDefault();
   quitting = true;
+  localPasskeys?.cancel();
   void (async () => {
     await disableProcessor();
     await appSettings.flush();
@@ -1077,10 +1092,35 @@ function showAppSettings() {
   panelView?.setVisible(false);
   launcher?.webContents.send('launcher:command', appSettings.isLocked() ? 'unlock' : 'settings');
 }
+function showAdvancedSettings() {
+  if (appSettings.isLocked()) return showAppSettings();
+  if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.focus(); return; }
+  const area = screen.getDisplayMatching(launcher.getBounds()).workArea;
+  const popup = new BrowserWindow({
+    parent: launcher, modal: true, title: 'Nileframe — Advanced settings',
+    width: Math.min(720, area.width), height: Math.min(800, area.height - 32),
+    minWidth: Math.min(360, area.width), minHeight: Math.min(420, area.height - 32),
+    backgroundColor: titleBarColors().color, autoHideMenuBar: true,
+    icon: path.join(__dirname,'nileframe-transparent.png'), show: false,
+    webPreferences: { preload: path.join(__dirname,'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  settingsWindow = popup;
+  popup.setMenu(null);
+  popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  popup.webContents.on('will-navigate', event => event.preventDefault());
+  popup.on('closed', () => {
+    if (settingsWindow === popup) settingsWindow = undefined;
+    localPasskeys?.cancel();
+  });
+  popup.once('ready-to-show', () => popup.show());
+  void popup.loadURL(settingsUrl);
+}
 function lockApp() {
   if (!appSettings || !appSettings.snapshot().lockEnabled) return;
   const alreadyLocked = appSettings.isLocked();
   appSettings.lock();
+  localPasskeys?.cancel();
+  settingsWindow?.close();
   if (alreadyLocked) return;
   showAppSettings();
   launcher?.webContents.send('app:changed', appSettings.snapshot());
@@ -1098,6 +1138,7 @@ async function updateAppPreferences(input) {
   catch (error) { if (input.processorEnabled && !previous.processorEnabled) await disableProcessor(); throw error; }
   await saveSession();
   launcher?.webContents.send('app:changed', state);
+  settingsWindow?.webContents.send('app:changed', state);
   panelView?.webContents.send('panel-uploads:progress', panelUploadProgress(uploads.snapshot()));
   if (uploadsVisible) launcher?.webContents.send('uploads:events', uploads.snapshot());
   return state;
@@ -1115,7 +1156,7 @@ function openSettingsMenu() {
     { label: 'Process video on this PC', type: 'checkbox', checked: prefs.processorEnabled,
       enabled: !prefs.locked && (prefs.processorEnabled || Boolean(activePanel && hasUploadRole(activePanel))), click: item => update({ processorEnabled: item.checked }) },
     { type: 'separator' },
-    { label: prefs.locked ? 'Unlock app...' : 'App lock and security...', click: showAppSettings },
+    { label: prefs.locked ? 'Unlock app...' : 'Advanced...', click: showAdvancedSettings },
     { label: 'Lock now', enabled: prefs.lockEnabled && !prefs.locked, accelerator: 'CommandOrControl+L', click: lockApp },
   ];
   Menu.buildFromTemplate(items).popup({ window: launcher });

@@ -14,7 +14,7 @@ The Windows x64 build downloads and checks the SHA-256 digest of the pinned FFmp
 
 ## Windows workflow
 
-The Windows installer uses a setup wizard. Choose the installation scope and folder, then select desktop and Start Menu shortcuts independently. Both shortcuts are selected by default, and the choices are saved for later installers. The final page also offers a launch checkbox.
+The Windows installer detects per-user and machine-wide installations. Its maintenance page offers Repair for the bundled version, Update when this installer is newer, and Uninstall through the installed uninstaller. An older installer cannot replace a newer version through this page. For a per-user installation, Install for all users requests administrator elevation through the standard installer flow. This compares the installer with installed versions; it does not query an online release feed. New installations choose their scope and folder, then select desktop and Start Menu shortcuts independently. Both shortcuts are selected by default, and the choices are saved for later installers. The final page also offers a launch checkbox.
 
 Electron opens the selected installation in an isolated browser view. The local launcher manages the account, protected sessions, file picker, upload journal, and portable processor controls. The panel has the final say on local permissions.
 
@@ -34,7 +34,7 @@ An active admin or superadmin can enable **Process video on this PC** in app Set
 
 ## Local sessions and app security
 
-**Settings > Keep panel sessions after closing** is enabled by default. Each account and panel origin has its own persistent Electron partition. A fresh dashboard handoff is required on every panel open. The panel can reuse a matching, verified existing session after that grant; it still creates a verification challenge for a missing, expired, different or pending account. Turning retention off uses temporary panel partitions and forgets/revokes the directory session when the app exits.
+**Settings > Keep panel sessions after closing** is enabled by default. Each account and panel origin has its own persistent Electron partition. The initial dashboard-driven launch uses an authorized handoff. Normal in-panel switching obtains the linked directory from the current panel and checks the destination partition directly: a verified local session opens the panel, an expired session opens its own sign-in, and pending MFA opens its own verification. It never starts dashboard browser sign-in for this switch. Explicit dashboard actions retain their existing secure handoff. Turning retention off uses temporary panel partitions and forgets/revokes the directory session when the app exits.
 
 The launcher opens the last accessible panel directly at startup. It overlaps the directory check with preparation of the panel's short-lived connection nonce; content still waits for authorization. Each panel's last page and scroll position are saved with its local account in encrypted session storage. They are restored only when the handoff confirms that the same verified session was reused. Fresh sign-ins and completed verification default to home for every role. Authentication and API pages are never restored as saved positions.
 
@@ -42,9 +42,15 @@ Native session-cookie changes notify the hosted panel to revalidate its session 
 
 **Ask to sign in again** supports 1, 7 or 30 days, defaulting to 30. Expired or revoked server sessions can require sign-in earlier. The interval is measured from the last central sign-in, rather than restarting whenever a panel opens. When due, the app presents an explicit verification/sign-in page. Explicit sign-out clears known panel partitions and revokes the native token.
 
-**App lock and security** configures a separate local password of at least eight characters. It can add a time-based authenticator using the displayed setup key, with six-digit confirmation. The app supplies a recovery code when creating/changing its password. Save that code before dismissing it. Recovery removes only the local app lock. Changing or disabling configured security requires the current app password and authenticator code when enabled.
+**Settings > Advanced...** opens a separate modal settings window over the current workspace. It includes session retention, the default 30-day dashboard reauthentication interval, upload registration, local processing, and app security. Dashboard desktop tokens have a server-enforced 30-day lifetime. Signing out, account suspension or server revocation can end access sooner. Preferences and the encrypted directory token survive restarts when retention is enabled.
 
-App lock can run at startup and after 5, 15, 30 or 60 idle minutes (15 by default), or idle locking can be disabled. Windows lock/suspend also locks the app when a password is configured. The main process rejects sensitive launcher IPC while locked and hides the panel view. Existing background transfers/processor work can continue; panel permissions still apply to their requests. Unlocking the local app does not grant a panel role or bypass panel MFA.
+**App lock** is configured independently of all panel/dashboard accounts. Configure any combination of up to three app passkeys, an authenticator, a PIN of 6 to 12 digits and a password of at least eight characters. Unlocking offers only configured methods, in that priority order. It tries the preferred passkey once; cancellation leaves other methods available. Each method can unlock independently. Older password-plus-authenticator IPC calls retain their original combined behavior.
+
+Passkeys use a short-lived localhost WebAuthn window with required user verification and cryptographic verification in the main process, so app unlock works offline. The listener binds only to loopback, validates its exact Host/Origin, accepts one bounded credential response with an unguessable per-ceremony path, and closes after completion/cancellation. Credential public keys are kept only in this Windows profile's encrypted app settings. Authenticator secrets and salted scrypt password/PIN hashes use the same encrypted file. Nothing syncs to panel or dashboard authentication. Hardware-dependent Windows Hello behavior needs device testing; the native integration check uses a virtual authenticator.
+
+Adding, changing or removing security requires proof from an existing method. The last method cannot be removed individually; Disable app lock explicitly removes all after verification. A recovery code is issued on first configuration or password replacement and is shown only until dismissed. Save it outside the app. Recovery removes the app lock, without changing panel roles, sessions or accounts. Retry limits persist across restarts and apply across PIN, password and authenticator attempts. Authenticator counters cannot be replayed. Windows lock events invalidate in-flight unlocks.
+
+App lock can run at startup and after 5, 15, 30 or 60 idle minutes (15 by default), or idle locking can be disabled. Windows lock/suspend also locks the app when an unlock method is configured. The main process rejects sensitive launcher IPC while locked and hides the panel view. Existing background transfers/processor work can continue; panel permissions still apply to their requests. Unlocking the local app does not grant a panel role or bypass panel MFA.
 
 Settings and the authenticator secret use Electron's Windows secure storage; passwords use salted scrypt hashes. Recovery codes are stored only as hashes. Unlock retries are rate limited, and authenticator counters cannot be replayed. Atomic settings writes and session writes are serialized to avoid overlapping saves and session resurrection after logout. There is no plaintext storage fallback.
 
@@ -61,8 +67,8 @@ All application endpoints use the neutral `/api/v1` prefix. The dashboard and se
 | Dashboard | `POST /api/v1/connector/panels` | Check linked-panel availability, or return the scoped directory when `includePanels` is requested. |
 | Dashboard | `POST, DELETE /api/v1/desktop/session` | Exchange a native code or revoke a desktop directory token. |
 | Dashboard | `POST /api/v1/desktop/handoffs` | Issue an authorized panel handoff bound to the desktop session proof. |
-| Panel | `GET /api/v1/web/start`, `GET /api/v1/web/complete` | Establish a browser session or link a previously verified local account. |
-| Panel | `GET /api/v1/web/panels` | Show Switch panel for the current verified local session when another linked panel is available. |
+| Panel | `GET /api/v1/web/start`, `GET /api/v1/web/complete` | Check the destination local session; explicit `mode=dashboard` and `action=link` retain dashboard handoffs. |
+| Panel | `GET /api/v1/web/panels` | Check switch availability, or return the locally authenticated directory with `includePanels=1`. |
 | Panel | `GET /api/v1/web/enrollment`, `GET /api/v1/connector/enrollment-proof` | Complete dashboard approval and validate the panel's canonical origin. |
 | Panel | `GET, POST /api/v1/desktop/session` | Bind Electron's isolated browser partition to a panel session. |
 | Panel | `GET /api/v1/capabilities`, `GET /api/v1/albums` | Discover authorized features and available upload destinations. |
@@ -102,3 +108,7 @@ The API checks the verified local session, MFA state, panel account binding, upl
 The desktop lockfile pins patched ASAR, glob, minimatch and tar releases through pnpm overrides. Use `pnpm install --frozen-lockfile` before packaging so build tools receive those fixes too. The packaging script adds the ESM compatibility flag only to build subprocesses on Node 22 versions before 22.12; the supported development version remains Node 22.18 or newer.
 
 Run `node --test desktop/test/*.test.cjs` from the repository root to check the native queue, local security and packaging compatibility. The packaging checks exercise ASAR creation, tar extraction with stripped paths and absolute glob exclusions in workspace paths containing braces.
+
+## About
+
+Nileframe Desktop 0.2.0 is developed and owned by **Nadith Dhanula**. The Advanced settings window includes version details and a portfolio link: https://www.nadith.pro.

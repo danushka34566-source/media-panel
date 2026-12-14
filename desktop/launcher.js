@@ -12,6 +12,8 @@ const panelDirectory = document.querySelector('#panel-directory');
 const panelNoResults = document.querySelector('#panel-no-results');
 const directoryTools = document.querySelector('#directory-tools');
 const api = window.nileframe;
+const settingsPopup = new URLSearchParams(location.search).get('settings') === '1';
+if (settingsPopup) document.body.dataset.settingsPopup = 'true';
 const directoryPage = document.querySelector('#directory');
 const uploadPage = document.querySelector('#upload-page');
 const uploadStatus = document.querySelector('#upload-status');
@@ -402,101 +404,100 @@ const lockPage = document.querySelector('#app-lock-page');
 const settingsStatus = document.querySelector('#settings-status');
 const lockStatus = document.querySelector('#lock-status');
 const field = id => document.querySelector('#'+id);
+const methodLabels = {passkey:'Passkey',authenticator:'Authenticator app',pin:'PIN',password:'Password'};
+let lockPrompted = false;
 function clearSecurityFields() {
-  for (const id of ['current-app-password','current-app-code','new-app-password','confirm-app-password','new-authenticator-code','unlock-password','unlock-code','unlock-recovery']) field(id).value = '';
+  for (const id of ['proof-value','new-app-pin','confirm-app-pin','new-app-password','confirm-app-password','new-authenticator-code','unlock-value','unlock-recovery']) field(id).value = '';
   field('app-authenticator-secret').textContent = '';
   field('app-authenticator-form').hidden = true;
   field('app-recovery-code').textContent = '';
   field('app-recovery-output').hidden = true;
 }
+function selectMethods(select,methods) {
+  const prior=select.value;select.replaceChildren(...methods.map(method=>new Option(methodLabels[method],method)));
+  if(methods.includes(prior))select.value=prior;
+}
+function methodInput(prefix) {
+  const method=field(prefix+'-method').value;
+  const value=field(prefix+'-value');
+  field(prefix+'-value-field').hidden=method==='passkey';
+  value.required=prefix==='unlock' && method!=='passkey';
+  value.type=['authenticator','pin'].includes(method)?'tel':'password';
+  // PIN remains masked while accepting the numeric keyboard.
+  if(method==='pin')value.type='password';
+  value.inputMode=['authenticator','pin'].includes(method)?'numeric':'text';
+  value.value='';
+  if(prefix==='unlock') {field('unlock-value-label').textContent=methodLabels[method] || 'App password';field('unlock-submit').textContent=method==='passkey'?'Continue with passkey':'Unlock Nileframe';}
+}
+function proof() {return appState.lockEnabled ? {method:field('proof-method').value,value:field('proof-value').value} : undefined;}
+function showRecovery(state) {
+  clearSecurityFields();renderAppState(state);
+  if(state.recovery){field('app-recovery-code').textContent=state.recovery;field('app-recovery-output').hidden=false;}
+}
 function renderAppState(state) {
-  const canProcess = state.canProcess ?? appState?.canProcess ?? false;
-  const { recovery: _recovery, ...publicState } = state;
-  appState = { ...publicState, canProcess };
-  document.body.dataset.appLocked = String(state.locked);
-  field('keep-sessions').checked = state.retainSessions;
-  field('app-register').checked = state.autoRegister;
-  field('app-processor').checked = state.processorEnabled;
-  field('app-processor').disabled = !canProcess && !state.processorEnabled;
-  field('lock-on-launch').checked = state.lockOnLaunch;
-  field('reauth-days').value = state.reauthDays;
-  field('idle-minutes').value = state.idleMinutes;
-  field('current-password-field').hidden = !state.lockEnabled;
-  field('current-code-field').hidden = !state.authenticatorEnabled;
-  field('unlock-code-field').hidden = !state.authenticatorEnabled;
-  field('unlock-code').required = state.authenticatorEnabled;
-  field('disable-app-lock').hidden = !state.lockEnabled;
-  field('setup-app-authenticator').hidden = !state.lockEnabled;
-  field('remove-app-authenticator').hidden = !state.authenticatorEnabled;
-  field('setup-app-authenticator').textContent = state.authenticatorEnabled ? 'Replace authenticator' : 'Set up authenticator';
-  field('lock-app-now').hidden = !state.lockEnabled;
-  if (state.locked) { uploadVisit++; clearSecurityFields(); settingsPage.hidden = true; lockPage.hidden = false; directoryPage.hidden = true; uploadPage.hidden = true; field('unlock-password').focus(); }
+  const canProcess=state.canProcess ?? appState?.canProcess ?? false;
+  const {recovery:_recovery,...publicState}=state;
+  appState={...publicState,canProcess};
+  document.body.dataset.appLocked=String(state.locked);
+  for(const [id,key] of [['keep-sessions','retainSessions'],['app-register','autoRegister'],['app-processor','processorEnabled'],['lock-on-launch','lockOnLaunch']])field(id).checked=state[key];
+  field('app-processor').disabled=!canProcess&&!state.processorEnabled;
+  field('reauth-days').value=state.reauthDays;field('idle-minutes').value=state.idleMinutes;
+  field('app-current-proof').hidden=!state.lockEnabled;
+  selectMethods(field('proof-method'),state.methods ?? []);methodInput('proof');
+  field('disable-app-lock').hidden=!state.lockEnabled;field('lock-app-now').hidden=!state.lockEnabled;
+  field('add-app-passkey').disabled=(state.passkeys?.length ?? 0)>=3;
+  field('setup-app-authenticator').textContent=state.authenticatorEnabled?'Replace app authenticator':'Set up app authenticator';
+  const list=field('app-method-list');list.replaceChildren();
+  for(const method of state.methods ?? []) {
+    const entries=method==='passkey'?state.passkeys.map(key=>({id:key.id,label:key.name})):[{label:methodLabels[method]}];
+    for(const entry of entries){const row=element('div','switch-row');row.append(element('span','',entry.label));const remove=element('button','button','Remove');remove.type='button';remove.onclick=()=>run(settingsStatus,remove,async()=>{renderAppState(await api.removeAppMethod(method,entry.id,proof()));settingsStatus.textContent='Unlock method removed.';});row.append(remove);list.append(row);}
+  }
+  if(state.locked) {
+    uploadVisit++;clearSecurityFields();settingsPage.hidden=true;lockPage.hidden=false;directoryPage.hidden=true;uploadPage.hidden=true;
+    selectMethods(field('unlock-method'),state.methods ?? []);methodInput('unlock');
+    if(!lockPrompted){lockPrompted=true;field('unlock-method').value=state.methods?.[0] || '';methodInput('unlock');if(field('unlock-method').value==='passkey')queueMicrotask(()=>unlockApp());else field('unlock-value').focus();}
+  } else lockPrompted=false;
 }
 async function showAppSettingsPage() {
-  uploadVisit++;
+  if(!settingsPopup)uploadVisit++;
   renderAppState(await api.appState());
-  directoryPage.hidden = true; uploadPage.hidden = true;
-  settingsPage.hidden = appState.locked; lockPage.hidden = !appState.locked;
-  if (!appState.locked) setCurrentPage('settings-menu');
+  directoryPage.hidden=true;uploadPage.hidden=true;settingsPage.hidden=appState.locked;lockPage.hidden=!appState.locked;
+  if(!appState.locked)setCurrentPage('settings-menu');
 }
 async function restoreWorkspace() {
-  clearSecurityFields(); settingsPage.hidden = true; lockPage.hidden = true;
-  const hasPanel = await api.closeSettings();
-  if (hasPanel && activePanel) { showDirectory(); await api.showPanel(true); }
-  else await showInitialDirectory(await api.list());
+  clearSecurityFields();settingsPage.hidden=true;lockPage.hidden=true;
+  if(settingsPopup){await api.closeSettings();return;}
+  const hasPanel=await api.closeSettings();
+  if(hasPanel&&activePanel){showDirectory();await api.showPanel(true);}else await showInitialDirectory(await api.list());
 }
-field('close-settings').onclick = () => run(settingsStatus, field('close-settings'), restoreWorkspace);
-for (const [id, key] of [['keep-sessions','retainSessions'],['app-register','autoRegister'],['app-processor','processorEnabled'],['lock-on-launch','lockOnLaunch'],['reauth-days','reauthDays'],['idle-minutes','idleMinutes']]) {
-  const input = field(id);
-  input.onchange = () => run(settingsStatus, input, async () => {
-    try { renderAppState(await api.preferences({ [key]: input.type === 'checkbox' ? input.checked : Number(input.value) })); settingsStatus.textContent = 'Settings saved.'; }
-    catch (error) { renderAppState(appState); throw error; }
+field('proof-method').onchange=()=>methodInput('proof');
+field('unlock-method').onchange=()=>{methodInput('unlock');lockStatus.textContent='';};
+field('close-settings').onclick=()=>run(settingsStatus,field('close-settings'),restoreWorkspace);
+field('developer-portfolio').onclick=()=>api.portfolio();
+for(const [id,key] of [['keep-sessions','retainSessions'],['app-register','autoRegister'],['app-processor','processorEnabled'],['lock-on-launch','lockOnLaunch'],['reauth-days','reauthDays'],['idle-minutes','idleMinutes']]) {
+ const input=field(id);input.onchange=()=>run(settingsStatus,input,async()=>{try{renderAppState(await api.preferences({[key]:input.type==='checkbox'?input.checked:Number(input.value)}));settingsStatus.textContent='Settings saved.';}catch(error){renderAppState(appState);throw error;}});
+}
+field('app-password-form').onsubmit=event=>{event.preventDefault();void run(settingsStatus,event.submitter,async()=>{showRecovery(await api.setAppPassword({proof:proof(),password:field('new-app-password').value,confirmPassword:field('confirm-app-password').value}));settingsStatus.textContent='App password saved.';});};
+field('app-pin-form').onsubmit=event=>{event.preventDefault();void run(settingsStatus,event.submitter,async()=>{showRecovery(await api.setAppPin({proof:proof(),pin:field('new-app-pin').value,confirmPin:field('confirm-app-pin').value}));settingsStatus.textContent='App PIN saved.';});};
+field('add-app-passkey').onclick=event=>run(settingsStatus,event.currentTarget,async()=>{showRecovery(await api.addAppPasskey(proof()));settingsStatus.textContent='App passkey added.';});
+field('recovery-saved').onclick=()=>{field('app-recovery-code').textContent='';field('app-recovery-output').hidden=true;};
+field('disable-app-lock').onclick=event=>run(settingsStatus,event.currentTarget,async()=>{renderAppState(await api.disableAppLock(proof()));clearSecurityFields();settingsStatus.textContent='App lock disabled.';});
+field('setup-app-authenticator').onclick=event=>run(settingsStatus,event.currentTarget,async()=>{const setup=await api.beginAuthenticator(proof());field('proof-value').value='';field('app-authenticator-secret').textContent=setup.secret;field('app-authenticator-form').hidden=false;field('new-authenticator-code').focus();settingsStatus.textContent='Add this app lock to your authenticator, then enter its code.';});
+field('app-authenticator-form').onsubmit=event=>{event.preventDefault();void run(settingsStatus,event.submitter,async()=>{showRecovery(await api.confirmAuthenticator(field('new-authenticator-code').value));settingsStatus.textContent='App authenticator enabled.';});};
+field('lock-app-now').onclick=event=>run(settingsStatus,event.currentTarget,async()=>{await api.lock();renderAppState(await api.appState());});
+async function unlockApp() {
+  const method=field('unlock-method').value;
+  await run(lockStatus,field('unlock-submit'),async()=>{
+    try {renderAppState(await api.unlock({method,value:field('unlock-value').value}));lockStatus.textContent='';await restoreWorkspace();}
+    catch(error){field('unlock-value').value='';if(method==='passkey'){field('unlock-method').value=(appState.methods ?? []).find(x=>x!=='passkey') ?? 'passkey';methodInput('unlock');}throw error;}
   });
 }
-field('app-password-form').onsubmit = event => {
-  event.preventDefault();
-  void run(settingsStatus, event.submitter, async () => {
-    const state = await api.setAppPassword({ currentPassword: field('current-app-password').value, currentCode: field('current-app-code').value,
-      password: field('new-app-password').value, confirmPassword: field('confirm-app-password').value });
-    clearSecurityFields(); renderAppState(state);
-    field('app-recovery-code').textContent = state.recovery;
-    field('app-recovery-output').hidden = false;
-    settingsStatus.textContent = 'App password saved. Save the recovery code below.';
-  });
-};
-field('recovery-saved').onclick = () => { field('app-recovery-code').textContent = ''; field('app-recovery-output').hidden = true; };
-field('disable-app-lock').onclick = event => run(settingsStatus, event.currentTarget, async () => {
-  renderAppState(await api.disableAppLock(field('current-app-password').value,field('current-app-code').value)); clearSecurityFields(); settingsStatus.textContent = 'App lock disabled.';
-});
-field('setup-app-authenticator').onclick = event => run(settingsStatus, event.currentTarget, async () => {
-  const setup = await api.beginAuthenticator(field('current-app-password').value,field('current-app-code').value);
-  field('current-app-password').value = ''; field('current-app-code').value = '';
-  field('app-authenticator-secret').textContent = setup.secret;
-  field('app-authenticator-form').hidden = false; field('new-authenticator-code').focus();
-  settingsStatus.textContent = 'Add the setup key to your authenticator, then enter its code.';
-});
-field('remove-app-authenticator').onclick = event => run(settingsStatus, event.currentTarget, async () => {
-  renderAppState(await api.disableAuthenticator(field('current-app-password').value,field('current-app-code').value));
-  clearSecurityFields(); settingsStatus.textContent = 'App authenticator removed. Password lock remains enabled.';
-});
-field('app-authenticator-form').onsubmit = event => {
-  event.preventDefault();
-  void run(settingsStatus, event.submitter, async () => {
-    renderAppState(await api.confirmAuthenticator(field('new-authenticator-code').value)); clearSecurityFields(); settingsStatus.textContent = 'Authenticator enabled for this app.';
-  });
-};
-field('lock-app-now').onclick = event => run(settingsStatus, event.currentTarget, async () => { await api.lock(); renderAppState(await api.appState()); });
-field('app-unlock-form').onsubmit = event => {
-  event.preventDefault();
-  void run(lockStatus, event.submitter, async () => {
-    renderAppState(await api.unlock(field('unlock-password').value,field('unlock-code').value)); lockStatus.textContent = ''; await restoreWorkspace();
-  });
-};
-field('app-recover-form').onsubmit = event => {
-  event.preventDefault();
-  void run(lockStatus, event.submitter, async () => {
-    renderAppState(await api.recover(field('unlock-recovery').value)); lockStatus.textContent = ''; await restoreWorkspace();
-  });
-};
+field('app-unlock-form').onsubmit=event=>{event.preventDefault();void unlockApp();};
+field('app-recover-form').onsubmit=event=>{event.preventDefault();void run(lockStatus,event.submitter,async()=>{renderAppState(await api.recover(field('unlock-recovery').value));lockStatus.textContent='';await restoreWorkspace();});};
 api.onAppState(state => renderAppState(state));
-run(status, null, async () => { renderAppState(await api.appState()); if (!appState.locked) await showInitialDirectory(await api.list()); });
+run(status, null, async () => {
+  const state = await api.appState();
+  renderAppState(state);field('app-version').textContent = state.version || '';
+  if (settingsPopup) { await showAppSettingsPage(); }
+  else if (!appState.locked) await showInitialDirectory(await api.list());
+});
