@@ -8,6 +8,7 @@ const { createQueue } = require('./upload-queue.cjs');
 const { panelSwitchRequest } = require('./panel-navigation.cjs');
 const { panelPosition, restoredPosition } = require('./panel-state.cjs');
 const { createAppSettings } = require('./app-settings.cjs');
+const { installPasskeySelector } = require('./passkeys.cjs');
 const API = '/api/v1';
 const titleBarHeight = 38;
 const themes = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -308,6 +309,28 @@ async function openPanel(id) {
     const panelSession = session.fromPartition(partition);
     panelSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     panelSession.setPermissionCheckHandler(() => false);
+    installPasskeySelector(panelSession, {
+      getContext: details => {
+        if (appSettings.isLocked() || !launcher || launcher.isDestroyed() ||
+            !panelView || panelView.webContents.isDestroyed() ||
+            activePanel?.session !== panelSession ||
+            details.frame !== panelView.webContents.mainFrame) return;
+        return { origin: activePanel.origin, window: launcher };
+      },
+      chooseAccount: (context, accounts) => new Promise(resolve => {
+        const label = value => String(value ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0,128).replaceAll('&','&&');
+        Menu.buildFromTemplate([
+          { label: `Sign in to ${new URL(context.origin).hostname}`, enabled: false },
+          { type: 'separator' },
+          ...accounts.map((account, index) => ({
+            label: label(account.name || account.displayName || `Account ${index+1}`),
+            click: () => resolve(account.credentialId),
+          })),
+          { type: 'separator' },
+          { label: 'Cancel', click: () => resolve() },
+        ]).popup({ window: context.window, callback: () => resolve() });
+      }),
+    });
     partitions.set(partition, { id: entry.id, origin: entry.origin, session: panelSession });
     const endpoint = new URL(API + '/desktop/session', entry.origin).href;
     const options = {
