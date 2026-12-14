@@ -31,7 +31,7 @@ import {
   getAuthEmailCookie,
 } from '@/auth';
 import { useRouter, usePathname } from 'next/navigation';
-import { isPathProtected, isPathSignIn, PATH_ROOT } from '@/app/path';
+import { isPathAuthentication, isPathProtected, isPathSignIn, PATH_ROOT } from '@/app/path';
 import {
   INITIAL_UPLOAD_STATE,
   shouldPruneWorkerQueuedClientUpload,
@@ -155,6 +155,7 @@ export default function AppStateProvider({
     data: auth,
     error: authError,
     isLoading: isCheckingAuth,
+    mutate: refreshAuth,
   } = useSWR(SWR_KEYS.GET_AUTH, fetchAuthState, {
     fallbackData: initialAuth,
     revalidateOnMount: initialAuth === undefined,
@@ -162,12 +163,12 @@ export default function AppStateProvider({
   const isUserSignedIn = Boolean(auth?.user?.id && auth.user.status === 'active' && !auth.user.twoFactorPending);
   const needsLoginVerification = Boolean(auth?.user?.status === 'active' && auth.user.twoFactorPending);
   const hasAuthCheckError = auth === undefined && Boolean(authError);
-  const retryAuthCheck = useCallback(() => { void mutate(SWR_KEYS.GET_AUTH).catch(() => undefined); }, [mutate]);
+  const retryAuthCheck = useCallback(() => { void refreshAuth().catch(() => undefined); }, [refreshAuth]);
   useEffect(() => window.nileframeDesktopSession?.subscribe(() => {
     // Electron can replace a panel cookie during a directory handoff without
     // navigating this React tree. Read the verified session before updating UI.
-    void mutate(SWR_KEYS.GET_AUTH).then(() => router.refresh()).catch(() => undefined);
-  }), [mutate, router]);
+    void refreshAuth().then(() => router.refresh()).catch(() => undefined);
+  }), [refreshAuth, router]);
   useEffect(() => {
     if (isUserSignedIn && isPathSignIn(pathname)) {
       router.replace(PATH_ROOT);
@@ -183,20 +184,19 @@ export default function AppStateProvider({
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;
     previousPathnameRef.current = pathname;
-    if (!isPathSignIn(previousPathname) || isPathSignIn(pathname)) {
+    if (!isPathAuthentication(previousPathname) || isPathAuthentication(pathname)) {
       return;
     }
 
-    // Auth.js sets the session cookie during the sign-in server action, but
-    // App Router can preserve this root layout across the redirect. Revalidate
-    // the client auth state and refresh the layout once so admin controls do
-    // not remain hidden until the user manually reloads the page.
-    void mutate(SWR_KEYS.GET_AUTH).then(currentAuth => {
+    // Verification can update the database without writing a new cookie.
+    // Revalidate after every authentication flow, then refresh server-rendered
+    // permission controls while preserving the mounted client/upload state.
+    void refreshAuth().then(currentAuth => {
       if (currentAuth?.user?.status === 'active') {
         router.refresh();
       }
     }).catch(() => undefined);
-  }, [mutate, pathname, router]);
+  }, [refreshAuth, pathname, router]);
   const userRole = auth?.user?.status === 'active' && !auth.user.twoFactorPending &&
       isUserRole(auth.user.role)
     ? auth.user.role

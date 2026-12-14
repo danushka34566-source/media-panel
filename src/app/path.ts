@@ -632,6 +632,12 @@ export const isPathTopLevel = (pathname?: string) =>
 export const isPathSignIn = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_SIGN_IN);
 
+// These flows can establish or verify a session while App Router preserves
+// the root client providers. Their exit must refresh the verified identity.
+export const isPathAuthentication = (pathname?: string) =>
+  [PATH_SIGN_IN, PATH_VERIFY_LOGIN, PATH_SETUP, '/sign-up', '/verify-email', '/password-reset']
+    .some(path => checkPathPrefix(pathname, path));
+
 export const isPathAdmin = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN);
 

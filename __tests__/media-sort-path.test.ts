@@ -189,14 +189,15 @@ describe('shuffle session', () => {
     }, seed))).toBe(true);
   });
 
-  it.each(['max-age=0', 'no-cache'])('rotates the seed on a document reload with %s', directive => {
+  it.each(['max-age=0', 'no-cache'])('rotates only a confirmed document reload with %s', directive => {
     const headers = {
       'sec-fetch-dest': 'document',
       'sec-fetch-mode': 'navigate',
       'cache-control': directive,
     };
     const path = `/media-id?sort=shuffle&shuffle=${seed}`;
-    const response = withShuffleSession(makeRequest(path, headers, seed));
+    expect(withShuffleSession(makeRequest(path, headers, seed))).toBe(true);
+    const response = withShuffleSession(makeRequest(path, headers, seed, false, path));
     if (response === true) { throw new Error('Expected the reload to rotate the seed'); }
     const [, newSeed] = jest.mocked(response.cookies.set).mock.calls[0];
     expect(isShuffleSeed(newSeed)).toBe(true);
@@ -219,17 +220,33 @@ describe('shuffle session', () => {
     expect(response).toBe(true);
   });
 
-  it('gives a different signed-in account its own seed, including when opening a shared link', () => {
+  it('keeps the browser order when the account changes, including when opening a shared link', () => {
     const request = makeRequest(`/grid/shuffle?shuffle=${seed}`, { 'sec-fetch-dest': 'document' },
       seed, false, undefined, getShuffleOwner('previous-user'));
     expect(withShuffleSession(request, undefined, 'previous-user')).toBe(true);
     const response = withShuffleSession(request, undefined, 'next-user');
-    if (response === true) { throw new Error('Expected a new account seed'); }
-    expect(response.cookies.set).toHaveBeenCalledWith('media-shuffle-seed',
-      expect.not.stringMatching(seed), expect.any(Object));
+    if (response === true) { throw new Error('Expected the history owner to change'); }
+    expect(response.cookies.set).not.toHaveBeenCalledWith('media-shuffle-seed',
+      expect.anything(), expect.anything());
     expect(response.cookies.set).toHaveBeenCalledWith(SHUFFLE_OWNER_COOKIE,
       getShuffleOwner('next-user'), expect.any(Object));
   });
+
+  it.each([undefined, 'same-user', 'other-user'])(
+    'preserves order across logout/login and RSC refresh for %s', userId => {
+      const navigationHeaders: HeadersInit[] = [
+        { 'sec-fetch-dest':'document', 'cache-control':'no-cache' },
+        { 'sec-fetch-dest':'empty', rsc:'1' },
+      ];
+      for (const headers of navigationHeaders) {
+        const response = withShuffleSession(makeRequest('/grid/shuffle', headers, seed, false,
+          undefined, getShuffleOwner('same-user')), undefined, userId);
+        if (response !== true) {
+          expect(response.cookies.set).not.toHaveBeenCalledWith('media-shuffle-seed', expect.anything(), expect.anything());
+        }
+      }
+    },
+  );
 
   it('serves a fresh order for the early reload request only on its matching document URL', () => {
     const path = '/grid/shuffle?query=a+b';

@@ -63,18 +63,21 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
     return unchanged;
   }
 
-  const currentSeed = ownerChanged ? undefined : request.cookies.get(SHUFFLE_SEED_COOKIE)?.value;
-  // Browser refresh revalidates the document. Next's router refresh and
-  // prefetch only request the server component payload.
-  const cacheDirectives = `${headers.get('cache-control') ?? ''},${headers.get('pragma') ?? ''}`
-    .split(',').map(directive => directive.trim().toLowerCase());
+  // The order belongs to this browser session. Login/logout can change the
+  // history owner, but must not change the current public-media order.
+  const currentSeed = request.cookies.get(SHUFFLE_SEED_COOKIE)?.value;
   const explicitReload = request.cookies.get(SHUFFLE_RELOAD_REQUEST_COOKIE)?.value ===
     request.nextUrl.pathname + request.nextUrl.search;
-  const isReload = explicitReload || cacheDirectives.includes('max-age=0') || cacheDirectives.includes('no-cache');
   const isRecovery = request.cookies.get(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE)?.value === '1';
-  const shouldRotate = isDocument && isReload && !isRecovery;
+  // Cache directives also occur on authentication redirects and normal
+  // navigations. The before-paint script confirms an actual browser reload.
+  const shouldRotate = isDocument && explicitReload && !isRecovery;
   if (isShuffleSeed(currentSeed) && !shouldRotate) {
-    return unchanged;
+    if (!ownerChanged) return unchanged;
+    const nextResponse = response ?? NextResponse.next();
+    const options = shuffleCookieOptions(request.nextUrl.protocol === 'https:');
+    nextResponse.cookies.set(SHUFFLE_OWNER_COOKIE, owner ?? '', owner ? options : { ...options, maxAge: 0 });
+    return nextResponse;
   }
 
   const isShuffleRequest = /^(?:\/grid|\/full)\/shuffle(?:\/|$)/.test(request.nextUrl.pathname) ||

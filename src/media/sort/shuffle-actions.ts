@@ -8,7 +8,7 @@ import {
   getRecentShuffleSeeds, SHUFFLE_SEED_HISTORY_MAX_AGE, takeMixedShuffleSeed,
 } from './shuffle-mixing';
 import { getPathForSortBy } from './path';
-import { getOrderedSortSelection, MEDIA_SORT_COOKIE, type SortBy } from '.';
+import { getOrderedSortSelection, isShuffleSeed, MEDIA_SORT_COOKIE, type SortBy } from '.';
 import { setMediaSortPreferenceAction } from '@/auth/actions';
 
 async function saveBrowserSort(sortBy: SortBy) {
@@ -45,7 +45,11 @@ export async function selectShuffleAction(path: string) {
   const grid = getPathForSortBy('/grid', 'shuffle');
   const full = getPathForSortBy('/full', 'shuffle');
   if (path !== grid && path !== full) { throw new Error('Invalid Shuffle route'); }
-  await Promise.all([rotateShuffleSeedAction(), saveBrowserSort('shuffle')]);
+  const currentSeed = (await cookies()).get(SHUFFLE_SEED_COOKIE)?.value;
+  await Promise.all([
+    isShuffleSeed(currentSeed) ? Promise.resolve() : rotateShuffleSeedAction(),
+    saveBrowserSort('shuffle'),
+  ]);
   redirect(path);
 }
 

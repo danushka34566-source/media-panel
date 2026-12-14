@@ -23,24 +23,26 @@ jest.mock('../src/app/config', () => ({
   USER_DEFAULT_SORT_OPTIONS: { sortBy: 'createdAt', sortWithPriority: false },
 }));
 
-it('replaces the seed before redirecting back into Shuffle', async () => {
-  const cookiesSet = jest.fn();
-  jest.mocked(cookies).mockResolvedValue({ get: jest.fn(), set: cookiesSet } as unknown as Awaited<ReturnType<typeof cookies>>);
+it('reuses an existing order when selecting Shuffle and rotates only on the explicit reload action', async () => {
+  const values = new Map<string,string>();
+  const cookiesSet = jest.fn((name:string,value:string)=>values.set(name,value));
+  jest.mocked(cookies).mockResolvedValue({ get: (name:string)=>({value:values.get(name)}), set: cookiesSet } as unknown as Awaited<ReturnType<typeof cookies>>);
   jest.mocked(headers).mockResolvedValue(new Headers({ origin: 'https://media.example' }));
-  await rotateShuffleSeedAction();
   await selectShuffleAction('/full/shuffle');
-
-  expect(cookiesSet).toHaveBeenCalledTimes(5);
-  const shuffleSeeds = cookiesSet.mock.calls.filter(([name]) => name === 'media-shuffle-seed');
-  expect(shuffleSeeds).toHaveLength(2);
+  const initialSeed = values.get('media-shuffle-seed');
+  await selectShuffleAction('/full/shuffle');
+  expect(values.get('media-shuffle-seed')).toBe(initialSeed);
+  expect(cookiesSet.mock.calls.filter(([name]) => name === 'media-shuffle-seed')).toHaveLength(1);
   expect(cookiesSet).toHaveBeenCalledWith('media-shuffle-seed', expect.stringMatching(/^[0-9a-f]{32}$/),
     { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
-  expect(shuffleSeeds[0][1]).not.toBe(shuffleSeeds[1][1]);
-  expect(cookiesSet.mock.invocationCallOrder[4]).toBeLessThan(jest.mocked(redirect).mock.invocationCallOrder[0]);
+  expect(cookiesSet.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(redirect).mock.invocationCallOrder[0]);
   expect(redirect).toHaveBeenCalledWith('/full/shuffle');
 
+  await rotateShuffleSeedAction();
+  expect(values.get('media-shuffle-seed')).not.toBe(initialSeed);
+  const writes=cookiesSet.mock.calls.length;
   await expect(selectShuffleAction('/other')).rejects.toThrow('Invalid Shuffle route');
-  expect(cookiesSet).toHaveBeenCalledTimes(5);
+  expect(cookiesSet).toHaveBeenCalledTimes(writes);
 });
 
 it('persists the selected ordered sort and redirects to the clean feed', async () => {
