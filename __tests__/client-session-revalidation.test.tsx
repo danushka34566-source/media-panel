@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import AppStateProvider from '@/app/AppStateProvider';
 import { useAppState } from '@/app/AppState';
@@ -18,7 +18,10 @@ jest.mock('../src/components/LinkWithStatus', () => ({__esModule:true,default:({
 jest.mock('../src/media/MediaUploadWithStatus', () => ({__esModule:true,default:()=><button>Upload media</button>}));
 jest.mock('../src/i18n/state/client', () => ({useAppText:()=>({utility:{loading:'Checking session'},auth:{signIn:'Sign in'},onboarding:{setupFirstMedia:'Upload your first media',setupSignIn:'Sign in to upload'}})}));
 jest.mock('../src/app/path', () => ({PATH_ROOT:'/',PATH_SIGN_IN:'/sign-in',PATH_VERIFY_LOGIN:'/verify-login',isPathProtected:()=>false,isPathSignIn:(path:string)=>path==='/sign-in'}));
-jest.mock('next/navigation', () => ({usePathname:()=> '/',useRouter:()=>({refresh:jest.fn(),replace:jest.fn()})}));
+const mockRouter = {refresh:jest.fn(),replace:jest.fn()};
+let mockPathname = '/';
+jest.mock('next/navigation', () => ({usePathname:()=> mockPathname,useRouter:()=>mockRouter}));
+beforeEach(()=>{mockPathname='/';jest.clearAllMocks();delete window.nileframeDesktopSession;});
 const session = {user:{id:'admin',email:'admin@example.test',role:'admin',status:'active',twoFactorPending:false},expires:'2099-01-01'} as Session;
 function Probe(){const state=useAppState();return <><output>{JSON.stringify({signedIn:state.isUserSignedIn,email:state.userEmail,canUpload:state.canUpload})}</output><button onClick={state.retryAuthCheck}>Refresh session</button><SignInOrUploadClient shouldResize={false} onLastUpload={async()=>undefined}/></>;}
 function mount(initialAuth?:Session|null){return render(<SWRConfig value={{provider:()=>new Map(),dedupingInterval:0,shouldRetryOnError:false,revalidateOnFocus:false}}><AppStateProvider initialAuth={initialAuth}><Probe/></AppStateProvider></SWRConfig>);}
@@ -52,4 +55,22 @@ it('never grants upload controls to an account waiting for panel MFA',async()=>{
   global.fetch=jest.fn(()=>response({...session,user:{...session.user,twoFactorPending:true}})) as any;
   const {container}=mount();await screen.findByRole('link',{name:'Verify and continue'});
   expect(screen.queryByRole('button',{name:'Upload media'})).toBeNull();expect(container.querySelector('form')).toBeNull();
+});
+
+it('leaves a cached sign-in page when the current session is already verified',async()=>{
+  mockPathname='/sign-in';global.fetch=jest.fn(()=>response(session)) as any;
+  mount();await waitFor(()=>expect(mockRouter.replace).toHaveBeenCalledWith('/'));
+});
+
+it('revalidates an out-of-band desktop cookie change without discarding page or upload state',async()=>{
+  let changed:(()=>void)|undefined;const unsubscribe=jest.fn();
+  window.nileframeDesktopSession={subscribe:jest.fn(callback=>{changed=callback;return unsubscribe;})};
+  let data:Session|null=null;global.fetch=jest.fn(()=>response(data)) as any;
+  const view=mount();await screen.findByRole('link',{name:'Sign in'});
+  expect(window.nileframeDesktopSession.subscribe).toHaveBeenCalled();
+  data=session;await act(async()=>changed?.());
+  await screen.findByRole('button',{name:'Upload media'});
+  expect(mockRouter.refresh).toHaveBeenCalled();
+  data=null;await act(async()=>changed?.());await screen.findByRole('link',{name:'Sign in'});
+  view.unmount();expect(unsubscribe).toHaveBeenCalled();
 });

@@ -163,6 +163,17 @@ export default function AppStateProvider({
   const needsLoginVerification = Boolean(auth?.user?.status === 'active' && auth.user.twoFactorPending);
   const hasAuthCheckError = auth === undefined && Boolean(authError);
   const retryAuthCheck = useCallback(() => { void mutate(SWR_KEYS.GET_AUTH).catch(() => undefined); }, [mutate]);
+  useEffect(() => window.nileframeDesktopSession?.subscribe(() => {
+    // Electron can replace a panel cookie during a directory handoff without
+    // navigating this React tree. Read the verified session before updating UI.
+    void mutate(SWR_KEYS.GET_AUTH).then(() => router.refresh()).catch(() => undefined);
+  }), [mutate, router]);
+  useEffect(() => {
+    if (isUserSignedIn && isPathSignIn(pathname)) {
+      router.replace(PATH_ROOT);
+      router.refresh();
+    }
+  }, [isUserSignedIn, pathname, router]);
   const { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode } =
     useMediaDisplayPreferences(
       auth?.user?.twoFactorPending ? undefined : auth?.user?.id,
@@ -184,7 +195,7 @@ export default function AppStateProvider({
       if (currentAuth?.user?.status === 'active') {
         router.refresh();
       }
-    });
+    }).catch(() => undefined);
   }, [mutate, pathname, router]);
   const userRole = auth?.user?.status === 'active' && !auth.user.twoFactorPending &&
       isUserRole(auth.user.role)

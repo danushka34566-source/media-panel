@@ -5,6 +5,9 @@ export type DesktopUploadProgress = {
 export type DesktopUploadState = { jobs: DesktopUploadProgress[]; registrationEnabled: boolean };
 declare global {
   interface Window {
+    nileframeDesktopSession?: {
+      subscribe: (callback: () => void) => () => void;
+    };
     nileframeNavigateEditor?: (path: string) => boolean;
     nileframeUploadDraftFlush?: () => Promise<boolean>;
     nileframeDesktopUploads?: {

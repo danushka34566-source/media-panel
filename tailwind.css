@@ -22,6 +22,17 @@ html {
   min-height: 100%;
 }
 
+/* A hosted desktop view fills its native viewport. Keep the website's usual
+   gutters and columns, without the wide-browser centering/sideways offset. */
+html[data-desktop="true"] body {
+  align-items: stretch;
+}
+html[data-desktop="true"] [data-app-grid] {
+  width: 100%;
+  max-width: none;
+  translate: none;
+}
+
 @theme {
   --font-mono: var(--font-plex-mono, "IBM Plex Mono"), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 

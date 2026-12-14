@@ -269,10 +269,26 @@ function display({ signedIn, panels: entries, reauthRequired }) {
   showDirectory();
 }
 
-function showInitialDirectory(state) {
-  display(state);
-  const index = state.panels.findIndex(panel => panel.id === state.startupPanelId && !panel.requiresLink);
-  panels.querySelectorAll('article button')[index]?.click();
+async function showInitialDirectory(state) {
+  const entry = state.panels.find(panel => panel.id === state.startupPanelId && !panel.requiresLink);
+  if (!entry) { display(state); return; }
+  openingPanel = true;
+  signIn.hidden = true;
+  panelDirectory.hidden = true;
+  panelEmpty.hidden = true;
+  directoryTools.hidden = true;
+  toolbar.dataset.signedIn = 'true';
+  directoryPage.classList.remove('signed-out');
+  pageTitle.textContent = entry.name;
+  status.textContent = 'Opening your last panel…';
+  try {
+    if (!await api.open(entry.id)) { display(state); return; }
+    activePanel = entry;
+    setCurrentPage();
+  } catch (error) {
+    display(state);
+    throw error;
+  } finally { openingPanel = false; }
 }
 
 function showAlbums(items, panelId) {
@@ -427,7 +443,7 @@ async function restoreWorkspace() {
   clearSecurityFields(); settingsPage.hidden = true; lockPage.hidden = true;
   const hasPanel = await api.closeSettings();
   if (hasPanel && activePanel) { showDirectory(); await api.showPanel(true); }
-  else showInitialDirectory(await api.list());
+  else await showInitialDirectory(await api.list());
 }
 field('close-settings').onclick = () => run(settingsStatus, field('close-settings'), restoreWorkspace);
 for (const [id, key] of [['keep-sessions','retainSessions'],['app-register','autoRegister'],['app-processor','processorEnabled'],['lock-on-launch','lockOnLaunch'],['reauth-days','reauthDays'],['idle-minutes','idleMinutes']]) {
@@ -483,4 +499,4 @@ field('app-recover-form').onsubmit = event => {
   });
 };
 api.onAppState(state => renderAppState(state));
-run(status, null, async () => { renderAppState(await api.appState()); if (!appState.locked) showInitialDirectory(await api.list()); });
+run(status, null, async () => { renderAppState(await api.appState()); if (!appState.locked) await showInitialDirectory(await api.list()); });

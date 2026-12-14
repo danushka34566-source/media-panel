@@ -21,16 +21,16 @@ beforeEach(() => {
  jest.mocked(signInWithAccessIdentity).mockResolvedValue('verification');
 });
 it('reuses only the matching verified session after consuming a fresh authorized directory grant', async () => {
- expect(await (await POST(request(true))).json()).toEqual({nextPath:'/'});
+ expect(await (await POST(request(true))).json()).toEqual({nextPath:'/',reusedSession:true,accountId:'member'});
  expect(accessRequest).toHaveBeenCalledTimes(1);expect(signInWithAccessIdentity).not.toHaveBeenCalled();
 });
 it('creates a fresh sign-in when session retention is disabled', async () => {
- expect(await (await POST(request(false))).json()).toEqual({nextPath:'/verify-login'});
+ expect(await (await POST(request(false))).json()).toEqual({nextPath:'/verify-login',reusedSession:false});
  expect(signInWithAccessIdentity).toHaveBeenCalledWith('member',undefined,'member@example.test');
 });
 it.each([true,false])('does not reuse an unverified or different local account: pending=%s', async pending => {
  jest.mocked(auth).mockResolvedValue({ user:{id:pending?'member':'someone-else',status:'active',role:'admin',twoFactorPending:pending} } as never);
- expect(await (await POST(request(true))).json()).toEqual({nextPath:'/verify-login'});expect(signInWithAccessIdentity).toHaveBeenCalledTimes(1);
+ expect(await (await POST(request(true))).json()).toEqual({nextPath:'/verify-login',reusedSession:false});expect(signInWithAccessIdentity).toHaveBeenCalledTimes(1);
 });
 it('rejects revoked directory access even when a valid panel cookie exists', async () => {
  jest.mocked(accessRequest).mockResolvedValue(json({error:'Revoked'},{status:403}));

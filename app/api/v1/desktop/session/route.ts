@@ -67,7 +67,9 @@ export async function POST(request: Request) {
     // because the native window was closed or another panel was selected.
     if (input.reuseSession === true) {
       const session = await auth();
-      if (isVerifiedSession(session) && session.user.id === localId) return reply({ nextPath: '/' });
+      if (isVerifiedSession(session) && session.user.id === localId) {
+        return reply({ nextPath: '/', reusedSession: true, accountId: localId });
+      }
     }
 
     const signIn = await signInWithAccessIdentity(
@@ -75,7 +77,7 @@ export async function POST(request: Request) {
       typeof verifiedEmail === 'string' ? verifiedEmail : undefined,
     );
     if (signIn === 'denied') return reply({ error: 'Access denied' }, 403);
-    return reply({ nextPath: signIn === 'verification' ? '/verify-login' : '/' });
+    return reply({ nextPath: signIn === 'verification' ? '/verify-login' : '/', reusedSession: false });
   } catch {
     return reply({ error: 'Nileframe Access is temporarily unavailable' }, 503);
   }

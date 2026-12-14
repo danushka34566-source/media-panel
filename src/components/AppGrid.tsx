@@ -34,6 +34,7 @@ export default function AppGrid({
   return (
     <div
       {...props}
+      data-app-grid
       ref={containerRef}
       className={clsx(
         'grid',

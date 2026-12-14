@@ -430,10 +430,7 @@ const nextAuth = NextAuth({
           ));
       }
       if (isUserLoggedIn && !isPendingTwoFactor && isVerifyLoginPath) {
-        const fallback = auth?.user?.role === 'user'
-          ? PATH_ROOT
-          : PATH_ADMIN;
-        return Response.redirect(new URL(callback ?? fallback, request.nextUrl));
+        return Response.redirect(new URL(callback ?? PATH_ROOT, request.nextUrl));
       }
       if (isAdminPath && isUserLoggedIn && !isAdmin) {
         return Response.redirect(new URL(PATH_ACCESS_DENIED, request.nextUrl));

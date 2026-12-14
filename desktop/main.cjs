@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { challenge, opaque, secret, waitForBrowser } = require('./sign-in.cjs');
 const { createQueue } = require('./upload-queue.cjs');
 const { panelSwitchRequest } = require('./panel-navigation.cjs');
+const { panelPosition, restoredPosition } = require('./panel-state.cjs');
 const { createAppSettings } = require('./app-settings.cjs');
 const API = '/api/v1';
 const titleBarHeight = 38;
@@ -29,6 +30,9 @@ let settingsVisible = false;
 let quitting = false;
 let sessionSave = Promise.resolve();
 let workspaceZoom = 0;
+let startupDirectory;
+let startupBinding;
+let positionSave;
 const partitions = new Map();
 const panelContexts = new Map();
 const launchPath = path.join(__dirname, 'launcher.html');
@@ -219,7 +223,8 @@ async function signIn() {
 function layout() {
   if (!panelView || !launcher) return;
   const [width, height] = launcher.getContentSize();
-  panelView.setBounds({ x: 0, y: titleBarHeight, width, height: Math.max(0, height - titleBarHeight) });
+  const top = launcher.isFullScreen() ? 0 : titleBarHeight;
+  panelView.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
 }
 
 function inside(url, origin) {
@@ -309,7 +314,13 @@ async function openPanel(id) {
       headers: { ...desktopHeaders, 'Content-Type': 'application/json' },
       credentials: 'include', redirect: 'error',
     };
+    const warm = startupBinding;
+    startupBinding = undefined;
     const { nonce } = await openingStep(async () => {
+      if (warm?.account === account && warm.entry.id === entry.id && warm.entry.origin === entry.origin && Date.now() - warm.createdAt < 60000) {
+        const ready = await warm.task;
+        if (ready) return ready;
+      }
       const response = await panelSession.fetch(endpoint, { ...options, signal: AbortSignal.timeout(timeout) });
       const binding = await response.json();
       if (!response.ok || !opaque(binding.nonce)) throw new Error('This panel does not have a compatible connector.');
@@ -320,7 +331,7 @@ async function openPanel(id) {
       method: 'POST', timeout, data: { installationId: id, challenge: challenge(nonce + '.' + verifier) },
     }), 'The dashboard could not authorize the panel connection in time. Try again.');
     if (!opaque(code)) throw new Error('Invalid panel handoff.');
-    const nextPath = await openingStep(async () => {
+    const handoff = await openingStep(async () => {
       const exchange = await panelSession.fetch(endpoint, {
         ...options, method: 'POST', body: JSON.stringify({ code, verifier, reuseSession: keepSession }), signal: AbortSignal.timeout(timeout),
       });
@@ -328,11 +339,14 @@ async function openPanel(id) {
       if (!exchange.ok || !['/', '/verify-login'].includes(payload.nextPath)) {
         throw new Error(payload.error || 'The panel rejected the connection.');
       }
-      return payload.nextPath;
+      return payload;
     }, 'The panel could not finish signing in. Try opening it again.');
+    const { nextPath } = handoff;
+    const saved = (account.savedPanels ?? []).find(item => item.id === entry.id && item.origin === entry.origin);
+    const position = restoredPosition(saved, entry, handoff);
     const cached = [...panelContexts.values()].find(record => record.panel.subject === account.subject &&
       record.panel.id === id && record.panel.origin === entry.origin && !record.view.webContents.isDestroyed());
-    if (cached && nextPath === '/') {
+    if (cached && nextPath === '/' && handoff.reusedSession !== false) {
       const caps = await requestPanel({ ...entry, session: panelSession, subject: account.subject }, '/capabilities');
       if (appSettings.isLocked() || persisted !== account || !directory.some(item => item.id === id && item.origin === entry.origin && !item.requiresLink)) {
         throw new Error('Panel access changed while it was opening.');
@@ -346,6 +360,7 @@ async function openPanel(id) {
         cached.panel.role = entry.role;
         panelView = cached.view; activePanel = cached.panel;
         panelView.setVisible(true); layout();
+        panelView.webContents.send('panel-session:changed');
         account.lastPanelId = id; await saveSession();
         void connectUploads().then(() => { if (appSettings.snapshot().processorEnabled) return setProcessor(true); }).catch(() => undefined);
         return entry.name;
@@ -363,15 +378,24 @@ async function openPanel(id) {
     });
     const contents = view.webContents;
     const contentsId = contents.id;
+    let sessionNotification;
     const sessionChanged = (_event, cookie) => {
-      if (panelView !== view || !/^(?:__Secure-)?(?:authjs|next-auth)\.session-token(?:\.\d+)?$/.test(cookie.name)) return;
+      if (!/^(?:__Secure-)?(?:authjs|next-auth)\.session-token(?:\.\d+)?$/.test(cookie.name)) return;
+      clearTimeout(sessionNotification);
+      sessionNotification = setTimeout(() => {
+        if (!contents.isDestroyed()) contents.send('panel-session:changed');
+      }, 100).unref();
+      if (panelView !== view) return;
       activePanel.sessionEpoch = (activePanel.sessionEpoch ?? 0) + 1;
       activePanel.accountId = undefined;
       contents.send('panel-uploads:progress', panelUploadProgress([]));
       void connectUploads().catch(() => undefined);
     };
     panelSession.cookies.on('changed', sessionChanged);
-    contents.once('destroyed', () => panelSession.cookies.removeListener('changed', sessionChanged));
+    contents.once('destroyed', () => {
+      clearTimeout(sessionNotification);
+      panelSession.cookies.removeListener('changed', sessionChanged);
+    });
     let switchingPanel = false;
     contents.setZoomMode('isolated');
     contents.setWindowOpenHandler(({ url }) => {
@@ -404,7 +428,7 @@ async function openPanel(id) {
       });
     }
     try {
-      await loadPanelPage(contents, new URL(nextPath, entry.origin));
+      await loadPanelPage(contents, new URL(position?.path ?? nextPath, entry.origin));
       if (launcher.isDestroyed()) throw new Error('The launcher was closed.');
       if (appSettings.isLocked() || persisted !== account || !directory.some(item => item.id === id &&
           item.origin === entry.origin && !item.requiresLink)) {
@@ -413,13 +437,20 @@ async function openPanel(id) {
       closePanel({ preserveUploads: true });
       launcher.contentView.addChildView(view);
       panelView = view;
-      activePanel = { ...entry, session: panelSession, subject: account.subject };
+      activePanel = { ...entry, session: panelSession, subject: account.subject,
+        accountId: handoff.reusedSession === true ? handoff.accountId : undefined };
       panelContexts.set(contentsId, { view, panel: activePanel, browserUploading: false });
       contents.once('destroyed', () => {
         clearTimeout(panelContexts.get(contentsId)?.pendingClose);
         panelContexts.delete(contentsId);
       });
-      account.savedPanels = [...(account.savedPanels ?? []).filter(item => item.id !== entry.id), { id: entry.id, origin: entry.origin }];
+      account.savedPanels = [...(account.savedPanels ?? []).filter(item => item.id !== entry.id),
+        { ...saved, id: entry.id, origin: entry.origin }];
+      const capture = () => { if (!contents.isDestroyed()) contents.send('panel-state:capture'); };
+      contents.on('did-navigate-in-page', capture);
+      contents.on('did-finish-load', capture);
+      if (position) contents.send('panel-state:restore', position);
+      else capture();
       layout();
     } catch (error) {
       if (panelView === view) closePanel();
@@ -479,14 +510,16 @@ async function connectUploads() {
   const epoch = panel.sessionEpoch ?? 0;
   const caps = await requestPanel(panel, '/capabilities');
   if (caps.protocol !== 1 || caps.installationId !== panel.id ||
-      !caps.upload || typeof caps.accountId !== 'string') {
-    throw new Error('This panel or account does not support desktop uploads.');
+      typeof caps.accountId !== 'string') {
+    throw new Error('This panel could not verify the current account.');
   }
   if (activePanel !== panel || persisted !== account || (panel.sessionEpoch ?? 0) !== epoch) throw new Error('The selected panel changed.');
+  panel.accountId = caps.accountId;
+  panelView?.webContents.send('panel-state:capture');
+  if (!caps.upload) throw new Error('This panel or account does not support desktop uploads.');
   if (!directory.some(entry => entry.id === panel.id && entry.origin === panel.origin && hasUploadRole(entry))) {
     throw new Error('Your access to this panel changed. Reopen the panel to confirm your permissions.');
   }
-  panel.accountId = caps.accountId;
   panel.draftDetails = caps.upload.draftDetails === true;
   const attached = uploads.attach({ ...panel });
   if (processor && !uploads.isAttached(processor.connection)) {
@@ -506,11 +539,58 @@ function panelUploadProgress(entries, panel = activePanel) {
 function panelUploadHandler(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
     const record = panelContexts.get(event.sender.id);
+    if (channel === 'panel-state:save' && (!record || event.sender.isDestroyed())) return;
     if (!record || event.sender !== record.view.webContents || event.senderFrame !== record.view.webContents.mainFrame ||
         !inside(event.senderFrame.url, record.panel.origin) || (appSettings.isLocked() && channel !== 'panel-uploads:browser-state') ||
         record.panel.subject !== persisted?.subject) throw new Error('Untrusted panel.');
     return handler(record, ...args);
   });
+}
+
+function savePanelPosition(record, input) {
+  const account = persisted;
+  if (!account || record.panel.subject !== account.subject || !record.panel.accountId) return;
+  const position = panelPosition(input, record.panel.origin);
+  if (!position) return;
+  const saved = (account.savedPanels ?? []).find(item => item.id === record.panel.id && item.origin === record.panel.origin);
+  if (!saved) return;
+  saved.accountId = record.panel.accountId;
+  saved.position = position;
+  clearTimeout(positionSave);
+  positionSave = setTimeout(() => { void saveSession().catch(() => undefined); }, 750).unref();
+}
+
+function warmStartupConnection() {
+  const account = persisted;
+  if (!account || appSettings.isLocked()) return;
+  startupDirectory = { account, task: refresh().then(state => ({ state }), error => ({ error })) };
+  const entry = (account.savedPanels ?? []).find(item => item.id === account.lastPanelId);
+  if (!entry || !validOrigin(entry.origin) || !appSettings.snapshot().retainSessions ||
+      Date.now() - account.authenticatedAt >= appSettings.snapshot().reauthDays * 86400000) return;
+  // This request prepares only the short-lived binding nonce. No panel content
+  // is displayed and no handoff is issued before the fresh directory check.
+  const partition = 'persist:nileframe-' + challenge(account.subject + ':' + entry.id + ':' + entry.origin);
+  const panelSession = session.fromPartition(partition);
+  startupBinding = { account, entry, createdAt: Date.now(), task: panelSession.fetch(new URL(API + '/desktop/session', entry.origin).href, {
+    headers: desktopHeaders, credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(15000),
+  }).then(async response => {
+    const data = await response.json();
+    return response.ok && opaque(data.nonce) ? data : undefined;
+  }).catch(() => undefined) };
+}
+
+async function initialDirectory() {
+  if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
+  const early = startupDirectory;
+  startupDirectory = undefined;
+  if (early?.account === persisted) {
+    const result = await early.task;
+    if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
+    if (early.account !== persisted && persisted) return refresh();
+    if (result.error) throw result.error;
+    return result.state;
+  }
+  return refresh();
 }
 
 function updateBrowserUploadState(record, active) {
@@ -829,7 +909,8 @@ async function startLauncher() {
     },
   });
   await uploads.restore();
-  trustedHandler('directory:list', refresh);
+  warmStartupConnection();
+  trustedHandler('directory:list', initialDirectory);
   trustedHandler('directory:signin', signIn);
   trustedHandler('directory:signout', signOut);
   trustedHandler('panel:open', openPanel);
@@ -874,9 +955,11 @@ async function startLauncher() {
   panelUploadHandler('panel-uploads:progress', record => panelUploadProgress(uploads.snapshot(),record.panel));
   panelUploadHandler('panel-uploads:browser-state', updateBrowserUploadState);
   panelUploadHandler('panel-uploads:open', record => { if (record.view === panelView) sendLauncherCommand('uploads'); });
+  panelUploadHandler('panel-state:save', savePanelPosition);
   trustedHandler('uploads:remove', id => uploads.remove(id));
   trustedHandler('processor:set', enabled => updateAppPreferences({ processorEnabled: enabled === true }));
   launcher.on('resize', layout);
+  for (const event of ['enter-full-screen','leave-full-screen','maximize','unmaximize']) launcher.on(event, layout);
   launcher.contentView.on('bounds-changed', layout);
   launcher.on('close', () => {
     const { width: lastWidth, height: lastHeight } = launcher.getNormalBounds();
@@ -939,6 +1022,8 @@ app.on('before-quit', event => {
   void (async () => {
     await disableProcessor();
     await appSettings.flush();
+    clearTimeout(positionSave);
+    await saveSession();
     await sessionSave.catch(() => undefined);
     if (appSettings?.snapshot().retainSessions) {
       await Promise.allSettled([...partitions.values()].map(panel => panel.session.cookies.flushStore()));

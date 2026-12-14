@@ -410,6 +410,19 @@ it.each(['user', 'admin', 'superadmin'] as const)(
   },
 );
 
+it.each(['user', 'admin', 'superadmin'] as const)(
+  'uses home as the default after verification for %s',
+  async role => {
+    const session = { ...verifiedSession, user: { ...verifiedSession.user, role } };
+    mockAuth.mockResolvedValue(session);
+    await expect(VerifyLoginPage({ searchParams: Promise.resolve({}) }))
+      .rejects.toMatchObject({ digest: 'NEXT_REDIRECT;replace;/;307;' });
+    const response = await routeAuthorization({ auth: session,
+      request: new NextRequest('https://panel.example/verify-login') }) as Response;
+    expect(response.headers.get('location')).toBe('https://panel.example/');
+  },
+);
+
 it('keeps SMS selectable after the initial email send fails', async () => {
   jest.mocked(verifyPassword).mockResolvedValue({
     id: 'account',

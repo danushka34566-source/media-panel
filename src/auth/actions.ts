@@ -691,7 +691,7 @@ export const completePendingSignInVerificationAction = async (
     const callbackUrl = getAuthCallbackPath(
       formValue(formData, KEY_CALLBACK_URL),
     );
-    redirect(callbackUrl ?? (user.role === 'user' ? PATH_ROOT : PATH_ADMIN));
+    redirect(callbackUrl ?? PATH_ROOT);
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
     return errorMessage(error, 'Unable to complete login verification');
