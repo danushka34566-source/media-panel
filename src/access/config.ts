@@ -17,11 +17,13 @@ const origin = (value: string | undefined) => {
   }
 };
 
+export const getPanelOrigin = () => origin(process.env.AUTH_URL?.trim() || BASE_URL);
+
 export const getAccessBootstrapConfig = () => {
   const dashboard = origin(
     process.env.NILEFRAME_ACCESS_ORIGIN?.trim() || NILEFRAME_DASHBOARD_ORIGIN,
   );
-  const panel = origin(process.env.AUTH_URL?.trim() || BASE_URL);
+  const panel = getPanelOrigin();
   return dashboard && panel ? { dashboard, panel } : null;
 };
 

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { challenge, opaque, secret, waitForBrowser } = require('./sign-in.cjs');
 const { createQueue } = require('./upload-queue.cjs');
-const { panelSwitchRequest } = require('./panel-navigation.cjs');
+const { panelSwitchRequest, panelSessionState, switchablePanel } = require('./panel-navigation.cjs');
 const { panelPosition, restoredPosition } = require('./panel-state.cjs');
 const { createAppSettings } = require('./app-settings.cjs');
 const { installPasskeySelector } = require('./passkeys.cjs');
@@ -284,7 +284,7 @@ async function loadPanelPage(contents, url) {
   }
 }
 
-async function openPanel(id) {
+async function openPanel(id, { localSession = false } = {}) {
   if (appSettings.isLocked()) throw new Error('Unlock Nileframe first.');
   if (opening) throw new Error('A panel is already opening.');
   const entry = directory.find(item => item.id === id);
@@ -332,45 +332,51 @@ async function openPanel(id) {
       }),
     });
     partitions.set(partition, { id: entry.id, origin: entry.origin, session: panelSession });
-    const endpoint = new URL(API + '/desktop/session', entry.origin).href;
-    const options = {
-      headers: { ...desktopHeaders, 'Content-Type': 'application/json' },
-      credentials: 'include', redirect: 'error',
-    };
-    const warm = startupBinding;
-    startupBinding = undefined;
-    const { nonce } = await openingStep(async () => {
-      if (warm?.account === account && warm.entry.id === entry.id && warm.entry.origin === entry.origin && Date.now() - warm.createdAt < 60000) {
-        const ready = await warm.task;
-        if (ready) return ready;
-      }
-      const response = await panelSession.fetch(endpoint, { ...options, signal: AbortSignal.timeout(timeout) });
-      const binding = await response.json();
-      if (!response.ok || !opaque(binding.nonce)) throw new Error('This panel does not have a compatible connector.');
-      return binding;
-    }, 'Could not reach the panel to start sign-in. Try again.');
-    const verifier = secret();
-    const { code } = await openingStep(() => directoryRequest('/desktop/handoffs', {
-      method: 'POST', timeout, data: { installationId: id, challenge: challenge(nonce + '.' + verifier) },
-    }), 'The dashboard could not authorize the panel connection in time. Try again.');
-    if (!opaque(code)) throw new Error('Invalid panel handoff.');
-    const handoff = await openingStep(async () => {
-      const exchange = await panelSession.fetch(endpoint, {
-        ...options, method: 'POST', body: JSON.stringify({ code, verifier, reuseSession: keepSession }), signal: AbortSignal.timeout(timeout),
-      });
-      const payload = await exchange.json();
-      if (!exchange.ok || !['/', '/verify-login'].includes(payload.nextPath)) {
-        throw new Error(payload.error || 'The panel rejected the connection.');
-      }
-      return payload;
-    }, 'The panel could not finish signing in. Try opening it again.');
+    let handoff;
+    if (localSession) {
+      handoff = await panelSessionState(panelSession, entry.origin, timeout);
+    } else {
+      const endpoint = new URL(API + '/desktop/session', entry.origin).href;
+      const options = {
+        headers: { ...desktopHeaders, 'Content-Type': 'application/json' },
+        credentials: 'include', redirect: 'error',
+      };
+      const warm = startupBinding;
+      startupBinding = undefined;
+      const { nonce } = await openingStep(async () => {
+        if (warm?.account === account && warm.entry.id === entry.id && warm.entry.origin === entry.origin && Date.now() - warm.createdAt < 60000) {
+          const ready = await warm.task;
+          if (ready) return ready;
+        }
+        const response = await panelSession.fetch(endpoint, { ...options, signal: AbortSignal.timeout(timeout) });
+        const binding = await response.json();
+        if (!response.ok || !opaque(binding.nonce)) throw new Error('This panel does not have a compatible connector.');
+        return binding;
+      }, 'Could not reach the panel to start sign-in. Try again.');
+      const verifier = secret();
+      const { code } = await openingStep(() => directoryRequest('/desktop/handoffs', {
+        method: 'POST', timeout, data: { installationId: id, challenge: challenge(nonce + '.' + verifier) },
+      }), 'The dashboard could not authorize the panel connection in time. Try again.');
+      if (!opaque(code)) throw new Error('Invalid panel handoff.');
+      handoff = await openingStep(async () => {
+        const exchange = await panelSession.fetch(endpoint, {
+          ...options, method: 'POST', body: JSON.stringify({ code, verifier, reuseSession: keepSession }), signal: AbortSignal.timeout(timeout),
+        });
+        const payload = await exchange.json();
+        if (!exchange.ok || !['/', '/verify-login'].includes(payload.nextPath)) {
+          throw new Error(payload.error || 'The panel rejected the connection.');
+        }
+        return payload;
+      }, 'The panel could not finish signing in. Try opening it again.');
+    }
     const { nextPath } = handoff;
     const saved = (account.savedPanels ?? []).find(item => item.id === entry.id && item.origin === entry.origin);
     const position = restoredPosition(saved, entry, handoff);
     const cached = [...panelContexts.values()].find(record => record.panel.subject === account.subject &&
       record.panel.id === id && record.panel.origin === entry.origin && !record.view.webContents.isDestroyed());
     if (cached && nextPath === '/' && handoff.reusedSession !== false) {
-      const caps = await requestPanel({ ...entry, session: panelSession, subject: account.subject }, '/capabilities');
+      const caps = localSession ? { accountId: handoff.accountId }
+        : await requestPanel({ ...entry, session: panelSession, subject: account.subject }, '/capabilities');
       if (appSettings.isLocked() || persisted !== account || !directory.some(item => item.id === id && item.origin === entry.origin && !item.requiresLink)) {
         throw new Error('Panel access changed while it was opening.');
       }
@@ -436,10 +442,18 @@ async function openPanel(id) {
           if (destination) {
             if (switchingPanel) return;
             switchingPanel = true;
-            void refresh().then(() => {
-              const target = directory.find(item => item.origin === destination && !item.requiresLink);
-              if (!target) throw new Error('This panel is no longer linked to your account.');
-              return openPanel(target.id);
+            const source = activePanel;
+            const account = persisted;
+            const epoch = source?.sessionEpoch ?? 0;
+            if (!source || panelView !== view || source.subject !== account?.subject || appSettings.isLocked()) {
+              switchingPanel = false;
+              return;
+            }
+            void switchablePanel(source, destination).then(target => {
+              if (panelView !== view || activePanel !== source || persisted !== account ||
+                  (source.sessionEpoch ?? 0) !== epoch || appSettings.isLocked()) throw new Error('The current panel session changed. Try switching again.');
+              directory = [...directory.filter(item => item.id !== target.id && item.origin !== target.origin), target];
+              return openPanel(target.id, { localSession: true });
             }).catch(error => dialog.showErrorBox('Could not switch panel', error.message))
               .finally(() => { switchingPanel = false; });
             return;
