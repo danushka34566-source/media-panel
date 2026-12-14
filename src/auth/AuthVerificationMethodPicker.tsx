@@ -28,9 +28,11 @@ export default function AuthVerificationMethodPicker({
 }) {
   const [showMethods, setShowMethods] = useState(false);
   const { pending } = useFormStatus();
+  const configuredMethods = methodOrder.filter(option =>
+    option === 'passkey' ? Boolean(onPasskey) : availableMethods.includes(option));
   return <>
     <input type="hidden" name={name} value={method} />
-    {showMethods ? <div className="flex flex-col gap-4">
+    {showMethods && configuredMethods.length > 1 ? <div className="flex flex-col gap-4">
       <p className="text-center text-sm text-muted-foreground">Choose how to verify</p>
       <ToggleGroup orientation="vertical" variant="primary" value={[method]} multiple={false}
         disabled={pending || disabled} aria-label="Verification methods" className="auth-method-options w-full"
@@ -40,13 +42,12 @@ export default function AuthVerificationMethodPicker({
           if (values[0] === 'passkey' && onPasskey) { setShowMethods(false);onPasskey();return; }
           if (next && next !== method && availableMethods.includes(next)) { onChange(next); setShowMethods(false); }
         }}>
-        {methodOrder.map(option => {
+        {configuredMethods.map(option => {
           const { title, Icon } = methods[option];
-          const available = option === 'passkey' ? Boolean(onPasskey) : availableMethods.includes(option);
           return <ToggleGroupItem key={option} value={option} className="auth-method-option" aria-label={title}
-            disabled={pending || disabled || !available} title={!available ? 'Not set up for this account' : undefined}
+            disabled={pending || disabled}
             onClick={() => {
-              if (available && !pending && !disabled && option === method) { onChange(option); setShowMethods(false); }
+              if (!pending && !disabled && option === method) { onChange(option); setShowMethods(false); }
             }}>
             <Icon aria-hidden="true" data-icon="inline-start" />
             <span>{title}</span>
@@ -54,11 +55,10 @@ export default function AuthVerificationMethodPicker({
           </ToggleGroupItem>;
         })}
       </ToggleGroup>
-      {(!onPasskey || availableMethods.length < 3) && <p className="text-center text-xs text-muted-foreground">Unavailable methods need to be set up in your profile.</p>}
     </div> : <>
       {children}
-      <Button variant="link" type="button" disabled={pending || disabled}
-        className="auth-method-link mx-auto flex" onClick={() => setShowMethods(true)}>View other verification methods</Button>
+      {configuredMethods.length > 1 && <Button variant="link" type="button" disabled={pending || disabled}
+        className="auth-method-link mx-auto flex" onClick={() => setShowMethods(true)}>View other verification methods</Button>}
     </>}
   </>;
 }

@@ -110,8 +110,8 @@ it('prioritizes passkey after a verified password challenge, then falls back onc
   await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
   expect(screen.getByRole('button', { name: 'Passkey' }).hasAttribute('disabled')).toBe(false);
-  expect(screen.getByRole('button', { name: 'Authenticator app' }).hasAttribute('disabled')).toBe(true);
-  expect(screen.getByRole('button', { name: 'Mobile (SMS)' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Authenticator app' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Mobile (SMS)' })).toBeNull();
 });
 
 it('verifies the same entered account when passkey replaces password/email verification', async () => {
@@ -131,14 +131,13 @@ it('verifies the same entered account when passkey replaces password/email verif
   expect(signInAction).toHaveBeenCalledTimes(1);
 });
 
-it('shows every verification option while preventing unconfigured methods from being selected', () => {
+it('shows only configured verification methods', () => {
   render(<CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={['authenticator','email']} />);
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
   expect(screen.getAllByRole('button').filter(button => button.closest('[aria-label="Verification methods"]')).map(button => button.getAttribute('aria-label')))
-    .toEqual(['Passkey','Authenticator app','Email','Mobile (SMS)']);
+    .toEqual(['Authenticator app','Email']);
   for (const name of ['Passkey','Mobile (SMS)']) {
-    const button = screen.getByRole('button', { name });
-    expect(button.hasAttribute('disabled')).toBe(true);fireEvent.click(button);
+    expect(screen.queryByRole('button', { name })).toBeNull();
   }
   expect(startAuthentication).not.toHaveBeenCalled();
   expect(completePendingSignInVerificationAction).not.toHaveBeenCalled();
