@@ -25,6 +25,7 @@ import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import UserAvatar from '@/components/UserAvatar';
+import PasskeySettings from './PasskeySettings';
 import SriLankaMobileInput, {
   sriLankaMobileDigits,
 } from '@/components/SriLankaMobileInput';
@@ -299,8 +300,8 @@ export default function ProfileClient({
         </div>
       </Container>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <div className="min-w-0 space-y-4">
           <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
             <SectionTitle
               icon={<FiPlay size={16} />}
@@ -462,7 +463,7 @@ export default function ProfileClient({
           </Container>}
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
             <SectionTitle
               icon={<FiShield size={16} />}
@@ -487,6 +488,11 @@ export default function ProfileClient({
                 </div>,
               )}
             </div>
+          </Container>
+
+          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
+            <SectionTitle icon={<FiKey size={16} />} title="Passkeys" description="A simpler way to sign in on your devices." />
+            <PasskeySettings userId={user.id} />
           </Container>
 
           <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">

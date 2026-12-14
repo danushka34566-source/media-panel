@@ -16,7 +16,7 @@ const ensureSnapshotSequence = () => sequenceReady ??= withPostgresTransaction(a
   throw error;
 });
 
-async function captureSnapshot(retry?: { issued: string; remote: string }) {
+async function captureSnapshot(retry?: { issued: string; remote: string }, includePasskeys = false) {
   const { loginVerificationRequired } = await getSiteAccessSettingsForAuthorization();
   return withPostgresTransaction(async client => {
     const lock = await client.query<{ acquired: boolean }>(
@@ -45,10 +45,11 @@ async function captureSnapshot(retry?: { issued: string; remote: string }) {
             CASE WHEN email_verified THEN 'Email' END,
             CASE WHEN mobile_verified THEN 'SMS' END,
             CASE WHEN totp_enabled THEN 'Authenticator' END
+            ,CASE WHEN $2::boolean AND EXISTS (SELECT 1 FROM auth_passkeys WHERE user_id=auth_users.id) THEN 'Passkey' END
           ], NULL) AS methods,
           (two_factor_enabled OR $1::boolean) AS mfa_required
         FROM auth_users ORDER BY id LIMIT 20001
-      `, [loginVerificationRequired]) : { rows: [] };
+      `, [loginVerificationRequired,includePasskeys]) : { rows: [] };
     if (users.rows.length > 20_000) {
       throw new Error('The connected installation exceeds the 20,000-account sync limit.');
     }
@@ -62,11 +63,14 @@ async function captureSnapshot(retry?: { issued: string; remote: string }) {
 export async function syncAccessMembership() {
   const config = await getAccessConfig();
   if (!config) return 'disabled';
-  if (!(await readConnectorEnrollment(config)).enabled) return 'paused-by-dashboard';
+  const enrollment = await readConnectorEnrollment(config);
+  if (!enrollment.enabled) return 'paused-by-dashboard';
+  const includePasskeys = Array.isArray(enrollment.authMethods) && enrollment.authMethods.includes('Passkey');
+  await (await import('@/auth/passkeys')).ensurePasskeyTables();
   await Promise.all([ensureAuthTables(), ensureSnapshotSequence(), ensureConnectorSettingsTable()]);
 
   // Release the database connection before the outbound request. A lost reply cannot reuse a revision.
-  let snapshot = await captureSnapshot();
+  let snapshot = await captureSnapshot(undefined,includePasskeys);
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!snapshot) return 'busy';
     const response = await accessRequest(config, 'sync', { origin: config.panel, ...snapshot });
@@ -77,7 +81,7 @@ export async function syncAccessMembership() {
     }
     if (result.ok !== true || !result.stale || !result.revision ||
         !/^[1-9]\d{0,17}$/.test(result.revision) || attempt > 0) break;
-    snapshot = await captureSnapshot({ issued: snapshot.revision, remote: result.revision });
+    snapshot = await captureSnapshot({ issued: snapshot.revision, remote: result.revision },includePasskeys);
   }
   throw new Error('Nileframe Access snapshot revision needs reconciliation.');
 }

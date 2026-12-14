@@ -33,7 +33,7 @@ export async function readConnectorEnrollment(config: AccessConfig) {
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error(`Nileframe connector could not verify enrollment (${response.status}).`);
-  const result = await response.json() as { installationId?: string; origin?: string; enabled?: boolean };
+  const result = await response.json() as { installationId?: string; origin?: string; enabled?: boolean; authMethods?: string[] };
   if (result.installationId !== config.installationId || result.origin !== config.panel ||
       typeof result.enabled !== 'boolean') throw new Error('Nileframe connector installation does not match.');
   return result;

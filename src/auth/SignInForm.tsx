@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSeparator } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import AuthSubmitButton from './AuthSubmitButton';
+import PasskeySignInButton from './PasskeySignInButton';
 
 const prepareGoogleSignInConnection = () => preconnect('https://accounts.google.com');
 
@@ -71,6 +72,7 @@ export default function SignInForm({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordStep, setPasswordStep] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorChallenge, setTwoFactorChallenge] =
     useState<ReturnType<typeof parseTwoFactorResponse>>();
@@ -143,7 +145,7 @@ export default function SignInForm({
     twoFactorState.preferred === twoFactorMethod;
   const showCode = needsTwoFactor;
   function selectVerificationMethod(method: TwoFactorMethod) {
-    if (isActionPending) return;
+    if (isActionPending || passkeyBusy) return;
     setSelectedTwoFactorMethod(method);
     setTwoFactorCode('');
     resendRequestedRef.current = false;
@@ -206,14 +208,14 @@ export default function SignInForm({
           <input type="hidden" name="email" value={email} />
           <input type="hidden" name="password" value={password} />
           <AuthVerificationMethodPicker method={twoFactorMethod} availableMethods={twoFactorMethods}
-            disabled={isActionPending} onChange={selectVerificationMethod}>
+            disabled={isActionPending || passkeyBusy} onChange={selectVerificationMethod}>
             <FieldGroup>
               {showCode && <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode}
-                inputRef={twoFactorCodeRef} value={twoFactorCode} onChange={setTwoFactorCode} disabled={isActionPending} />}
-              <AuthSubmitButton disabled={isActionPending || (showCode && !isFormValid)}>
+                inputRef={twoFactorCodeRef} value={twoFactorCode} onChange={setTwoFactorCode} disabled={isActionPending || passkeyBusy} />}
+              <AuthSubmitButton disabled={isActionPending || passkeyBusy || (showCode && !isFormValid)}>
                 {showCode ? appText.auth.verifyCode : twoFactorMethod === 'sms' ? 'Send SMS code' : 'Send email code'}
               </AuthSubmitButton>
-              {showCode && twoFactorMethod !== 'authenticator' && <AuthSubmitButton variant="ghost" name="intent" value="resend-2fa" disabled={isActionPending}
+              {showCode && twoFactorMethod !== 'authenticator' && <AuthSubmitButton variant="ghost" name="intent" value="resend-2fa" disabled={isActionPending || passkeyBusy}
                 onClick={() => { resendRequestedRef.current = true; }}>
                 <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
               </AuthSubmitButton>}
@@ -224,29 +226,30 @@ export default function SignInForm({
           <Field>
             <FieldLabel htmlFor="password">{appText.auth.password}</FieldLabel>
             <Input ref={passwordRef} id="password" name="password" type="password" autoComplete="current-password"
-              value={password} onChange={event => setPassword(event.target.value)} readOnly={isActionPending} required />
+              value={password} onChange={event => setPassword(event.target.value)} readOnly={isActionPending || passkeyBusy} required />
             <FieldDescription className="text-right">
               <LinkWithStatus href="/password-reset" className="underline underline-offset-4">{appText.auth.forgotPassword}</LinkWithStatus>
             </FieldDescription>
           </Field>
-          <AuthSubmitButton disabled={!isFormValid}>{appText.auth.signIn}</AuthSubmitButton>
+          <AuthSubmitButton disabled={!isFormValid || passkeyBusy}>{appText.auth.signIn}</AuthSubmitButton>
         </> : <>
           <Field>
             <FieldLabel htmlFor="email">{appText.auth.email}</FieldLabel>
             <Input ref={emailRef} id="email" name="email" type="text" autoComplete="username" autoCapitalize="none"
-              placeholder="m@example.com" value={email} onChange={event => setEmail(event.target.value)} required />
+              placeholder="m@example.com" value={email} onChange={event => setEmail(event.target.value)} readOnly={passkeyBusy} required />
           </Field>
-          <Button type="submit" disabled={!email.trim()}>Continue</Button>
+          <Button type="submit" disabled={!email.trim() || passkeyBusy}>Continue</Button>
         </>}
       </FieldGroup>
     </form>
-    {needsTwoFactor && <VerificationSignOut disabled={isActionPending} />}
+    <PasskeySignInButton disabled={isActionPending} onBusyChange={setPasskeyBusy} />
+    {needsTwoFactor && <VerificationSignOut disabled={isActionPending || passkeyBusy} />}
     {!needsTwoFactor && googleSignInEnabled && <>
       <FieldSeparator>{appText.auth.or}</FieldSeparator>
       <form action={signInWithGoogleAction}>
         {shouldRedirect && <input type="hidden" name={KEY_CALLBACK_URL} value={callbackPath} />}
         <Field>
-          <AuthSubmitButton variant="outline" onFocus={prepareGoogleSignInConnection} onPointerEnter={prepareGoogleSignInConnection}>
+          <AuthSubmitButton variant="outline" disabled={passkeyBusy} onFocus={prepareGoogleSignInConnection} onPointerEnter={prepareGoogleSignInConnection}>
             <FcGoogle data-icon="inline-start" />{appText.auth.continueWithGoogle}
           </AuthSubmitButton>
         </Field>

@@ -76,6 +76,7 @@ type CredentialSubmission = {
   verified?: { identifier: string, password: string, user: AppUser }
 };
 const verifiedCredentials = new AsyncLocalStorage<CredentialSubmission>();
+const passkeyIdentity = new AsyncLocalStorage<{ id: string; passkeyId: string; proof: string; used?: boolean }>();
 const accessIdentity = new AsyncLocalStorage<{
   id: string
   proof: string
@@ -150,6 +151,20 @@ const nextAuth = NextAuth({
         }
 
         return null;
+      },
+    }),
+    Credentials({
+      id: 'passkey', name: 'Passkey', credentials: { proof: { type: 'hidden' } },
+      async authorize({ proof }) {
+        const identity = passkeyIdentity.getStore();
+        if (!identity || identity.used || identity.proof !== proof) return null;
+        identity.used = true;
+        const { getUserPasskeys } = await import('./passkeys');
+        const user = await findUserById(identity.id);
+        if (user?.status !== 'active' || !(await getUserPasskeys(user.id)).some(key => key.id === identity.passkeyId)) return null;
+        // WebAuthn required and verified device user verification. This is a
+        // complete sign-in, including when password/Google sign-in needs OTP.
+        return toAuthUser(user);
       },
     }),
     ...(getAccessBootstrapConfig() ? [Credentials({
@@ -487,6 +502,14 @@ export const signInWithAccessIdentity = async (id: string, googleSubject?: strin
       throw error;
     }
   });
+};
+
+// Only the cryptographic verification route can establish this server-local
+// context. A direct Auth.js credentials callback cannot supply a valid proof.
+export const signInWithVerifiedPasskey = async (id: string, passkeyId: string) => {
+  const proof = randomBytes(32).toString('base64url');
+  return passkeyIdentity.run({ id, passkeyId, proof }, () =>
+    signIn('passkey', { proof, redirect: false, redirectTo: PATH_ROOT }));
 };
 
 // The form verifies the password before deciding whether to send a code.

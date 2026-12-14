@@ -170,6 +170,15 @@ const routeAuthorization = (
 const googleCallback = (
   jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig
 ).callbacks!.signIn!;
+
+it('does not let a direct credentials callback impersonate a verified passkey sign-in', async () => {
+  const providers = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).providers;
+  const passkey = providers.find(provider => typeof provider === 'object' && provider.id === 'passkey') as unknown as {
+    authorize: (credentials: {proof:string},request:Request) => Promise<unknown>
+  };
+  expect(passkey).toBeDefined();
+  await expect(passkey.authorize({proof:'made-up-public-proof'},new Request('https://panel.example/api/auth/callback/passkey'))).resolves.toBeNull();
+});
 const originalResponseRedirect = Object.getOwnPropertyDescriptor(
   Response, 'redirect',
 );

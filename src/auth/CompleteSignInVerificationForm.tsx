@@ -12,17 +12,20 @@ import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
 import { FieldGroup } from '@/components/ui/field';
 import VerificationSignOut from './VerificationSignOut';
 import { useAppText } from '@/i18n/state/client';
+import PasskeySignInButton from './PasskeySignInButton';
 
-export default function CompleteSignInVerificationForm({ defaultMethod, availableMethods, callbackUrl }: {
+export default function CompleteSignInVerificationForm({ defaultMethod, availableMethods, callbackUrl, hasPasskeys = false }: {
   defaultMethod: TwoFactorMethod;
   availableMethods: TwoFactorMethod[];
   callbackUrl?: string;
+  hasPasskeys?: boolean;
 }) {
   const appText = useAppText();
   const formRef = useRef<HTMLFormElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const initialized = useRef(false);
   const [code, setCode] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(defaultMethod);
   const resendRequested = useRef(false);
   const [response, action, pending] = useActionState(completePendingSignInVerificationAction, undefined);
@@ -32,7 +35,7 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   const error = state?.error ?? (response && response !== KEY_CREDENTIALS_SUCCESS && !state ? response : undefined);
 
   function selectMethod(next: TwoFactorMethod) {
-    if (pending) return;
+    if (pending || passkeyBusy) return;
     setSelectedMethod(next);
     setCode('');
     resendRequested.current = false;
@@ -70,12 +73,12 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
       <FieldGroup>
         {callbackUrl && <input type="hidden" name="callbackUrl" value={callbackUrl} />}
         {error && <ErrorNote>{error}</ErrorNote>}
-        <AuthVerificationMethodPicker method={method} availableMethods={methods} onChange={selectMethod} disabled={pending}>
+        <AuthVerificationMethodPicker method={method} availableMethods={methods} onChange={selectMethod} disabled={pending || passkeyBusy}>
           <FieldGroup>
             <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode} inputRef={codeRef}
-              value={code} onChange={setCode} disabled={pending} />
-            <AuthSubmitButton disabled={pending || code.length !== 6}>Verify and continue</AuthSubmitButton>
-            {method !== 'authenticator' && <AuthSubmitButton variant="ghost" name="intent" value="resend-2fa" disabled={pending}
+              value={code} onChange={setCode} disabled={pending || passkeyBusy} />
+            <AuthSubmitButton disabled={pending || passkeyBusy || code.length !== 6}>Verify and continue</AuthSubmitButton>
+            {method !== 'authenticator' && <AuthSubmitButton variant="ghost" name="intent" value="resend-2fa" disabled={pending || passkeyBusy}
               onClick={() => { resendRequested.current = true; }}>
               <RotateCw data-icon="inline-start" />{appText.auth.resendCode}
             </AuthSubmitButton>}
@@ -83,6 +86,7 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
         </AuthVerificationMethodPicker>
       </FieldGroup>
     </form>
-    <VerificationSignOut disabled={pending} />
+    {hasPasskeys && <PasskeySignInButton disabled={pending} onBusyChange={setPasskeyBusy} />}
+    <VerificationSignOut disabled={pending || passkeyBusy} />
   </AuthEntryLayout>;
 }

@@ -32,6 +32,12 @@ export default async function VerifyLoginPage({
   const defaultMethod: TwoFactorMethod = authenticator
     ? 'authenticator'
     : 'email';
+  const userId = session.user.id;
+  const hasPasskeys = await Promise.all([import('@/auth/passkeys'),import('@/auth/passkey-http')])
+    .then(async ([{ getUserPasskeys },{ passkeyConfiguration }]) => {
+      const rpId = passkeyConfiguration().rpId;
+      return (await getUserPasskeys(userId)).some(key => key.rpId === rpId);
+    }).catch(() => false);
 
   return (
     <AuthPageShell className="auth-entry-page">
@@ -39,6 +45,7 @@ export default async function VerifyLoginPage({
         defaultMethod={defaultMethod}
         availableMethods={availableMethods}
         callbackUrl={callbackUrl}
+        hasPasskeys={hasPasskeys}
       />
     </AuthPageShell>
   );
