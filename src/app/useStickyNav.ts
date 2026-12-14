@@ -17,14 +17,51 @@ export default function useStickyNav(
     let directionAnchor = 0;
     let scrollingDown = true;
     let previousState = INITIAL_NAV_STATE;
+    let touchY: number | undefined;
+    let inputDown: boolean | undefined;
+    let inputAt = -Infinity;
+    let lastScrollAt = -Infinity;
+    let viewportHeight = window.innerHeight;
+    let visualHeight = window.visualViewport?.height;
+
+    const rememberDirection = (down: boolean) => { inputDown = down; inputAt = performance.now(); };
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY;
+      inputDown = undefined;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const next = event.touches[0]?.clientY;
+      if (next === undefined || touchY === undefined || Math.abs(next - touchY) < 2) return;
+      rememberDirection(next < touchY);
+      touchY = next;
+    };
+    const onTouchEnd = () => { touchY = undefined; };
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && event.deltaY && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) rememberDirection(event.deltaY > 0);
+    };
+    const onPointerDown = () => { inputDown = undefined; };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+          (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]'))) return;
+      if (['ArrowDown','PageDown','End'].includes(event.key) || (event.key === ' ' && !event.shiftKey)) rememberDirection(true);
+      else if (['ArrowUp','PageUp','Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) rememberDirection(false);
+    };
 
     function updateNav(trackDirection = true) {
       // Overscroll bounce must not look like a deliberate reversal.
       const scrollY = Math.max(0, window.scrollY);
       if (scrollY !== previousY) {
+        const now = performance.now();
+        // A fling can include backwards positions from scroll anchoring or
+        // browser chrome changes. Preserve its input direction until momentum
+        // stops; a new touch/wheel/key input immediately supplies a reversal.
+        const hasGestureDirection = inputDown !== undefined &&
+          (now - inputAt < 200 || now - lastScrollAt < 160);
+        const oppositeToGesture = hasGestureDirection && (scrollY > previousY) !== inputDown;
+        const viewportChanged = viewportHeight !== window.innerHeight || visualHeight !== window.visualViewport?.height;
         // A decreasing position can be the browser clamping the bottom after
         // a resize. Normal downward scrolling needs no document layout read.
-        const layoutAdjustment = !trackDirection ||
+        const layoutAdjustment = !trackDirection || oppositeToGesture || viewportChanged ||
           document.documentElement.dataset.gridModeSwitching === 'true' ||
           document.documentElement.dataset.mediaScrollRestoring === 'true' ||
           (scrollY < previousY && previousY >
@@ -45,11 +82,18 @@ export default function useStickyNav(
           }
         }
         previousY = scrollY;
+        if (trackDirection) lastScrollAt = now;
       }
+      viewportHeight = window.innerHeight;
+      visualHeight = window.visualViewport?.height;
       if (scrollY === 0) { scrollingDown = true; directionAnchor = 0; }
       const sticky = scrollY > 0 && (scrollY > navHeight || !scrollingDown);
       const hidden = sticky && scrollingDown;
-      const animate = sticky && (scrollY > navHeight * 2 || !scrollingDown);
+      // A fast first scroll can jump beyond the entire header in one frame.
+      // Start that new sticky header off-screen immediately; transitioning
+      // from its old in-flow position would briefly bring it back into view.
+      const animate = sticky && previousState.sticky &&
+        (scrollY > navHeight * 2 || !scrollingDown);
       if (previousState.sticky === sticky && previousState.hidden === hidden &&
         previousState.animate === animate) { return; }
       previousState = { sticky, hidden, animate };
@@ -68,6 +112,7 @@ export default function useStickyNav(
     };
     const resizeObserver = typeof ResizeObserver === 'undefined'
       ? undefined : new ResizeObserver(onResize);
+    resizeObserver?.observe(document.documentElement);
     const onScroll = () => {
       if (ref.current !== nav) { onResize(); }
       else { updateNav(); }
@@ -76,10 +121,26 @@ export default function useStickyNav(
     onResize();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       resizeObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [ref]);
 

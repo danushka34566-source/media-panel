@@ -57,6 +57,20 @@ describe('sticky navigation while scrolling', () => {
     expect(result.current.isNavVisible).toBe(false);
   });
 
+  it('hides immediately when a first fast scroll jumps beyond the header', () => {
+    const { result, scrollTo } = setup();
+    fireEvent.wheel(window, { deltaY: 800 });
+    scrollTo(800);
+    expect(result.current.isNavVisible).toBe(false);
+    expect(result.current.classNameStickyNav).not.toContain('transition-transform');
+    scrollTo(840);
+    expect(result.current.classNameStickyNav).toContain('transition-transform');
+    fireEvent.wheel(window, { deltaY: -80 });
+    scrollTo(800);
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyNav).toContain('transition-transform');
+  });
+
   it('does not reveal for grid layout restoration, resize or retained pointer focus', () => {
     const { result, scrollTo } = setup();
     scrollTo(500);
@@ -82,5 +96,19 @@ describe('sticky navigation while scrolling', () => {
 
     expect(result.current.isNavVisible).toBe(false);
     expect(result.current.classNameStickyContainer).toContain('sticky');
+  });
+
+  it.each(['touch','wheel'])('does not flash during a fast %s fling with an intermediate backward scroll adjustment', input => {
+    const { result, scrollTo } = setup();
+    if(input==='touch'){
+      fireEvent.touchStart(window,{touches:[{clientY:700}]});
+      fireEvent.touchMove(window,{touches:[{clientY:250}]});
+    }else fireEvent.wheel(window,{deltaY:900});
+    scrollTo(400);expect(result.current.isNavVisible).toBe(false);
+    scrollTo(374);expect(result.current.isNavVisible).toBe(false);
+    scrollTo(750);expect(result.current.isNavVisible).toBe(false);
+    if(input==='touch')fireEvent.touchMove(window,{touches:[{clientY:300}]});
+    else fireEvent.wheel(window,{deltaY:-80});
+    scrollTo(730);expect(result.current.isNavVisible).toBe(true);
   });
 });
