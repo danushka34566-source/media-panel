@@ -73,6 +73,10 @@ export default function SignInForm({
   const [password, setPassword] = useState('');
   const [passwordStep, setPasswordStep] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
+  const passkeyButtonRef = useRef<HTMLButtonElement>(null);
+  const automaticPasskey = useRef(false);
+  const attemptedAutomaticPasskey = useRef(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorChallenge, setTwoFactorChallenge] =
     useState<ReturnType<typeof parseTwoFactorResponse>>();
@@ -144,6 +148,11 @@ export default function SignInForm({
   const codeSent = twoFactorState?.state === KEY_2FA_CODE_SENT &&
     twoFactorState.preferred === twoFactorMethod;
   const showCode = needsTwoFactor;
+  useEffect(() => {
+    if (isActionPending || !twoFactorState?.hasPasskeys || attemptedAutomaticPasskey.current || !passkeyButtonRef.current) return;
+    attemptedAutomaticPasskey.current = true;automaticPasskey.current = true;
+    passkeyButtonRef.current.click();
+  }, [isActionPending, twoFactorState?.hasPasskeys]);
   function selectVerificationMethod(method: TwoFactorMethod) {
     if (isActionPending || passkeyBusy) return;
     setSelectedTwoFactorMethod(method);
@@ -166,7 +175,7 @@ export default function SignInForm({
     ? appText.auth.newSmsCodeSent
     : appText.auth.newEmailCodeSent;
   const signInError = latestTwoFactorChallenge?.error ?? (
-    response && response !== KEY_CREDENTIALS_SUCCESS &&
+    typeof response === 'string' && response !== KEY_CREDENTIALS_SUCCESS &&
     !latestTwoFactorChallenge
       ? response === KEY_CREDENTIALS_SIGN_IN_ERROR
         ? needsTwoFactor
@@ -177,14 +186,14 @@ export default function SignInForm({
   );
 
   useEffect(() => {
-    if (needsTwoFactor && showCode) {
+    if (needsTwoFactor && showCode && !passkeyBusy && !automaticPasskey.current) {
       const timeout = setTimeout(
         () => twoFactorCodeRef.current?.focus(),
         100,
       );
       return () => clearTimeout(timeout);
     }
-  }, [needsTwoFactor, showCode, twoFactorMethod]);
+  }, [needsTwoFactor, showCode, twoFactorMethod, passkeyBusy]);
 
   if (includeTitle) return <AuthEntryLayout className={className}
     title={needsTwoFactor ? appText.auth.verifyTitle : `Welcome to ${META_TITLE}`}
@@ -208,6 +217,7 @@ export default function SignInForm({
           <input type="hidden" name="email" value={email} />
           <input type="hidden" name="password" value={password} />
           <AuthVerificationMethodPicker method={twoFactorMethod} availableMethods={twoFactorMethods}
+            onPasskey={() => passkeyButtonRef.current?.click()}
             disabled={isActionPending || passkeyBusy} onChange={selectVerificationMethod}>
             <FieldGroup>
               {showCode && <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode}
@@ -226,35 +236,47 @@ export default function SignInForm({
           <Field>
             <FieldLabel htmlFor="password">{appText.auth.password}</FieldLabel>
             <Input ref={passwordRef} id="password" name="password" type="password" autoComplete="current-password"
-              value={password} onChange={event => setPassword(event.target.value)} readOnly={isActionPending || passkeyBusy} required />
+              value={password} onChange={event => setPassword(event.target.value)} readOnly={isActionPending || passkeyBusy || googlePending} required />
             <FieldDescription className="text-right">
               <LinkWithStatus href="/password-reset" className="underline underline-offset-4">{appText.auth.forgotPassword}</LinkWithStatus>
             </FieldDescription>
           </Field>
-          <AuthSubmitButton disabled={!isFormValid || passkeyBusy}>{appText.auth.signIn}</AuthSubmitButton>
+          <AuthSubmitButton disabled={!isFormValid || passkeyBusy || googlePending}>{appText.auth.signIn}</AuthSubmitButton>
         </> : <>
           <Field>
             <FieldLabel htmlFor="email">{appText.auth.email}</FieldLabel>
             <Input ref={emailRef} id="email" name="email" type="text" autoComplete="username" autoCapitalize="none"
-              placeholder="m@example.com" value={email} onChange={event => setEmail(event.target.value)} readOnly={passkeyBusy} required />
+              placeholder="m@example.com" value={email} onChange={event => setEmail(event.target.value)} readOnly={passkeyBusy || googlePending} required />
           </Field>
-          <Button type="submit" disabled={!email.trim() || passkeyBusy}>Continue</Button>
+          <Button type="submit" disabled={!email.trim() || passkeyBusy || googlePending}>Continue</Button>
         </>}
       </FieldGroup>
     </form>
-    <PasskeySignInButton disabled={isActionPending} onBusyChange={setPasskeyBusy} />
-    {needsTwoFactor && <VerificationSignOut disabled={isActionPending || passkeyBusy} />}
-    {!needsTwoFactor && googleSignInEnabled && <>
-      <FieldSeparator>{appText.auth.or}</FieldSeparator>
-      <form action={signInWithGoogleAction}>
+    {!needsTwoFactor && <FieldSeparator>{appText.auth.or}</FieldSeparator>}
+    <FieldGroup data-auth-providers>
+      {!needsTwoFactor && googleSignInEnabled && <form action={signInWithGoogleAction}>
         {shouldRedirect && <input type="hidden" name={KEY_CALLBACK_URL} value={callbackPath} />}
         <Field>
-          <AuthSubmitButton variant="outline" disabled={passkeyBusy} onFocus={prepareGoogleSignInConnection} onPointerEnter={prepareGoogleSignInConnection}>
+          <AuthSubmitButton variant="outline" disabled={passkeyBusy || isActionPending} onPendingChange={setGooglePending} onFocus={prepareGoogleSignInConnection} onPointerEnter={prepareGoogleSignInConnection}>
             <FcGoogle data-icon="inline-start" />{appText.auth.continueWithGoogle}
           </AuthSubmitButton>
         </Field>
-      </form>
-    </>}
+      </form>}
+      <PasskeySignInButton disabled={isActionPending || googlePending} onBusyChange={setPasskeyBusy}
+        buttonRef={passkeyButtonRef} expectedIdentifier={needsTwoFactor ? email.trim() : undefined}
+        shouldRedirect={shouldRedirect} onFailure={() => {
+          if (!automaticPasskey.current) return false;
+          automaticPasskey.current = false;
+          const fallback = twoFactorMethods.includes('authenticator') ? 'authenticator' : 'email';
+          setSelectedTwoFactorMethod(fallback);setTwoFactorCode('');
+          if (fallback === 'email' && formRef.current) {
+            const data = new FormData(formRef.current);data.set('twoFactorMethod',fallback);data.delete('twoFactorCode');data.set('intent','resend-2fa');
+            startTransition(() => action(data));
+          }
+          return true;
+        }} />
+    </FieldGroup>
+    {needsTwoFactor && <VerificationSignOut disabled={isActionPending || passkeyBusy} />}
   </AuthEntryLayout>;
 
   return (

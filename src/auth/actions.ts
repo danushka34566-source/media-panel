@@ -25,6 +25,7 @@ import {
   SIGNUP_VERIFICATION_REQUESTED,
   buildTwoFactorResponse,
   type TwoFactorMethod,
+  type TwoFactorChallenge,
 } from '.';
 import {
   createUser,
@@ -164,7 +165,7 @@ const sendLoginCode = async (
 };
 
 export const signInAction = async (
-  _prevState: string | undefined,
+  _prevState: string | TwoFactorChallenge | undefined,
   formData: FormData,
 ) => {
   try {
@@ -196,6 +197,14 @@ export const signInAction = async (
         requestedTwoFactorMethod || preferred
       ) as TwoFactorMethod;
       if (!twoFactorCode) {
+        if (!requestedTwoFactorMethod && !shouldResendTwoFactorCode) {
+          const hasPasskeys = await Promise.all([import('./passkeys'),import('./passkey-http')])
+            .then(async ([{ getUserPasskeys },{ passkeyConfiguration }]) => {
+              const rpId = passkeyConfiguration().rpId;
+              return (await getUserPasskeys(dbUser.id)).some(key => key.rpId === rpId);
+            }).catch(() => false);
+          if (hasPasskeys) return { state: KEY_2FA_REQUIRED, preferred, available, hasPasskeys: true } satisfies TwoFactorChallenge;
+        }
         if (twoFactorMethod === 'sms' || twoFactorMethod === 'email') {
           return sendLoginCode(
             dbUser, twoFactorMethod, available,
@@ -548,7 +557,7 @@ export const signInWithGoogleAction = async (formData: FormData) => {
     formValue(formData, KEY_CALLBACK_URL),
   ) ?? PATH_ROOT;
   await clearGoogleAccountLink();
-  await signIn('google', { redirectTo: callbackUrl });
+  await signIn('google', { redirectTo: callbackUrl }, { prompt: 'select_account' });
 };
 
 export const setupWithGoogleAction = async (_prev: string | undefined, formData: FormData) => {
@@ -557,7 +566,7 @@ export const setupWithGoogleAction = async (_prev: string | undefined, formData:
   if (!await verifyPanelSetupCode(formValue(formData, 'setupCode'))) { return 'Check the setup code and try again'; }
   await beginGoogleSuperAdminSetup();
   try {
-    await signIn('google', { redirectTo: PATH_ROOT });
+    await signIn('google', { redirectTo: PATH_ROOT }, { prompt: 'select_account' });
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
     await clearGoogleSuperAdminSetup();
@@ -571,7 +580,7 @@ export const linkGoogleAccountAction = async () => {
   requireGoogleAuth();
   await beginGoogleAccountLink(user.id, user.email);
   try {
-    await signIn('google', { redirectTo: GOOGLE_LINK_CALLBACK });
+    await signIn('google', { redirectTo: GOOGLE_LINK_CALLBACK }, { prompt: 'select_account' });
   } catch (error) {
     if (!`${error}`.includes('NEXT_REDIRECT')) { await clearGoogleAccountLink(); }
     throw error;

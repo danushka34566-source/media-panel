@@ -17,6 +17,10 @@ export const SIGNUP_VERIFICATION_REQUESTED =
   'Wait a minute before requesting another.';
 
 export type TwoFactorMethod = 'authenticator' | 'email' | 'sms';
+export type TwoFactorChallenge = {
+  state: string; preferred: TwoFactorMethod; available: TwoFactorMethod[];
+  error?: string; hasPasskeys?: boolean;
+};
 
 export const buildTwoFactorResponse = (
   state: typeof KEY_2FA_REQUIRED |
@@ -27,7 +31,8 @@ export const buildTwoFactorResponse = (
   error?: string,
 ) => `${state}:${preferred}:${available.join(',')}${error ? `:${error}` : ''}`;
 
-export const parseTwoFactorResponse = (response?: string) => {
+export const parseTwoFactorResponse = (response?: string | TwoFactorChallenge): TwoFactorChallenge | undefined => {
+  if (response && typeof response !== 'string') return response;
   if (!response?.startsWith(`${KEY_2FA_REQUIRED}:`) &&
       !response?.startsWith(`${KEY_2FA_CODE_SENT}:`) &&
       !response?.startsWith(`${KEY_2FA_CODE_AVAILABLE}:`)) {

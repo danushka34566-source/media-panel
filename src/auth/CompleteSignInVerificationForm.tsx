@@ -23,7 +23,9 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   const appText = useAppText();
   const formRef = useRef<HTMLFormElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const passkeyButtonRef = useRef<HTMLButtonElement>(null);
   const initialized = useRef(false);
+  const automaticPasskey = useRef(false);
   const [code, setCode] = useState('');
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(defaultMethod);
@@ -50,12 +52,17 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
+    if (hasPasskeys && passkeyButtonRef.current) {
+      automaticPasskey.current = true;
+      passkeyButtonRef.current.click();
+      return;
+    }
     if (defaultMethod !== 'authenticator' && formRef.current) {
       const data = new FormData(formRef.current);
       data.set('intent', 'resend-2fa');
       startTransition(() => action(data));
     }
-  }, [action, defaultMethod]);
+  }, [action, defaultMethod, hasPasskeys]);
   useEffect(() => {
     if (pending || !resendRequested.current) return;
     if (state?.state === KEY_2FA_CODE_SENT) {
@@ -65,7 +72,7 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
     }
     resendRequested.current = false;
   }, [pending, state?.state]);
-  useEffect(() => { if (!pending) codeRef.current?.focus(); }, [pending, method]);
+  useEffect(() => { if (!pending && !passkeyBusy && !automaticPasskey.current) codeRef.current?.focus(); }, [pending, method, passkeyBusy]);
 
   return <AuthEntryLayout title={appText.auth.verifyTitle}
     description={method === 'authenticator' ? appText.auth.enterAuthenticatorCode : method === 'sms' ? appText.auth.enterSmsCode : appText.auth.enterEmailCode}>
@@ -73,7 +80,8 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
       <FieldGroup>
         {callbackUrl && <input type="hidden" name="callbackUrl" value={callbackUrl} />}
         {error && <ErrorNote>{error}</ErrorNote>}
-        <AuthVerificationMethodPicker method={method} availableMethods={methods} onChange={selectMethod} disabled={pending || passkeyBusy}>
+        <AuthVerificationMethodPicker method={method} availableMethods={methods} onChange={selectMethod}
+          onPasskey={hasPasskeys ? () => passkeyButtonRef.current?.click() : undefined} disabled={pending || passkeyBusy}>
           <FieldGroup>
             <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode} inputRef={codeRef}
               value={code} onChange={setCode} disabled={pending || passkeyBusy} />
@@ -86,7 +94,18 @@ export default function CompleteSignInVerificationForm({ defaultMethod, availabl
         </AuthVerificationMethodPicker>
       </FieldGroup>
     </form>
-    {hasPasskeys && <PasskeySignInButton disabled={pending} onBusyChange={setPasskeyBusy} />}
+    {hasPasskeys && <PasskeySignInButton buttonRef={passkeyButtonRef} disabled={pending} onBusyChange={setPasskeyBusy}
+      onFailure={() => {
+        if (!automaticPasskey.current) return false;
+        automaticPasskey.current = false;
+        const fallback = methods.includes('authenticator') ? 'authenticator' : 'email';
+        setSelectedMethod(fallback);setCode('');
+        if (fallback === 'email' && formRef.current) {
+          const data = new FormData(formRef.current);data.set('twoFactorMethod',fallback);data.delete('twoFactorCode');data.set('intent','resend-2fa');
+          startTransition(() => action(data));
+        }
+        return true;
+      }} />}
     <VerificationSignOut disabled={pending || passkeyBusy} />
   </AuthEntryLayout>;
 }

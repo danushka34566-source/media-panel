@@ -13,6 +13,7 @@ import {
   resendSignUpVerificationAction,
   saveProfileAction,
   signInAction,
+  signInWithGoogleAction,
   signOutAction,
 } from '@/auth/actions';
 import { isSessionAuthorized } from '@/auth/api';
@@ -22,6 +23,7 @@ import { VerificationCodeCooldownError } from '@/auth/login-verification';
 import AuthHomeLink from '@/auth/AuthHomeLink';
 import { Children, isValidElement } from 'react';
 import { clearGoogleAccountLink, getGoogleAccountLink } from '@/auth/google-link';
+import { getUserPasskeys } from '@/auth/passkeys';
 import {
   createSmsVerificationCode,
   createVerificationCode,
@@ -105,6 +107,8 @@ jest.mock('../src/auth/google-link', () => ({
 jest.mock('../src/auth/google-setup', () => ({
   isGoogleSuperAdminSetup: async () => false,
 }));
+jest.mock('../src/auth/passkeys', () => ({ getUserPasskeys: jest.fn(async () => []) }));
+jest.mock('../src/auth/passkey-http', () => ({ passkeyConfiguration: () => ({ rpId: 'panel.example' }) }));
 jest.mock('../src/auth/panel-setup-code', () => ({
   announcePanelSetupCode: jest.fn(),
   verifyPanelSetupCode: jest.fn(),
@@ -183,6 +187,16 @@ const originalResponseRedirect = Object.getOwnPropertyDescriptor(
   Response, 'redirect',
 );
 
+it.each(['/','/grid/shuffle','https://untrusted.example/'])('requests Google account selection and preserves a safe callback %s', async callback => {
+  const environment = jest.replaceProperty(process, 'env', { ...process.env, AUTH_GOOGLE_ID: 'fixture-client', AUTH_GOOGLE_SECRET: 'fixture-secret' });
+  try {
+    const form = new FormData();form.set('callbackUrl',callback);
+    await signInWithGoogleAction(form);
+    expect(mockSignIn).toHaveBeenCalledWith('google', { redirectTo: callback.startsWith('/') ? callback : '/' }, { prompt: 'select_account' });
+    expect(clearGoogleAccountLink).toHaveBeenCalledTimes(1);
+  } finally { environment.restore(); }
+});
+
 beforeAll(() => {
   Object.defineProperty(Response, 'redirect', {
     configurable: true,
@@ -204,6 +218,7 @@ afterAll(() => {
 beforeEach(() => {
   mockAuth.mockReset();
   mockSignIn.mockReset();
+  jest.mocked(getUserPasskeys).mockReset().mockResolvedValue([]);
   mockSignOut.mockReset().mockResolvedValue(undefined);
   mockCookieJar.getAll.mockReset().mockReturnValue([]);
   mockCookieJar.set.mockClear();
@@ -451,6 +466,18 @@ it('keeps SMS selectable after the initial email send fails', async () => {
     available: ['email', 'sms'],
     error: expect.stringContaining('choose another verification method'),
   });
+});
+
+it('checks registered passkeys only after a valid password requires verification, before sending email', async () => {
+  jest.mocked(verifyPassword).mockResolvedValue({ id: 'account', email: 'account@example.com', twoFactorEnabled: true } as AppUser);
+  jest.mocked(getUserPasskeys).mockResolvedValue([{ rpId: 'panel.example' }] as any);
+  const form = new FormData();form.set('email','account@example.com');form.set('password','TestPassword1');
+  expect(await signInAction(undefined,form)).toMatchObject({ state: KEY_2FA_REQUIRED, preferred: 'email', hasPasskeys: true });
+  expect(sendVerificationEmail).not.toHaveBeenCalled();
+  form.set('twoFactorMethod','email');form.set('intent','resend-2fa');
+  expect(parseTwoFactorResponse(await signInAction(undefined,form))?.state).toBe(KEY_2FA_CODE_SENT);
+  expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
+  expect(getUserPasskeys).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])('checks the password once while Auth.js still verifies a supplied second factor: %s', async twoFactorEnabled => {

@@ -19,3 +19,11 @@ export function passkeyErrorMessage(error: unknown) {
   return 'Could not complete this passkey request. Please try again.';
 }
 export const canUsePasskeys = () => window.isSecureContext && Boolean(window.PublicKeyCredential && navigator.credentials?.get);
+
+export function openPasskeyHome() {
+  // The HTTP verification endpoint sets the session cookie outside a Next
+  // Server Action. Start one authenticated document request instead of racing
+  // replace/refresh against a prefetched anonymous route and auth effects.
+  // This is a navigation, not a browser reload, so shuffle stays unchanged.
+  window.location.replace('/');
+}
