@@ -107,26 +107,41 @@ it('prioritizes passkey after a verified password challenge, then falls back onc
   await waitFor(() => expect(signInAction).toHaveBeenCalledTimes(2));
   expect(startAuthentication).toHaveBeenCalledTimes(1);
   expect(jest.mocked(signInAction).mock.calls[1][1].get('twoFactorMethod')).toBe('email');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
+  expect(screen.getByRole('button', { name: 'Passkey' }).hasAttribute('disabled')).toBe(false);
+  expect(screen.getByRole('button', { name: 'Authenticator app' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: 'Mobile (SMS)' }).hasAttribute('disabled')).toBe(true);
 });
 
 it('verifies the same entered account when passkey replaces password/email verification', async () => {
-  jest.mocked(signInAction).mockResolvedValue(buildTwoFactorResponse(KEY_2FA_REQUIRED,'authenticator',['authenticator','email']));
+  jest.mocked(startAuthentication).mockRejectedValueOnce(new DOMException('cancelled','NotAllowedError'));
+  jest.mocked(signInAction).mockResolvedValue({ state: KEY_2FA_REQUIRED, preferred: 'authenticator', available: ['authenticator','email'], hasPasskeys: true });
   render(<SignInForm />);
   fireEvent.change(screen.getByLabelText('Email or Username'), { target: { value: 'sam' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Password123' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'View other verification methods' }));
+  await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
   fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
   await waitFor(() => expect(openPasskeyHome).toHaveBeenCalledTimes(1));
-  expect(passkeyRequest).toHaveBeenNthCalledWith(2,'authentication/verification','POST',{ challengeId: 'challenge-id', response: credential, identifier: 'sam' });
+  expect(passkeyRequest).toHaveBeenLastCalledWith('authentication/verification','POST',{ challengeId: 'challenge-id', response: credential, identifier: 'sam' });
   expect(signInAction).toHaveBeenCalledTimes(1);
 });
 
-it('does not offer a verification passkey for an account without registered keys', () => {
+it('shows every verification option while preventing unconfigured methods from being selected', () => {
   render(<CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={['authenticator','email']} />);
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
-  expect(screen.queryByRole('button', { name: 'Passkey' })).toBeNull();
+  expect(screen.getAllByRole('button').filter(button => button.closest('[aria-label="Verification methods"]')).map(button => button.getAttribute('aria-label')))
+    .toEqual(['Passkey','Authenticator app','Email','Mobile (SMS)']);
+  for (const name of ['Passkey','Mobile (SMS)']) {
+    const button = screen.getByRole('button', { name });
+    expect(button.hasAttribute('disabled')).toBe(true);fireEvent.click(button);
+  }
+  expect(startAuthentication).not.toHaveBeenCalled();
+  expect(completePendingSignInVerificationAction).not.toHaveBeenCalled();
 });
 
 it('keeps the button visible and explains unsupported devices only after selection', () => {

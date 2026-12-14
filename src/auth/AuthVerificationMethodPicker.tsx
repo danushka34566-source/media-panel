@@ -8,10 +8,12 @@ import { Button } from '@/components/ui/button';
 import type { TwoFactorMethod } from '.';
 
 const methods = {
+  passkey: { title: 'Passkey', Icon: Fingerprint },
   authenticator: { title: 'Authenticator app', Icon: ShieldCheck },
   email: { title: 'Email', Icon: Mail },
-  sms: { title: 'Text message', Icon: Smartphone },
+  sms: { title: 'Mobile (SMS)', Icon: Smartphone },
 };
+const methodOrder = ['passkey', 'authenticator', 'email', 'sms'] as const;
 
 export default function AuthVerificationMethodPicker({
   name = 'twoFactorMethod', method, availableMethods, onChange, onPasskey, children, disabled,
@@ -26,37 +28,37 @@ export default function AuthVerificationMethodPicker({
 }) {
   const [showMethods, setShowMethods] = useState(false);
   const { pending } = useFormStatus();
-  const hasAlternatives = availableMethods.length + (onPasskey ? 1 : 0) > 1;
   return <>
     <input type="hidden" name={name} value={method} />
-    {showMethods && hasAlternatives ? <div className="flex flex-col gap-4">
+    {showMethods ? <div className="flex flex-col gap-4">
       <p className="text-center text-sm text-muted-foreground">Choose how to verify</p>
       <ToggleGroup orientation="vertical" variant="primary" value={[method]} multiple={false}
         disabled={pending || disabled} aria-label="Verification methods" className="auth-method-options w-full"
         onValueChange={values => {
+          if (pending || disabled) return;
           const next = values[0] as TwoFactorMethod | undefined;
           if (values[0] === 'passkey' && onPasskey) { setShowMethods(false);onPasskey();return; }
           if (next && next !== method && availableMethods.includes(next)) { onChange(next); setShowMethods(false); }
         }}>
-        {availableMethods.map(option => {
+        {methodOrder.map(option => {
           const { title, Icon } = methods[option];
+          const available = option === 'passkey' ? Boolean(onPasskey) : availableMethods.includes(option);
           return <ToggleGroupItem key={option} value={option} className="auth-method-option" aria-label={title}
+            disabled={pending || disabled || !available} title={!available ? 'Not set up for this account' : undefined}
             onClick={() => {
-              if (option === method) { onChange(option); setShowMethods(false); }
+              if (available && !pending && !disabled && option === method) { onChange(option); setShowMethods(false); }
             }}>
             <Icon aria-hidden="true" data-icon="inline-start" />
             <span>{title}</span>
             {method === option && <Check aria-hidden="true" />}
           </ToggleGroupItem>;
         })}
-        {onPasskey && <ToggleGroupItem value="passkey" className="auth-method-option" aria-label="Passkey">
-          <Fingerprint aria-hidden="true" data-icon="inline-start" /><span>Passkey</span>
-        </ToggleGroupItem>}
       </ToggleGroup>
+      {(!onPasskey || availableMethods.length < 3) && <p className="text-center text-xs text-muted-foreground">Unavailable methods need to be set up in your profile.</p>}
     </div> : <>
       {children}
-      {hasAlternatives && <Button variant="link" type="button" disabled={pending || disabled}
-        className="auth-method-link mx-auto flex" onClick={() => setShowMethods(true)}>View other verification methods</Button>}
+      <Button variant="link" type="button" disabled={pending || disabled}
+        className="auth-method-link mx-auto flex" onClick={() => setShowMethods(true)}>View other verification methods</Button>
     </>}
   </>;
 }

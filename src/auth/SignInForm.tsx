@@ -126,7 +126,9 @@ export default function SignInForm({
     if (latestTwoFactorChallenge) {
       // Preserve the verification screen when a submitted code is invalid.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTwoFactorChallenge(latestTwoFactorChallenge);
+      setTwoFactorChallenge(previous => ({ ...latestTwoFactorChallenge,
+        hasPasskeys: latestTwoFactorChallenge.hasPasskeys ?? previous?.hasPasskeys,
+      }));
     }
   }, [latestTwoFactorChallenge]);
 
@@ -217,7 +219,7 @@ export default function SignInForm({
           <input type="hidden" name="email" value={email} />
           <input type="hidden" name="password" value={password} />
           <AuthVerificationMethodPicker method={twoFactorMethod} availableMethods={twoFactorMethods}
-            onPasskey={() => passkeyButtonRef.current?.click()}
+            onPasskey={twoFactorState?.hasPasskeys || twoFactorChallenge?.hasPasskeys ? () => passkeyButtonRef.current?.click() : undefined}
             disabled={isActionPending || passkeyBusy} onChange={selectVerificationMethod}>
             <FieldGroup>
               {showCode && <AuthCodeField id="twoFactorCode" label={appText.auth.verificationCode}

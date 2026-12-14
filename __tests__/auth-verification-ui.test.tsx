@@ -28,7 +28,7 @@ it('automatically requests email once in StrictMode and sends immediately when S
   expect(pendingAction.mock.calls[0][1].get('callbackUrl')).toBe('/panels');
   await waitFor(() => expect(screen.getByRole('button', { name: 'View other verification methods' }).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Text message' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mobile (SMS)' }));
   await waitFor(() => expect(pendingAction).toHaveBeenCalledTimes(2));
   expect(pendingAction.mock.calls[1][1].get('twoFactorMethod')).toBe('sms');
   expect(pendingAction.mock.calls[1][1].get('intent')).toBe('resend-2fa');
@@ -92,7 +92,7 @@ it('can select the current authenticator again without a back control or a deliv
   fireEvent.click(screen.getByRole('button', { name: 'View other verification methods' }));
   expect(screen.queryByRole('button', { name: 'Back to verification' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
-  for (const name of ['Authenticator app', 'Email', 'Text message']) expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(false);
+  for (const name of ['Authenticator app', 'Email', 'Mobile (SMS)']) expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Authenticator app' }));
   expect(screen.getByLabelText(/^Verification code$/i)).toBeTruthy();
   expect(pendingAction).not.toHaveBeenCalled();
