@@ -30,7 +30,7 @@ beforeEach(() => {
 
 it('keeps the manual passkey button with Google and makes no background authentication requests', async () => {
   render(<SignInForm googleSignInEnabled />);
-  const button = screen.getByRole('button', { name: 'Continue with a passkey' });
+  const button = screen.getByRole('button', { name: 'Continue with passkey' });
   expect(button.closest('[data-auth-providers]')?.contains(screen.getByRole('button', { name: 'Continue with Google' }))).toBe(true);
   expect(button.closest('form')).toBeNull();
   expect(screen.getByLabelText('Email or Username').getAttribute('autocomplete')).toBe('username');
@@ -40,7 +40,7 @@ it('keeps the manual passkey button with Google and makes no background authenti
 
 it('starts only on a click and uses a fresh home navigation without competing router/cache operations', async () => {
   render(<PasskeySignInButton />);
-  fireEvent.click(screen.getByRole('button', { name: 'Continue with a passkey' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue with passkey' }));
   await waitFor(() => expect(openPasskeyHome).toHaveBeenCalledTimes(1));
   expect(startAuthentication).toHaveBeenCalledWith({ optionsJSON: options });
   expect(passkeyRequest).toHaveBeenNthCalledWith(2,'authentication/verification','POST',{ challengeId: 'challenge-id', response: credential });
@@ -51,7 +51,7 @@ it('locks competing sign-in buttons and shows only the selected spinner during a
   let finish!: (value: typeof credential) => void;
   jest.mocked(startAuthentication).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   const { container } = render(<SignInForm googleSignInEnabled />);
-  const button = screen.getByRole('button', { name: 'Continue with a passkey' });
+  const button = screen.getByRole('button', { name: 'Continue with passkey' });
   fireEvent.click(button);fireEvent.click(button);
   await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button', { name: 'Continue with Google' }).hasAttribute('disabled')).toBe(true);
@@ -76,7 +76,7 @@ it('tries a registered verification passkey once in StrictMode and quietly falls
   jest.mocked(startAuthentication).mockRejectedValue(new DOMException('cancelled','NotAllowedError'));
   render(<StrictMode><CompleteSignInVerificationForm defaultMethod="authenticator" availableMethods={['authenticator','email']} hasPasskeys /></StrictMode>);
   await waitFor(() => expect(startAuthentication).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue with a passkey' }).hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue with passkey' }).hasAttribute('disabled')).toBe(false));
   expect(completePendingSignInVerificationAction).not.toHaveBeenCalled();
   expect(screen.queryByText('No passkey was used. Try again or choose another sign-in method.')).toBeNull();
   expect(screen.getByLabelText(/^Verification code$/i)).toBeTruthy();
@@ -146,7 +146,7 @@ it('shows only configured verification methods', () => {
 it('keeps the button visible and explains unsupported devices only after selection', () => {
   jest.mocked(canUsePasskeys).mockReturnValue(false);
   render(<PasskeySignInButton />);
-  const button = screen.getByRole('button', { name: 'Continue with a passkey' });
+  const button = screen.getByRole('button', { name: 'Continue with passkey' });
   expect(canUsePasskeys).not.toHaveBeenCalled();fireEvent.click(button);
   expect(screen.getByText(/Passkeys need a supported browser/)).toBeTruthy();
   expect(startAuthentication).not.toHaveBeenCalled();expect(openPasskeyHome).not.toHaveBeenCalled();
@@ -155,7 +155,7 @@ it('keeps the button visible and explains unsupported devices only after selecti
 it('leaves other methods usable when a native passkey prompt is cancelled', async () => {
   jest.mocked(startAuthentication).mockRejectedValue(new DOMException('cancelled','NotAllowedError'));
   render(<SignInForm googleSignInEnabled />);
-  fireEvent.click(screen.getByRole('button', { name: 'Continue with a passkey' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue with passkey' }));
   await screen.findByText('No passkey was used. Try again or choose another sign-in method.');
   expect(screen.getByRole('button', { name: 'Continue with Google' }).hasAttribute('disabled')).toBe(false);
   expect(openPasskeyHome).not.toHaveBeenCalled();
@@ -163,7 +163,7 @@ it('leaves other methods usable when a native passkey prompt is cancelled', asyn
 
 it('keeps an embedded sign-in on its current page and refreshes its account state', async () => {
   render(<PasskeySignInButton shouldRedirect={false} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Continue with a passkey' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue with passkey' }));
   await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
   expect(openPasskeyHome).not.toHaveBeenCalled();
 });

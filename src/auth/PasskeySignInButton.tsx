@@ -42,7 +42,7 @@ export default function PasskeySignInButton({ disabled, onBusyChange, shouldRedi
         finally { active.current = false;setBusy(false);onBusyChange?.(false); }
       }}>
       {busy ? <Spinner size={14} /> : <Fingerprint data-icon="inline-start" />}
-      Continue with a passkey
+      Continue with passkey
     </Button>
     {error && <ErrorNote>{error}</ErrorNote>}
   </div>;

@@ -255,7 +255,7 @@ export default function SignInForm({
       </FieldGroup>
     </form>
     {!needsTwoFactor && <FieldSeparator>{appText.auth.or}</FieldSeparator>}
-    <FieldGroup data-auth-providers>
+    <FieldGroup data-auth-providers className="gap-2">
       {!needsTwoFactor && googleSignInEnabled && <form action={signInWithGoogleAction}>
         {shouldRedirect && <input type="hidden" name={KEY_CALLBACK_URL} value={callbackPath} />}
         <Field>
