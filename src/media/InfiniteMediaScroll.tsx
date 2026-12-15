@@ -227,7 +227,7 @@ export type RevalidateMedia = (
 ) => Promise<any>;
 
 const addStorageUrl = (seen: Set<string>, photo: Media) => {
-  const url = photo.url.toLowerCase();
+  const url = photo.url;
   if (seen.has(url)) { return false; }
   seen.add(url);
   return true;
@@ -312,7 +312,7 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
   if (!prefix) { initial.forEach(append); }
   for (let index = prefix?.pages.length ?? 0; index < pages.length; index++) {
     for (const photo of pages[index].photos) {
-      const url = photo.url.toLowerCase();
+      const url = photo.url;
       if (storageUrls.has(url)) { continue; }
       if (storageUrls === prefix?.storageUrls) { storageUrls = new Set(storageUrls); }
       storageUrls.add(url);

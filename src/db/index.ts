@@ -5,21 +5,24 @@ import { Lens } from '@/lens';
 import { isShuffleSeed, type SortBy } from '@/media/sort';
 import { USER_DEFAULT_SORT_BY } from '@/app/config';
 import { Album } from '@/album';
+import { literalSearchPatterns } from '@/utility/search';
 
 export const GENERATE_STATIC_PARAMS_LIMIT = 1000;
 export const MEDIA_DEFAULT_LIMIT = 100;
 
 // These must mirror utility/string.ts parameterization
-const CHARACTERS_TO_REMOVE = [',', '/'];
-const CHARACTERS_TO_REPLACE = ['+', '&', '|', ':', '_', ' '];
+const CHARACTERS_TO_REMOVE = [
+  "'", '"', '!', '@', '#', '$', '%', '^', '*', '(', ')', '=',
+  '[', ']', '{', '}', ';', ':', '/', '?', ',', '<', '>', '\\', '`', '~',
+].join('');
 
 const parameterizeForDb = (field: string) =>
-  `REGEXP_REPLACE(
+  `TRANSLATE(
     REGEXP_REPLACE(
       LOWER(TRIM(${field})),
-      '[${CHARACTERS_TO_REMOVE.join('')}]', '', 'g'
+      '[[:space:]_–—+&|]', '-', 'g'
     ),
-    '[${CHARACTERS_TO_REPLACE.join('')}]', '-', 'g'
+    $remove$${CHARACTERS_TO_REMOVE}$remove$, ''
   )`;
 
 const buildSearchDocument = () =>
@@ -136,11 +139,7 @@ export const getWheresFromOptions = (
     wheresValues.push(updatedBefore.toISOString());
   }
   if (query) {
-    const searchPatterns = query
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(term => `%${term}%`);
+    const searchPatterns = literalSearchPatterns(query);
     if (searchPatterns.length > 0) {
       // Match every word without requiring one exact contiguous phrase. A
       // single text-array parameter keeps placeholder generation stable for
@@ -190,7 +189,7 @@ export const getWheresFromOptions = (
   if (lens?.model) {
     wheres.push(`${parameterizeForDb('lens_model')}=$${valuesIndex++}`);
     // Ensure unique queries for lenses missing makes
-    if (!lens.make) { wheres.push('lens_make IS NULL'); }
+    if (!lens.make) { wheres.push("NULLIF(btrim(lens_make), '') IS NULL"); }
     wheresValues.push(parameterize(lens.model));
   }
   if (album) {
@@ -226,8 +225,8 @@ export const getWheresFromOptions = (
     wheresValues.push(performer);
   }
   if (contentType) {
-    wheres.push(`COALESCE(content_type::text, '') ILIKE $${valuesIndex++}`);
-    wheresValues.push(`%${contentType}%`);
+    wheres.push(`$${valuesIndex++}=ANY(content_type)`);
+    wheresValues.push(contentType);
   }
 
   return {

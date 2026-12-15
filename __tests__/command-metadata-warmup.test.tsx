@@ -21,6 +21,22 @@ beforeEach(() => {
 
 afterEach(() => { jest.useRealTimers(); });
 
+it('refreshes an aged filter snapshot on open without retaining the resolved request forever',async()=>{
+  const load=jest.mocked(getCommandKDataAction);
+  load.mockResolvedValueOnce({footer:'Old metadata'} as CommandKData).mockResolvedValueOnce({footer:'New metadata'} as CommandKData);
+  const view=render(<DeferredCommandK />);
+  await act(async()=>{jest.advanceTimersByTime(1200);});
+  expect(view.getByTestId('command-panel').textContent).toBe('Old metadata');
+  mockIsOpen=true;view.rerender(<DeferredCommandK />);await act(async()=>{});
+  expect(load).toHaveBeenCalledTimes(1);
+  mockIsOpen=false;view.rerender(<DeferredCommandK />);
+  await act(async()=>{jest.advanceTimersByTime(31000);});
+  mockIsOpen=true;view.rerender(<DeferredCommandK />);await act(async()=>{});
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(view.getByTestId('command-panel').textContent).toBe('New metadata');
+  mockIsOpen=false;
+});
+
 it('warms metadata after startup while the panel is closed', async () => {
   const load = jest.mocked(getCommandKDataAction);
   load.mockResolvedValue({ footer: 'Media count' } as CommandKData);

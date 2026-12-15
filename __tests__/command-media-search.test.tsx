@@ -53,7 +53,7 @@ jest.mock('../src/media/MediaStringEntity', () => ({
 jest.mock('../src/components/Modal', () =>
   ({ children }: { children: ReactNode }) => children);
 
-function commandMenu(recents: ComponentProps<typeof CommandKClient>['recents'] = []) {
+function commandMenu(recents: ComponentProps<typeof CommandKClient>['recents'] = [], overrides: Partial<ComponentProps<typeof CommandKClient>> = {}) {
   return <CommandKClient
     recents={recents}
     years={[]}
@@ -68,6 +68,7 @@ function commandMenu(recents: ComponentProps<typeof CommandKClient>['recents'] =
     studios={[]}
     performers={[]}
     contentTypes={[]}
+    {...overrides}
   />;
 }
 
@@ -151,7 +152,7 @@ it('uses the shared sign-out action from the command palette', async () => {
   fireEvent.change(input, { target: { value: 'sign out' } });
   await settleDebounce();
 
-  fireEvent.click(screen.getByRole('option', { name: /^sign out$/i }));
+  await act(async()=>{fireEvent.click(screen.getByRole('option', { name: /^sign out$/i }));});
 
   expect(mockSignOutAndRefresh).toHaveBeenCalledTimes(1);
 });
@@ -189,6 +190,38 @@ it.each(['r&d', 'street-food'])('shows a server match for %s', async query => {
   });
   const queryString = new URLSearchParams({ query });
   expect(mockPush).toHaveBeenCalledWith(`/media-123?${queryString}`);
+});
+
+it.each([
+  ['categories','science-fiction','fiction science'],
+  ['studios','Blue Moon','moon blue'],
+  ['performers','Jane Doe','doe jane'],
+  ['contentTypes','feature-film','film feature'],
+] as const)('matches every term for %s shortcuts in either order',async(kind,value,query)=>{
+  jest.mocked(searchMediaAction).mockResolvedValue({photos:[],hasMore:false});
+  const fields={categories:'category',studios:'studio',performers:'performer',contentTypes:'contentType'};
+  render(commandMenu([],{[kind]:[{[fields[kind]]:value,count:1,lastModified:new Date()}]}));
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:query}});await settleDebounce();
+  const option=screen.getByRole('option',{name:RegExp(value.replaceAll('-','[- ]'),'i')});
+  await act(async()=>{fireEvent.click(option);});
+  const prefix={categories:'category',studios:'studio',performers:'performer',contentTypes:'content-type'}[kind];
+  expect(mockPush).toHaveBeenCalledWith(`/${prefix}/${encodeURIComponent(value)}`);
+});
+
+it('keeps case-sensitive filenames visible when loading more media matches',async()=>{
+  jest.mocked(searchMediaAction).mockResolvedValueOnce({photos:[{...mediaResult,id:'upper',url:'https://storage.test/Clip.mp4',title:'Upper clip'}],hasMore:true})
+    .mockResolvedValueOnce({photos:[{...mediaResult,id:'lower',url:'https://storage.test/clip.mp4',title:'Lower clip'}],hasMore:false});
+  const input=renderCommandMenu();fireEvent.change(input,{target:{value:'clip'}});await settleDebounce();
+  fireEvent.click(screen.getByRole('button',{name:'Load More'}));await act(async()=>{});
+  expect(screen.getByText('Upper clip')).toBeTruthy();expect(screen.getByText('Lower clip')).toBeTruthy();
+});
+
+it('starts a new or cleared query at the top without resetting equivalent queries',async()=>{
+  jest.mocked(searchMediaAction).mockResolvedValue({photos:[],hasMore:false});
+  const input=renderCommandMenu(),list=screen.getByRole('listbox');
+  list.scrollTop=500;fireEvent.change(input,{target:{value:'r&d'}});await settleDebounce();expect(list.scrollTop).toBe(0);
+  list.scrollTop=300;fireEvent.change(input,{target:{value:'R&D'}});await settleDebounce();expect(list.scrollTop).toBe(300);
+  fireEvent.change(input,{target:{value:''}});await settleDebounce();expect(list.scrollTop).toBe(0);
 });
 
 it('preserves native thumbnail link actions and the search query', async () => {

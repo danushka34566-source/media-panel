@@ -2,4 +2,4 @@
 
 import { getCommandKData } from './data';
 
-export const getCommandKDataAction = async () => getCommandKData();
+export const getCommandKDataAction = async () => getCommandKData(true);

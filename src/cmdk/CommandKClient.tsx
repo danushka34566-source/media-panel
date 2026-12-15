@@ -95,6 +95,8 @@ import useViewportHeight from '@/utility/useViewportHeight';
 import useMaskedScroll from '../components/useMaskedScroll';
 import { labelForFilm } from '@/film';
 import IconFavs from '@/components/icons/IconFavs';
+import IconRecents from '@/components/icons/IconRecents';
+import { matchesSearchText } from '@/utility/search';
 import { useAppText } from '@/i18n/state/client';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import { CgClose, CgFileDocument } from 'react-icons/cg';
@@ -178,10 +180,7 @@ export default function CommandKClient(props: CommandKClientProps) {
     open={isOpen}
     onOpenChange={setIsOpen}
     filter={(value, search, keywords) => {
-      const searchFormatted = search.trim().toLocaleLowerCase();
-      const searchableText = [value, ...(keywords ?? [])].join(' ').toLocaleLowerCase();
-      return searchFormatted.split(/\s+/).filter(Boolean)
-        .every(term => searchableText.includes(term)) ? 1 : 0;
+      return matchesSearchText([value, ...(keywords ?? [])].join(' '), search) ? 1 : 0;
     }}
     loop
   >
@@ -367,6 +366,7 @@ function CommandKContents({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     searchRequestIdRef.current += 1;
+    if (refScroll.current) refScroll.current.scrollTop = 0;
     isMediaSearchInFlightRef.current = false;
     mediaSearchOffsetRef.current = 0;
     setQueriedSections([]);
@@ -579,10 +579,10 @@ function CommandKContents({
       mediaSearchOffsetRef.current = offset + SEARCH_MEDIA_PAGE_SIZE;
       setMediaSearchResults(current => {
         const seenStorageUrls = new Set(current.map(photo =>
-          photo.url.toLowerCase(),
+          photo.url,
         ));
         return current.concat(photos.filter(photo => {
-          const storageUrl = photo.url.toLowerCase();
+          const storageUrl = photo.url;
           if (seenStorageUrls.has(storageUrl)) { return false; }
           seenStorageUrls.add(storageUrl);
           return true;
@@ -647,7 +647,7 @@ function CommandKContents({
 
   // Years only accessible by search
   const years = useMemo(() =>
-    _years.filter(({ year }) => queryLive && year.includes(queryLive))
+    queryLive ? _years : []
   , [_years, queryLive]);
 
   const tags = useMemo(() => {
@@ -789,7 +789,7 @@ function CommandKContents({
         className="translate-x-[1px] translate-y-[0.75px]"
       />,
       items: categories
-        .filter(({ category }) => !queryLive || category.toLocaleLowerCase().includes(queryLive))
+        .filter(({ category }) => matchesSearchText(`Categories ${category} ${formatMediaStringEntity(category)}`, queryLive))
         .map(({ category, count }) => ({
           explicitKey: category,
           label: formatMediaStringEntity(category),
@@ -803,7 +803,7 @@ function CommandKContents({
       heading: 'Studios',
       accessory: <IconAlbum size={14} />,
       items: studios
-        .filter(({ studio }) => !queryLive || studio.toLocaleLowerCase().includes(queryLive))
+        .filter(({ studio }) => matchesSearchText(`Studios ${studio}`, queryLive))
         .map(({ studio, count }) => ({
           explicitKey: studio,
           label: studio,
@@ -817,7 +817,7 @@ function CommandKContents({
       heading: 'Performers',
       accessory: <FaRegUserCircle size={14} />,
       items: performers
-        .filter(({ performer }) => !queryLive || performer.toLocaleLowerCase().includes(queryLive))
+        .filter(({ performer }) => matchesSearchText(`Performers ${performer}`, queryLive))
         .map(({ performer, count }) => ({
           explicitKey: performer,
           label: performer,
@@ -831,7 +831,7 @@ function CommandKContents({
       heading: 'Content Types',
       accessory: <CgFileDocument size={14} />,
       items: contentTypes
-        .filter(({ contentType }) => !queryLive || contentType.toLocaleLowerCase().includes(queryLive))
+        .filter(({ contentType }) => matchesSearchText(`Content Types ${contentType} ${formatMediaStringEntity(contentType)}`, queryLive))
         .map(({ contentType, count }) => ({
           explicitKey: contentType,
           label: formatMediaStringEntity(contentType),
@@ -995,7 +995,7 @@ function CommandKContents({
   const quickAccessItems: CommandKItem[] = [];
   if (isUserSignedIn) {
     quickAccessItems.push({
-      label: 'Favorites',
+      label: <span className="inline-flex items-center gap-2"><IconFavs size={14} aria-hidden />Favorites</span>,
       explicitKey: 'favorites',
       keywords: ['favorites liked saved'],
       path: PATH_FAVORITES,
@@ -1003,7 +1003,7 @@ function CommandKContents({
   }
   if (recentsStatus) {
     quickAccessItems.push({
-      label: appText.category.recentPlural,
+      label: <span className="inline-flex items-center gap-2"><IconRecents size={14} aria-hidden />{appText.category.recentPlural}</span>,
       explicitKey: 'recents',
       keywords: ['recent uploads'],
       annotation: formatCount(recentsStatus.count),

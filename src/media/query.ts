@@ -173,7 +173,7 @@ const applyLimitAndOffset = (
 ) => photos.slice(offset, offset + limit);
 
 const getMediaStorageDedupeKey = (photo: Media) =>
-  photo.url.toLowerCase();
+  photo.url;
 
 const dedupeMediaByStorageKey = (photos: Media[]) => {
   const photosByStorageKey = new Map<string, Media>();
@@ -1160,7 +1160,7 @@ const selectGridMedia = (page: 'initial' | 'background') => `
 // URL. Aggregation avoids sorting by URL just to select the lowest ID.
 const selectShuffleIds = (joins: string | undefined, wheres: string) => `
   SELECT MIN(p.id) AS id FROM media p
-  ${joins ?? ''} ${wheres} GROUP BY LOWER(p.url)`;
+  ${joins ?? ''} ${wheres} GROUP BY p.url`;
 
 export const getShuffleCatalogIds = async () => {
   const maxItems = 20_000;
@@ -1326,13 +1326,13 @@ export const getMediaNearId = async (
     const primaryIdParameter = valuesIndex++;
     const nearbyCards = projection === 'cards';
     const deduped = options.sortBy === 'shuffle' ? selectShuffleIds(joins, wheres) : `
-      SELECT DISTINCT ON (LOWER(p.url))
+      SELECT DISTINCT ON (p.url)
         p.id, p.created_at, p.updated_at,
         p.taken_at, p.priority_order, p.color_sort
       FROM media p
       ${joins ?? ''} ${wheres}
       ${getOrderByFromOptions(options, {
-        leadingClauses: ['LOWER(p.url)'],
+        leadingClauses: ['p.url'],
         tableAlias: 'p',
       })}`;
 
@@ -1539,7 +1539,7 @@ export const getMediaMeta = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
     let sql = `
       WITH deduped AS (
-        SELECT DISTINCT ON (LOWER(p.url)) p.*
+        SELECT DISTINCT ON (p.url) p.*
         FROM media p
     `;
     const joins = getJoinsFromOptions(options);
@@ -1547,7 +1547,7 @@ export const getMediaMeta = (options: MediaQueryOptions = {}) =>
     const { wheres, wheresValues } = getWheresFromOptions(options);
     if (wheres) { sql += ` ${wheres}`; }
     sql += `
-        ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+        ORDER BY p.url, p.created_at ASC, p.updated_at ASC, p.id ASC
       )
       SELECT COUNT(*), MIN(taken_at_naive) as start, MAX(taken_at_naive) as end
       FROM deduped
@@ -1600,7 +1600,7 @@ export const getMediaTypeCounts = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
     let baseSql = `
       WITH deduped AS (
-        SELECT DISTINCT ON (LOWER(p.url)) p.*
+        SELECT DISTINCT ON (p.url) p.*
         FROM media p
     `;
     const joins = getJoinsFromOptions(options);
@@ -1608,7 +1608,7 @@ export const getMediaTypeCounts = (options: MediaQueryOptions = {}) =>
     const { wheres, wheresValues } = getWheresFromOptions(options);
     if (wheres) { baseSql += ` ${wheres}`; }
     baseSql += `
-        ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+        ORDER BY p.url, p.created_at ASC, p.updated_at ASC, p.id ASC
       )
       SELECT 
         COUNT(*) FILTER (WHERE media_type='photo')::int AS photos,

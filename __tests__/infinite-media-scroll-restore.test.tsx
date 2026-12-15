@@ -373,7 +373,7 @@ describe('infinite media scroll restoration', () => {
         hasMore: true,
       })
       .mockResolvedValueOnce({
-        photos: [media('duplicate-storage', '/CHANGED-url'), media('automatic-next')],
+        photos: [media('duplicate-storage', '/changed-url'), media('automatic-next')],
         hasMore: true,
       })
       .mockResolvedValueOnce(page(['automatic-end']));
@@ -1332,7 +1332,7 @@ describe('infinite media scroll restoration', () => {
       .toEqual([0, 2, 2]);
   });
 
-  it('deduplicates identical storage URLs across separate pages', async () => {
+  it.each([false,true])('deduplicates exact URLs and preserves case-sensitive files across pages (different case: %s)', async differentCase => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockClear()
       .mockResolvedValueOnce({
@@ -1340,18 +1340,19 @@ describe('infinite media scroll restoration', () => {
         hasMore: true,
       })
       .mockResolvedValueOnce({
-        photos: [media('later-copy', '/SAME-storage-url.mp4')],
+        photos: [media('later-copy', differentCase ? '/SAME-storage-url.mp4' : '/same-storage-url.mp4')],
         hasMore: false,
       });
 
     render(<SWRConfig value={{ provider: () => new Map() }}>
-      {feed('duplicate-storage-across-pages')}
+      {feed(`duplicate-storage-across-pages-${differentCase}`)}
     </SWRConfig>);
 
     expect(await screen.findByText('first-copy')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(fetchMedia).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText('later-copy')).toBeNull();
+    if (differentCase) expect(await screen.findByText('later-copy')).toBeTruthy();
+    else expect(screen.queryByText('later-copy')).toBeNull();
   });
 
   it('retries a failed refresh of a page that still has cached cards', async () => {
@@ -1467,7 +1468,7 @@ describe('infinite media scroll restoration', () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockReset()
       .mockResolvedValueOnce({ photos: [media('stale-card', '/shared')], hasMore: true })
-      .mockResolvedValueOnce({ photos: [media('later-copy', '/SHARED'), media('last-card')], hasMore: false })
+      .mockResolvedValueOnce({ photos: [media('later-copy', '/shared'), media('last-card')], hasMore: false })
       .mockResolvedValueOnce({ photos: [media('fresh-card', '/updated')], hasMore: true });
 
     render(<SWRConfig value={{ provider: () => new Map() }}>

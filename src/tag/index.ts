@@ -1,3 +1,4 @@
+import { matchesSearchText } from '@/utility/search';
 import {
   Media,
   MediaDateRangePostgres,
@@ -189,9 +190,7 @@ export const limitTagsByCount = (
     count >= minimumCount ||
     isTagFavs(tag) ||
     isTagPrivate(tag) ||
-    (queryToInclude && tag
-      .toLocaleLowerCase()
-      .includes(queryToInclude.toLocaleLowerCase()))
+      (queryToInclude && matchesSearchText(tag, queryToInclude))
   ));
 
 export const tagsHaveFavs = (tags: Tags) =>

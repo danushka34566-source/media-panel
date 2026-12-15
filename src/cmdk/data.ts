@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getDataForCategoriesCached } from '@/category/cache';
+import { getDataForCategories } from '@/category/data';
 import { getAppText } from '@/i18n/state/server';
 import { photoQuantityText } from '@/media';
 import { getMediaMetaCached } from '@/media/cache';
@@ -9,9 +10,10 @@ import {
   getUniquePerformersWithMeta,
   getUniqueStudiosWithMeta,
   getUniqueVideoContentTypesWithMeta,
+  getMediaMeta,
 } from '@/media/query';
 
-export const getCommandKData = async () => {
+export const getCommandKData = async (fresh = false) => {
   const [
     count,
     categories,
@@ -20,10 +22,10 @@ export const getCommandKData = async () => {
     performerItems,
     contentTypeItems,
   ] = await Promise.all([
-    getMediaMetaCached()
+    (fresh ? getMediaMeta() : getMediaMetaCached())
       .then(({ count }) => count)
       .catch(() => 0),
-    getDataForCategoriesCached(),
+    fresh ? getDataForCategories() : getDataForCategoriesCached(),
     getUniqueCategories().catch(() => []),
     getUniqueStudiosWithMeta().catch(() => []),
     getUniquePerformersWithMeta().catch(() => []),
