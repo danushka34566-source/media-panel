@@ -982,9 +982,6 @@ export default function ProfileClient({
                 <ToggleGroupItem value="smart">Smart</ToggleGroupItem>
                 <ToggleGroupItem value="all">All visible</ToggleGroupItem>
               </ToggleGroup>
-              <p className="text-xs text-muted-foreground">
-                Saved automatically.
-              </p>
             </div>
           </SettingsSection>
         </TabsContent>
