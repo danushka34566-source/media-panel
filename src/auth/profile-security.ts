@@ -517,7 +517,7 @@ export async function changeProfileSecurity(
   input: {
     intent: SecurityIntent;
     proof: string;
-    stage?: 'prepare' | 'confirm' | 'remove';
+    stage?: 'prepare' | 'confirm' | 'remove' | 'disconnect';
     values: Record<string, unknown>;
   },
 ) {
@@ -585,7 +585,33 @@ export async function changeProfileSecurity(
         intent === 'mobile' ||
         intent === 'email'
       ) {
-        if (stage === 'remove') {
+        if (stage === 'disconnect') {
+          if (
+            intent !== 'email' ||
+            !user.googleLinked ||
+            values.disconnectGoogle !== true
+          )
+            error('Confirm disconnecting Google before changing your email.');
+          const password = text('password');
+          if (
+            !user.hasPassword &&
+            (!isStrongPassword(password) ||
+              password !== text('confirmPassword'))
+          )
+            error(
+              'Create and confirm a strong password before disconnecting Google.',
+            );
+          await update({
+            googleLinked: false,
+            googleSub: null,
+            ...(!user.hasPassword && { password }),
+          });
+          await client.query(
+            'UPDATE auth_profile_grants SET snapshot_hash=$2,pending=NULL WHERE hash=$1',
+            [grant.hash, await fingerprint(client, user.id)],
+          );
+          return { disconnected: true };
+        } else if (stage === 'remove') {
           if (intent === 'email') error('Your account needs an email address.');
           await checkRemainingFactors(
             user,
@@ -721,6 +747,6 @@ export async function changeProfileSecurity(
       } else error('This security action is not supported.');
       return { saved: true };
     },
-    stage !== 'prepare',
+    stage !== 'prepare' && stage !== 'disconnect',
   );
 }

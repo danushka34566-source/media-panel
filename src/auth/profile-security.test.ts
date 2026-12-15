@@ -4,6 +4,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import {
   ensureAuthTables,
   findUserById,
+  upsertGoogleUser,
+  completeLoginVerificationChallenge,
   hashPassword,
   passwordMatches,
   sendSmsVerificationCode,
@@ -616,6 +618,191 @@ it('keeps delivery cooldowns when switching verification methods', async () => {
     beginProfileVerification(await actor(), binding, rp, 'password', 'email'),
   ).rejects.toMatchObject({ status: 429 });
   expect(sendAuthEmail).toHaveBeenCalledTimes(1);
+});
+it('requires consent and a password before disconnecting Google to change email', async () => {
+  await mockQuery(
+    "UPDATE auth_users SET google_linked=true,google_sub='original-google',password_hash=NULL,two_factor_enabled=false WHERE id=$1",
+    [owner],
+  );
+  const token = await direct('email');
+  await expect(
+    changeProfileSecurity(await actor(), binding, rp, {
+      intent: 'email',
+      proof: token,
+      stage: 'disconnect',
+      values: { disconnectGoogle: false },
+    }),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    changeProfileSecurity(await actor(), binding, rp, {
+      intent: 'email',
+      proof: token,
+      stage: 'disconnect',
+      values: { disconnectGoogle: true },
+    }),
+  ).rejects.toThrow(/password/);
+  expect((await actor()).googleLinked).toBe(true);
+  await changeProfileSecurity(await actor(), binding, rp, {
+    intent: 'email',
+    proof: token,
+    stage: 'disconnect',
+    values: {
+      disconnectGoogle: true,
+      password: 'New password 456',
+      confirmPassword: 'New password 456',
+    },
+  });
+  expect(await actor()).toMatchObject({
+    googleLinked: false,
+    hasPassword: true,
+    email: 'owner@example.test',
+  });
+  await changeProfileSecurity(await actor(), binding, rp, {
+    intent: 'email',
+    proof: token,
+    stage: 'prepare',
+    values: { email: 'changed@example.test' },
+  });
+  expect((await actor()).email).toBe('owner@example.test');
+  await changeProfileSecurity(await actor(), binding, rp, {
+    intent: 'email',
+    proof: token,
+    stage: 'confirm',
+    values: { code: lastEmailCode() },
+  });
+  expect(await actor()).toMatchObject({
+    email: 'changed@example.test',
+    emailVerified: true,
+    googleLinked: false,
+  });
+  await upsertGoogleUser({
+    googleSub: 'new-google',
+    email: 'changed@example.test',
+    name: 'Google Name',
+    expectedLinkUserId: owner,
+  });
+  expect((await actor()).googleLinked).toBe(true);
+});
+it('keeps an existing password when disconnecting Google for an email change', async () => {
+  await mockQuery(
+    "UPDATE auth_users SET google_linked=true,google_sub='original-google',two_factor_enabled=false WHERE id=$1",
+    [owner],
+  );
+  const token = await direct('email');
+  await changeProfileSecurity(await actor(), binding, rp, {
+    intent: 'email',
+    proof: token,
+    stage: 'disconnect',
+    values: { disconnectGoogle: true, password: 'should-not-replace' },
+  });
+  const {
+    rows: [stored],
+  } = await mockQuery('SELECT password_hash FROM auth_users WHERE id=$1', [
+    owner,
+  ]);
+  expect(
+    passwordMatches('Original password 123', stored.password_hash as string),
+  ).toBe(true);
+});
+it('defers matching-email Google sign-in linking until verification, even with 2FA off', async () => {
+  await mockQuery(
+    'UPDATE auth_users SET two_factor_enabled=false WHERE id=$1',
+    [owner],
+  );
+  const input = {
+    googleSub: 'new-google',
+    email: 'owner@example.test',
+    name: 'Google Name',
+    startLoginVerification: true,
+  };
+  const pending = await upsertGoogleUser(input);
+  expect(pending.googleLinked).toBe(false);
+  expect(pending.loginVerificationNonce).toBeTruthy();
+  expect(
+    await completeLoginVerificationChallenge(owner, 'incorrect-nonce'),
+  ).toBe(false);
+  const retry = await upsertGoogleUser(input);
+  expect(retry.googleLinked).toBe(false);
+  expect(retry.loginVerificationNonce).not.toBe(pending.loginVerificationNonce);
+  expect(
+    await completeLoginVerificationChallenge(
+      owner,
+      pending.loginVerificationNonce!,
+    ),
+  ).toBe(false);
+  expect(
+    await completeLoginVerificationChallenge(
+      owner,
+      retry.loginVerificationNonce!,
+    ),
+  ).toBe(true);
+  expect(await actor()).toMatchObject({
+    googleLinked: true,
+    googleSub: 'new-google',
+    twoFactorEnabled: false,
+  });
+  expect(
+    (await upsertGoogleUser(input)).loginVerificationNonce,
+  ).toBeUndefined();
+});
+it('does not link a pending Google identity through another login challenge', async () => {
+  const pending = await upsertGoogleUser({
+    googleSub: 'new-google',
+    email: 'owner@example.test',
+    name: 'Google Name',
+  });
+  await mockQuery(
+    "UPDATE auth_users SET login_verification_nonce='different-login' WHERE id=$1",
+    [owner],
+  );
+  expect(
+    await completeLoginVerificationChallenge(owner, 'different-login'),
+  ).toBe(true);
+  expect((await actor()).googleLinked).toBe(false);
+  expect(
+    await completeLoginVerificationChallenge(
+      owner,
+      pending.loginVerificationNonce!,
+    ),
+  ).toBe(false);
+});
+it('requires new verification for a disconnected Google identity even if an old subject remains', async () => {
+  await mockQuery(
+    "UPDATE auth_users SET google_linked=false,google_sub='old-google',two_factor_enabled=false WHERE id=$1",
+    [owner],
+  );
+  const pending = await upsertGoogleUser({
+    googleSub: 'old-google',
+    email: 'owner@example.test',
+    name: 'Google Name',
+    startLoginVerification: true,
+  });
+  expect(pending.googleLinked).toBe(false);
+  expect(pending.loginVerificationNonce).toBeTruthy();
+});
+it('removes unverified signup passwords only after the Google identity is verified', async () => {
+  await mockQuery('UPDATE auth_users SET email_verified=false WHERE id=$1', [
+    owner,
+  ]);
+  const pending = await upsertGoogleUser({
+    googleSub: 'new-google',
+    email: 'owner@example.test',
+    name: 'Google Name',
+    startLoginVerification: true,
+  });
+  expect(pending.hasPassword).toBe(true);
+  expect(pending.googleLinked).toBe(false);
+  expect(
+    await completeLoginVerificationChallenge(
+      owner,
+      pending.loginVerificationNonce!,
+    ),
+  ).toBe(true);
+  expect(await actor()).toMatchObject({
+    hasPassword: false,
+    emailVerified: true,
+    googleLinked: true,
+  });
 });
 it('protects new verification tables from browser roles', async () => {
   for (const table of [

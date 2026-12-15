@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AuthenticationResponseJSON } from 'simplewebauthn-server';
 import { auth, signInWithVerifiedPasskey } from '@/auth/server';
-import { findUserByIdentifier } from '@/auth/users';
+import { completeLoginVerificationChallenge, findUserById, findUserByIdentifier } from '@/auth/users';
 import { finishPasskeyAuthentication, PasskeyError } from '@/auth/passkeys';
 import { passkeyBinding, passkeyJson, passkeyReply, passkeyResponseShape, passkeyRoute } from '@/auth/passkey-http';
 
@@ -17,6 +17,14 @@ export function POST(request: Request) {
     }
     if (session?.user?.status === 'active' && session.user.id !== identity.userId) {
       throw new PasskeyError(409, 'This passkey belongs to a different account. Sign out before switching accounts.');
+    }
+    if (session?.user?.twoFactorPending) {
+      const pending = await findUserById(identity.userId);
+      const current = await auth();
+      if (!pending?.loginVerificationNonce || current?.user?.id !== identity.userId ||
+          !current.user.twoFactorPending || !await completeLoginVerificationChallenge(identity.userId,pending.loginVerificationNonce)) {
+        throw new PasskeyError(403, 'This sign-in verification expired. Please sign in again.');
+      }
     }
     await signInWithVerifiedPasskey(identity.userId,identity.passkeyId);
     return passkeyReply({ nextPath: '/' });

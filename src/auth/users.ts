@@ -146,6 +146,10 @@ export const ensureAuthTables = async () => {
       email_verified BOOLEAN NOT NULL DEFAULT FALSE,
       google_linked BOOLEAN NOT NULL DEFAULT FALSE,
       google_sub TEXT UNIQUE,
+      google_pending_sub TEXT,
+      google_pending_email TEXT,
+      google_pending_nonce TEXT,
+      google_pending_image TEXT,
       profile_image_url TEXT,
       mobile_number TEXT,
       mobile_verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -178,6 +182,10 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS totp_secret TEXT,
       ADD COLUMN IF NOT EXISTS totp_last_used_counter INTEGER,
       ADD COLUMN IF NOT EXISTS login_verification_nonce TEXT,
+      ADD COLUMN IF NOT EXISTS google_pending_sub TEXT,
+      ADD COLUMN IF NOT EXISTS google_pending_email TEXT,
+      ADD COLUMN IF NOT EXISTS google_pending_nonce TEXT,
+      ADD COLUMN IF NOT EXISTS google_pending_image TEXT,
       ADD COLUMN IF NOT EXISTS signup_verification_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS login_email_verification_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS login_sms_verification_requested_at TIMESTAMPTZ,
@@ -740,13 +748,13 @@ export const findUserByIdentifier = async (identifier: string) => {
 
 type GoogleSignInState = {
   installed: boolean
-  account: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'status' | 'email_verified'> | null
+  account: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'google_linked' | 'status' | 'email_verified'> | null
 };
 
 const GOOGLE_SIGN_IN_STATE_SQL = `
   SELECT ${SUPERADMIN_EXISTS_SQL} AS installed, (
     SELECT row_to_json(account) FROM (
-      SELECT id, email, google_sub, status, email_verified
+      SELECT id, email, google_sub, google_linked, status, email_verified
       FROM ${AUTH_USERS_TABLE}
       WHERE google_sub=$1 OR email=$2
       ORDER BY (google_sub IS NOT DISTINCT FROM $1) DESC
@@ -873,7 +881,7 @@ export const upsertGoogleUser = async ({
     )) {
       throw new Error('This Google account does not match your profile email');
     }
-    if (existing?.google_sub === googleSub) {
+    if (existing?.google_sub === googleSub && existing.google_linked !== false) {
       const { rows } = await client.query<UserRow>(`
         UPDATE ${AUTH_USERS_TABLE}
         SET email=$2,
@@ -913,11 +921,30 @@ export const upsertGoogleUser = async ({
       if (existing.google_sub && existing.google_sub !== googleSub) {
         throw new Error('This email is already linked to a different Google account');
       }
+      if (!expectedLinkUserId) {
+        // Matching email identifies the account; its existing verification
+        // method must authorize the new Google link before it becomes usable.
+        const { rows } = await client.query<UserRow>(`
+          UPDATE ${AUTH_USERS_TABLE}
+          SET google_pending_sub=$2, google_pending_email=$3,
+              google_pending_nonce=$4, google_pending_image=$5,
+              login_verification_nonce=$4,
+              role=CASE WHEN $6 THEN 'superadmin' ELSE role END,
+              status=CASE WHEN $6 THEN 'active' ELSE status END,
+              updated_at=now()
+          WHERE id=$1 RETURNING ${publicFields}
+        `, [existing.id, googleSub, normalizedEmail,
+          verificationNonce ?? crypto.randomUUID(), profileImageUrl ?? null,
+          isInitialSuperAdmin]);
+        return mapUser(rows[0]);
+      }
       const { rows } = await client.query<UserRow>(`
         UPDATE ${AUTH_USERS_TABLE}
         SET password_hash=CASE WHEN $5::boolean THEN NULL ELSE password_hash END,
             google_linked=TRUE,
             google_sub=$2,
+            google_pending_sub=NULL, google_pending_email=NULL,
+            google_pending_nonce=NULL, google_pending_image=NULL,
             email_verified=TRUE,
             profile_image_url=$3,
             role=CASE WHEN $4 THEN 'superadmin' ELSE role END,
@@ -1035,7 +1062,13 @@ export const updateUser = async (
   if (updates.role !== undefined) { add('role', updates.role); }
   if (updates.status !== undefined) { add('status', updates.status); }
   if (updates.emailVerified !== undefined) { add('email_verified', updates.emailVerified); }
-  if (updates.googleLinked !== undefined) { add('google_linked', updates.googleLinked); }
+  if (updates.googleLinked !== undefined) {
+    add('google_linked', updates.googleLinked);
+    if (!updates.googleLinked) {
+      for (const field of ['google_pending_sub', 'google_pending_email', 'google_pending_nonce', 'google_pending_image']) add(field, null);
+      if (updates.loginVerificationNonce === undefined) add('login_verification_nonce', null);
+    }
+  }
   if (updates.googleSub !== undefined) { add('google_sub', updates.googleSub); }
   if (updates.mobileNumber !== undefined) { add('mobile_number', updates.mobileNumber); }
   if (updates.mobileVerified !== undefined) { add('mobile_verified', updates.mobileVerified); }
@@ -1087,7 +1120,9 @@ export const completeProfileEmailChange = async (
   const { rowCount } = await (client ?? { query }).query(`
     WITH changed AS (
       UPDATE ${AUTH_USERS_TABLE}
-      SET email=$3, email_verified=TRUE, updated_at=now()
+      SET email=$3, email_verified=TRUE, login_verification_nonce=NULL,
+          google_pending_sub=NULL, google_pending_email=NULL,
+          google_pending_nonce=NULL, google_pending_image=NULL, updated_at=now()
       WHERE id=$1 AND email=$2 AND status='active' AND NOT google_linked
       RETURNING id
     ), revoked_codes AS (
@@ -1320,8 +1355,21 @@ export const completeLoginVerificationChallenge = async (
   await ensureAuthTables();
   const { rowCount } = await query(`
     UPDATE ${AUTH_USERS_TABLE}
-    SET login_verification_nonce=$3, updated_at=now()
-    WHERE id=$1 AND login_verification_nonce=$2
+    SET login_verification_nonce=$3,
+        google_sub=CASE WHEN google_pending_nonce=$2 THEN google_pending_sub ELSE google_sub END,
+        google_linked=CASE WHEN google_pending_nonce=$2 THEN TRUE ELSE google_linked END,
+        email_verified=CASE WHEN google_pending_nonce=$2 THEN TRUE ELSE email_verified END,
+        password_hash=CASE WHEN google_pending_nonce=$2 AND NOT email_verified THEN NULL ELSE password_hash END,
+        profile_image_url=CASE WHEN google_pending_nonce=$2 THEN google_pending_image ELSE profile_image_url END,
+        google_pending_sub=CASE WHEN google_pending_nonce=$2 THEN NULL ELSE google_pending_sub END,
+        google_pending_email=CASE WHEN google_pending_nonce=$2 THEN NULL ELSE google_pending_email END,
+        google_pending_nonce=CASE WHEN google_pending_nonce=$2 THEN NULL ELSE google_pending_nonce END,
+        google_pending_image=CASE WHEN google_pending_nonce=$2 THEN NULL ELSE google_pending_image END,
+        updated_at=now()
+    WHERE id=$1 AND login_verification_nonce=$2 AND status='active'
+      AND (google_pending_nonce IS DISTINCT FROM $2 OR
+        (google_pending_email=email AND google_pending_sub IS NOT NULL AND
+         (google_sub IS NULL OR google_sub=google_pending_sub)))
   `, [userId, nonce, getVerifiedLoginNonce(nonce)]);
   return Boolean(rowCount);
 };

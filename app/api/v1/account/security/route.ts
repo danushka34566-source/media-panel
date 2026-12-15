@@ -21,7 +21,7 @@ export function GET(request: Request) {
 const input = z.object({
   intent: z.enum(securityIntents),
   proof: z.string().max(128),
-  stage: z.enum(['prepare', 'confirm', 'remove']).optional(),
+  stage: z.enum(['prepare', 'confirm', 'remove', 'disconnect']).optional(),
   values: z.record(z.string(), z.unknown()),
 });
 export function PATCH(request: Request) {
@@ -33,7 +33,8 @@ export function PATCH(request: Request) {
       rp,
       data,
     );
-    if ('saved' in result) revalidatePath('/profile');
+    if ('saved' in result || 'disconnected' in result)
+      revalidatePath('/profile');
     return passkeyReply(result, 'error' in result ? 400 : 200);
   });
 }

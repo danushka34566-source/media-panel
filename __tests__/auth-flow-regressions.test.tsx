@@ -689,7 +689,7 @@ it.each(['active', 'disabled'] as const)('checks the matching %s Google account'
     installed: true,
     account: {
       id: 'account', email: profileEmail, google_sub: 'google-id',
-      status, email_verified: true,
+      google_linked: true, status, email_verified: true,
     },
   });
   await expect(googleCallback({

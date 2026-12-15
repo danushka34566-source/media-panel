@@ -21,7 +21,7 @@ jest.mock('next/headers', () => ({
   }),
 }));
 
-const linkAccount = async (emailVerified: boolean) => {
+const linkAccount = async (emailVerified: boolean, explicitProfileLink = false) => {
   const existing = {
     id: 'existing-user',
     name: 'Existing User',
@@ -38,11 +38,12 @@ const linkAccount = async (emailVerified: boolean) => {
   };
   const updated = {
     ...existing,
-    email_verified: true,
-    google_linked: true,
-    google_sub: 'google-subject',
-    password_hash: emailVerified ? existing.password_hash : null,
-    has_password: emailVerified,
+    email_verified: emailVerified,
+    google_linked: explicitProfileLink,
+    google_sub: explicitProfileLink ? 'google-subject' : undefined,
+    login_verification_nonce: explicitProfileLink ? undefined : 'pending-google-nonce',
+    password_hash: existing.password_hash,
+    has_password: true,
     created_at: new Date(0),
     updated_at: new Date(0),
   };
@@ -58,6 +59,7 @@ const linkAccount = async (emailVerified: boolean) => {
     googleSub: 'google-subject',
     email: 'person@example.com',
     name: 'Google Name',
+    ...(explicitProfileLink && { expectedLinkUserId: existing.id }),
   });
   return { user, updateCall: mockTransactionQuery.mock.calls.find(([statement]) =>
     String(statement).includes('UPDATE auth_users')) };
@@ -70,19 +72,18 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-it('clears a password set before email verification when linking Google', async () => {
+it('keeps the account unlinked until matching-email Google verification completes', async () => {
   const { user, updateCall } = await linkAccount(false);
 
-  expect(user.emailVerified).toBe(true);
-  expect(user.hasPassword).toBe(false);
-  expect(updateCall?.[0]).toContain(
-    'password_hash=CASE WHEN $5::boolean THEN NULL ELSE password_hash END',
-  );
-  expect(updateCall?.[1]?.[4]).toBe(true);
+  expect(user.emailVerified).toBe(false);
+  expect(user.hasPassword).toBe(true);
+  expect(user.googleLinked).toBe(false);
+  expect(user.loginVerificationNonce).toBeTruthy();
+  expect(updateCall?.[0]).toContain('google_pending_sub=$2');
 });
 
 it('preserves the password for an already verified email account', async () => {
-  const { user, updateCall } = await linkAccount(true);
+  const { user, updateCall } = await linkAccount(true, true);
 
   expect(user.hasPassword).toBe(true);
   expect(updateCall?.[1]?.[4]).toBe(false);

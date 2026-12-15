@@ -14,13 +14,13 @@ import useSWR, { useSWRConfig } from 'swr';
 import {
   ArrowUpRight,
   Check,
-  ChevronRight,
   Fingerprint,
   KeyRound,
   Link2,
   Loader2,
   Mail,
   Pencil,
+  RotateCw,
   ShieldCheck,
   Smartphone,
   Trash2,
@@ -36,7 +36,6 @@ import { toastSuccess } from '@/toast';
 import UserAvatar from '@/components/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -48,6 +47,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent,
@@ -57,6 +57,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import AuthCodeField from './AuthCodeField';
+import AuthEntryLayout from './AuthEntryLayout';
+import AuthVerificationMethodPicker from './AuthVerificationMethodPicker';
+import { useAppText } from '@/i18n/state/client';
+import { cn } from '@/lib/utils';
 import {
   canUsePasskeys,
   passkeyErrorMessage,
@@ -203,6 +207,7 @@ export default function ProfileClient({
 }) {
   const router = useRouter(),
     { mutate: mutateGlobal } = useSWRConfig();
+  const appText = useAppText();
   const { videoPreviewMode = 'smart', setVideoPreviewMode } = useAppState();
   const {
     data,
@@ -218,7 +223,9 @@ export default function ProfileClient({
   const [modal, setModal] = useState<'profile' | 'keys' | 'security'>();
   const [change, setChange] = useState<Change>();
   const activeChange = useRef<Change | undefined>(undefined);
-  const [stage, setStage] = useState<'verify' | 'edit' | 'confirm'>('verify');
+  const [stage, setStage] = useState<
+    'verify' | 'edit' | 'confirm' | 'google-consent' | 'google-password'
+  >('verify');
   const [factorVerified, setFactorVerified] = useState(false);
   const [proof, setProof] = useState(''),
     [challenge, setChallenge] = useState<Challenge>();
@@ -351,6 +358,10 @@ export default function ProfileClient({
     setChallenge(undefined);
     setStage('edit');
     const current = activeChange.current!;
+    if (current.intent === 'email' && user.googleLinked) {
+      setStage('google-consent');
+      return;
+    }
     if (current.intent === 'authenticator' && current.action !== 'remove') {
       const result = await securityRequest<Setup>('', 'PATCH', {
         intent: current.intent,
@@ -365,16 +376,27 @@ export default function ProfileClient({
   async function selectMethod(
     next: SecurityMethod,
     intent = activeChange.current!.intent,
+    resend = false,
   ) {
-    await run('verification', async () => {
+    if (
+      next === method &&
+      challenge &&
+      (next === 'email' || next === 'sms') &&
+      Date.now() < resendAt
+    )
+      return;
+    await run(resend ? 'verification-resend' : 'verification', async () => {
       setMethod(next);
-      setCode('');
-      setChallenge(undefined);
+      if (!resend) {
+        setCode('');
+        setChallenge(undefined);
+      }
       setStage('verify');
       const start = await securityRequest<Challenge>('/verification', 'POST', {
         intent,
         method: next,
       });
+      setCode('');
       setChallenge(start);
       if (next === 'email' || next === 'sms') {
         setClock(Date.now());
@@ -448,6 +470,30 @@ export default function ProfileClient({
     event.preventDefault();
     await run('save', async () => {
       const current = activeChange.current!;
+      if (
+        current.intent === 'email' &&
+        (stage === 'google-consent' || stage === 'google-password')
+      ) {
+        if (stage === 'google-consent' && !user.hasPassword) {
+          setStage('google-password');
+          return;
+        }
+        await securityRequest('', 'PATCH', {
+          intent: 'email',
+          proof,
+          stage: 'disconnect',
+          values: {
+            disconnectGoogle: true,
+            password,
+            confirmPassword: confirmation,
+          },
+        });
+        setPassword('');
+        setConfirmation('');
+        setStage('edit');
+        await Promise.allSettled([mutate(), mutateGlobal(SWR_KEYS.GET_AUTH)]);
+        return;
+      }
       if (current.intent === 'passkeys') {
         if (current.action === 'add') {
           const { options, challengeId } = await passkeyRequest<{
@@ -560,30 +606,18 @@ export default function ProfileClient({
     });
   }
   const disabled = isLoading || !data || Boolean(loadError);
-  const verifyMethods = (
-    <ToggleGroup
-      aria-label="Verification methods"
-      variant="outline"
-      value={[method]}
-      multiple={false}
-      disabled={Boolean(busy)}
-      className="w-full flex-wrap"
-      onValueChange={(values) => {
-        if (values[0] && values[0] !== method)
-          void selectMethod(values[0] as SecurityMethod);
-      }}
-    >
-      {methods.map((option) => {
-        const { label, Icon } = methodInfo[option];
-        return (
-          <ToggleGroupItem key={option} value={option} aria-label={label}>
-            <Icon data-icon="inline-start" />
-            {label}
-          </ToggleGroupItem>
-        );
-      })}
-    </ToggleGroup>
-  );
+  const verifyingIdentity =
+    modal === 'security' &&
+    stage === 'verify' &&
+    Boolean(data?.verificationRequired);
+  const verificationDescription =
+    method === 'passkey'
+      ? 'Use your passkey to verify it’s you.'
+      : method === 'authenticator'
+        ? appText.auth.enterAuthenticatorCode
+        : method === 'sms'
+          ? appText.auth.enterSmsCode
+          : appText.auth.enterEmailCode;
   return (
     <main className="profile-settings mx-auto w-full max-w-4xl px-1 pb-12 pt-8 text-foreground sm:pt-12">
       <header className="flex flex-wrap items-center gap-4 pb-8 sm:gap-5">
@@ -601,335 +635,348 @@ export default function ProfileClient({
           </h1>
           <p className="truncate text-sm text-muted-foreground">{user.email}</p>
         </div>
-        <Button variant="outline" onClick={openProfile}>
+        <Button variant="outline" onClick={openProfile} aria-label="Edit profile">
           <Pencil data-icon="inline-start" />
-          Edit profile
+          <span className="hidden sm:inline">Edit profile</span>
         </Button>
       </header>
-      <nav
-        aria-label="Profile sections"
-        className="flex flex-wrap gap-6 pb-5 text-sm text-muted-foreground"
-      >
-        <a href="#account" className="hover:text-foreground">
-          Account
-        </a>
-        <a href="#security" className="hover:text-foreground">
-          Security
-        </a>
-        <a href="#connections" className="hover:text-foreground">
-          Connections
-        </a>
-        <a href="#preferences" className="hover:text-foreground">
-          Preferences
-        </a>
-      </nav>
-      <Separator />
-      {(loadError || googleLinkUnmatched) && (
-        <Alert className="mt-6">
-          <AlertDescription>
-            {loadError
-              ? 'Could not load your security settings. Please try again.'
-              : 'Choose a Google account with the same verified email as your profile.'}
-          </AlertDescription>
-          {loadError && (
-            <Button size="sm" variant="outline" onClick={() => void mutate()}>
-              Try again
-            </Button>
-          )}
-        </Alert>
-      )}
-      {accountLinked && (
-        <p role="status" className="pt-5 text-sm text-muted-foreground">
-          Your dashboard account is linked.
-        </p>
-      )}
-      <SettingsSection
-        id="account"
-        title="Account details"
-        description="Your personal details and the address you use to sign in."
-      >
-        <SettingRow
-          icon={<UserRound className="size-4" />}
-          title="Name"
-          description={user.name}
+      <Tabs defaultValue="account" className="gap-0">
+        <TabsList
+          variant="animated"
+          aria-label="Profile sections"
+          className="w-full sm:w-fit"
+          activateOnFocus
         >
-          <Button variant="ghost" size="sm" onClick={openProfile}>
-            Edit
-          </Button>
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<UserRound className="size-4" />}
-          title="Username"
-          description={user.username ? '@' + user.username : 'Not set'}
+          <TabsTrigger value="account">Account</TabsTrigger>
+          <TabsTrigger value="security">Security</TabsTrigger>
+          <TabsTrigger value="connections">Connections</TabsTrigger>
+          <TabsTrigger value="preferences">Preferences</TabsTrigger>
+        </TabsList>
+        {(loadError || googleLinkUnmatched) && (
+          <Alert className="mt-6">
+            <AlertDescription>
+              {loadError
+                ? 'Could not load your security settings. Please try again.'
+                : 'Choose a Google account with the same verified email as your profile.'}
+            </AlertDescription>
+            {loadError && (
+              <Button size="sm" variant="outline" onClick={() => void mutate()}>
+                Try again
+              </Button>
+            )}
+          </Alert>
+        )}
+        {accountLinked && (
+          <p role="status" className="pt-5 text-sm text-muted-foreground">
+            Your dashboard account is linked.
+          </p>
+        )}
+        <TabsContent
+          value="account"
+          className="motion-safe:animate-fade-in-fast"
         >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => openSecurity({ intent: 'username' })}
+          <SettingsSection
+            id="account"
+            title="Account details"
+            description="Your personal details and the address you use to sign in."
           >
-            Change
-          </Button>
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<Mail className="size-4" />}
-          title="Email address"
-          description={
-            <>
-              <span className="break-all">{user.email}</span>
-              <span className="mt-1 block text-xs">
-                {user.googleLinked
-                  ? 'Managed by Google'
-                  : user.emailVerified
-                    ? 'Verified email'
-                    : 'Not verified'}
-              </span>
-            </>
-          }
-        >
-          {!user.googleLinked && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={disabled || !data?.emailAvailable}
-              onClick={() => openSecurity({ intent: 'email' })}
-            >
-              Change
-            </Button>
-          )}
-        </SettingRow>
-      </SettingsSection>
-      <Separator />
-      <SettingsSection
-        id="security"
-        title="Sign-in & security"
-        description="Control how you sign in and protect changes to your account."
-      >
-        <SettingRow
-          icon={<ShieldCheck className="size-4" />}
-          title="Two-factor authentication"
-          description={
-            user.twoFactorEnabled
-              ? 'An extra verification step is enabled for supported sign-ins.'
-              : 'Add an extra verification step to supported sign-ins.'
-          }
-        >
-          <Badge variant="outline">
-            {user.twoFactorEnabled ? 'On' : 'Off'}
-          </Badge>
-          <Switch
-            aria-label="Two-factor authentication"
-            checked={user.twoFactorEnabled}
-            disabled={disabled || (!user.twoFactorEnabled && !methods.length)}
-            onCheckedChange={(enabled) =>
-              openSecurity({ intent: 'two-factor', enabled })
-            }
-          />
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<KeyRound className="size-4" />}
-          title="Password"
-          description={
-            user.hasPassword
-              ? 'Use a unique password for this account.'
-              : 'Add password sign-in to your account.'
-          }
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => openSecurity({ intent: 'password' })}
-          >
-            {user.hasPassword ? 'Change' : 'Create'}
-          </Button>
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<Fingerprint className="size-4" />}
-          title="Passkeys"
-          description={
-            data
-              ? `${data.passkeys.length} of 3 added. Sign in with your device or security key.`
-              : 'Loading your passkeys...'
-          }
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={openKeys}
-          >
-            Manage
-          </Button>
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<ShieldCheck className="size-4" />}
-          title="Authenticator app"
-          description={
-            user.totpEnabled
-              ? 'Connected. Generate codes in your authenticator app.'
-              : 'Get verification codes even when you are offline.'
-          }
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() =>
-              openSecurity({ intent: 'authenticator', action: 'add' })
-            }
-          >
-            {user.totpEnabled ? 'Replace' : 'Set up'}
-          </Button>
-          {user.totpEnabled && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Remove authenticator"
-              onClick={() =>
-                openSecurity({ intent: 'authenticator', action: 'remove' })
-              }
-            >
-              <Trash2 />
-            </Button>
-          )}
-        </SettingRow>
-        <Separator />
-        <SettingRow
-          icon={<Smartphone className="size-4" />}
-          title="Mobile number"
-          description={
-            user.mobileVerified
-              ? user.mobileNumber
-              : data?.smsAvailable
-                ? 'Receive verification codes by text message.'
-                : 'SMS verification is not enabled on this panel.'
-          }
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled || !data?.smsAvailable}
-            onClick={() => openSecurity({ intent: 'mobile', action: 'add' })}
-          >
-            {user.mobileVerified ? 'Change' : 'Set up'}
-          </Button>
-          {user.mobileVerified && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Remove mobile number"
-              onClick={() =>
-                openSecurity({ intent: 'mobile', action: 'remove' })
-              }
-            >
-              <Trash2 />
-            </Button>
-          )}
-        </SettingRow>
-      </SettingsSection>
-      <Separator />
-      <SettingsSection
-        id="connections"
-        title="Connections"
-        description="Manage connected sign-in providers and linked panels."
-      >
-        {(user.googleLinked || googleSignInEnabled) && (
-          <>
             <SettingRow
-              icon={<Link2 className="size-4" />}
-              title="Google"
+              icon={<UserRound className="size-4" />}
+              title="Name"
+              description={user.name}
+            >
+              <Button variant="ghost" size="sm" onClick={openProfile}>
+                Edit
+              </Button>
+            </SettingRow>
+            <Separator />
+            <SettingRow
+              icon={<UserRound className="size-4" />}
+              title="Username"
+              description={user.username ? '@' + user.username : 'Not set'}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => openSecurity({ intent: 'username' })}
+              >
+                Change
+              </Button>
+            </SettingRow>
+            <Separator />
+            <SettingRow
+              icon={<Mail className="size-4" />}
+              title="Email address"
               description={
-                user.googleLinked
-                  ? 'Connected to your Google account.'
-                  : 'Sign in with the Google account that uses your email.'
+                <>
+                  <span className="break-all">{user.email}</span>
+                  <span className="mt-1 block text-xs">
+                    {user.googleLinked
+                      ? 'Managed by Google'
+                      : user.emailVerified
+                        ? 'Verified email'
+                        : 'Not verified'}
+                  </span>
+                </>
               }
             >
-              {user.googleLinked ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled || !data?.emailAvailable}
+                onClick={() => openSecurity({ intent: 'email' })}
+              >
+                Change
+              </Button>
+            </SettingRow>
+          </SettingsSection>
+        </TabsContent>
+        <TabsContent
+          value="security"
+          className="motion-safe:animate-fade-in-fast"
+        >
+          <SettingsSection
+            id="security"
+            title="Sign-in & security"
+            description="Control how you sign in and protect changes to your account."
+          >
+            <SettingRow
+              icon={<ShieldCheck className="size-4" />}
+              title="Two-factor authentication"
+              description={
+                user.twoFactorEnabled
+                  ? 'An extra verification step is enabled for supported sign-ins.'
+                  : 'Add an extra verification step to supported sign-ins.'
+              }
+            >
+              <Switch
+                aria-label="Two-factor authentication"
+                checked={user.twoFactorEnabled}
+                disabled={
+                  disabled || (!user.twoFactorEnabled && !methods.length)
+                }
+                onCheckedChange={(enabled) =>
+                  openSecurity({ intent: 'two-factor', enabled })
+                }
+              />
+            </SettingRow>
+            <Separator />
+            <SettingRow
+              icon={<KeyRound className="size-4" />}
+              title="Password"
+              description={
+                user.hasPassword
+                  ? 'Use a unique password for this account.'
+                  : 'Add password sign-in to your account.'
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => openSecurity({ intent: 'password' })}
+              >
+                {user.hasPassword ? 'Change' : 'Create'}
+              </Button>
+            </SettingRow>
+            <Separator />
+            <SettingRow
+              icon={<Fingerprint className="size-4" />}
+              title="Passkeys"
+              description={
+                data
+                  ? `${data.passkeys.length} of 3 added. Sign in with your device or security key.`
+                  : 'Loading your passkeys...'
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={openKeys}
+              >
+                Manage
+              </Button>
+            </SettingRow>
+            <Separator />
+            <SettingRow
+              icon={<ShieldCheck className="size-4" />}
+              title="Authenticator app"
+              description={
+                user.totpEnabled
+                  ? 'Connected. Generate codes in your authenticator app.'
+                  : 'Get verification codes even when you are offline.'
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() =>
+                  openSecurity({ intent: 'authenticator', action: 'add' })
+                }
+              >
+                {user.totpEnabled ? 'Replace' : 'Set up'}
+              </Button>
+              {user.totpEnabled && (
                 <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={() => openSecurity({ intent: 'google' })}
-                >
-                  Disconnect
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={disabled || !user.emailVerified}
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Remove authenticator"
                   onClick={() =>
-                    openSecurity({ intent: 'google', action: 'add' })
+                    openSecurity({ intent: 'authenticator', action: 'remove' })
                   }
                 >
-                  Connect
+                  <Trash2 />
                 </Button>
               )}
             </SettingRow>
-            {connectedPanels && <Separator />}
-          </>
-        )}
-        {connectedPanels ? (
-          <SettingRow
-            icon={<Link2 className="size-4" />}
-            title="Linked panels"
-            description="Open the panels available to your account."
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              render={<Link href="/panels" />}
+            <Separator />
+            <SettingRow
+              icon={<Smartphone className="size-4" />}
+              title="Mobile number"
+              description={
+                user.mobileVerified
+                  ? user.mobileNumber
+                  : data?.smsAvailable
+                    ? 'Receive verification codes by text message.'
+                    : 'SMS verification is not enabled on this panel.'
+              }
             >
-              View panels
-              <ArrowUpRight data-icon="inline-end" />
-            </Button>
-          </SettingRow>
-        ) : (
-          !user.googleLinked &&
-          !googleSignInEnabled && (
-            <p className="py-5 text-sm text-muted-foreground">
-              No connected sign-in providers.
-            </p>
-          )
-        )}
-      </SettingsSection>
-      <Separator />
-      <SettingsSection
-        id="preferences"
-        title="Browsing preferences"
-        description="Make browsing feel right for you."
-      >
-        <div className="flex flex-col gap-4 py-4">
-          <div>
-            <h3 className="text-sm font-medium">Video previews</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Choose which videos play as you browse.
-            </p>
-          </div>
-          <ToggleGroup
-            aria-label="Video previews"
-            variant="outline"
-            multiple={false}
-            value={[videoPreviewMode]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (next === 'off' || next === 'smart' || next === 'all')
-                setVideoPreviewMode?.(next);
-            }}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled || !data?.smsAvailable}
+                onClick={() =>
+                  openSecurity({ intent: 'mobile', action: 'add' })
+                }
+              >
+                {user.mobileVerified ? 'Change' : 'Set up'}
+              </Button>
+              {user.mobileVerified && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Remove mobile number"
+                  onClick={() =>
+                    openSecurity({ intent: 'mobile', action: 'remove' })
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              )}
+            </SettingRow>
+          </SettingsSection>
+        </TabsContent>
+        <TabsContent
+          value="connections"
+          className="motion-safe:animate-fade-in-fast"
+        >
+          <SettingsSection
+            id="connections"
+            title="Connections"
+            description="Manage connected sign-in providers and linked panels."
           >
-            <ToggleGroupItem value="off">Off</ToggleGroupItem>
-            <ToggleGroupItem value="smart">Smart</ToggleGroupItem>
-            <ToggleGroupItem value="all">All visible</ToggleGroupItem>
-          </ToggleGroup>
-          <p className="text-xs text-muted-foreground">Saved automatically.</p>
-        </div>
-      </SettingsSection>
+            {(user.googleLinked || googleSignInEnabled) && (
+              <>
+                <SettingRow
+                  icon={<Link2 className="size-4" />}
+                  title="Google"
+                  description={
+                    user.googleLinked
+                      ? 'Connected to your Google account.'
+                      : 'Sign in with the Google account that uses your email.'
+                  }
+                >
+                  {user.googleLinked ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => openSecurity({ intent: 'google' })}
+                    >
+                      Disconnect
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled || !user.emailVerified}
+                      onClick={() =>
+                        openSecurity({ intent: 'google', action: 'add' })
+                      }
+                    >
+                      Connect
+                    </Button>
+                  )}
+                </SettingRow>
+                {connectedPanels && <Separator />}
+              </>
+            )}
+            {connectedPanels ? (
+              <SettingRow
+                icon={<Link2 className="size-4" />}
+                title="Linked panels"
+                description="Open the panels available to your account."
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<Link href="/panels" />}
+                >
+                  View panels
+                  <ArrowUpRight data-icon="inline-end" />
+                </Button>
+              </SettingRow>
+            ) : (
+              !user.googleLinked &&
+              !googleSignInEnabled && (
+                <p className="py-5 text-sm text-muted-foreground">
+                  No connected sign-in providers.
+                </p>
+              )
+            )}
+          </SettingsSection>
+        </TabsContent>
+        <TabsContent
+          value="preferences"
+          className="motion-safe:animate-fade-in-fast"
+        >
+          <SettingsSection
+            id="preferences"
+            title="Browsing preferences"
+            description="Make browsing feel right for you."
+          >
+            <div className="flex flex-col gap-4 py-4">
+              <div>
+                <h3 className="text-sm font-medium">Video previews</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Choose which videos play as you browse.
+                </p>
+              </div>
+              <ToggleGroup
+                aria-label="Video previews"
+                variant="outline"
+                multiple={false}
+                value={[videoPreviewMode]}
+                onValueChange={(values) => {
+                  const next = values[0];
+                  if (next === 'off' || next === 'smart' || next === 'all')
+                    setVideoPreviewMode?.(next);
+                }}
+              >
+                <ToggleGroupItem value="off">Off</ToggleGroupItem>
+                <ToggleGroupItem value="smart">Smart</ToggleGroupItem>
+                <ToggleGroupItem value="all">All visible</ToggleGroupItem>
+              </ToggleGroup>
+              <p className="text-xs text-muted-foreground">
+                Saved automatically.
+              </p>
+            </div>
+          </SettingsSection>
+        </TabsContent>
+      </Tabs>
       <Dialog
         open={Boolean(modal)}
         onOpenChange={(open) => {
@@ -937,39 +984,50 @@ export default function ProfileClient({
         }}
       >
         <DialogContent
-          className="profile-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+          className={cn(
+            'profile-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md',
+            verifyingIdentity && 'p-6 sm:p-8',
+          )}
           finalFocus={opener}
           showCloseButton={!busy}
         >
-          <DialogHeader>
+          <DialogHeader className={cn(verifyingIdentity && 'sr-only')}>
             <DialogTitle>
-              {modal === 'profile'
-                ? 'Edit profile'
-                : modal === 'keys'
-                  ? 'Your passkeys'
-                  : change?.intent === 'password' && proof
-                    ? 'Set a new password'
-                    : titles[change?.intent ?? 'password']}
+              {verifyingIdentity
+                ? appText.auth.verifyTitle
+                : stage === 'google-password'
+                  ? 'Create a password'
+                  : modal === 'profile'
+                    ? 'Edit profile'
+                    : modal === 'keys'
+                      ? 'Your passkeys'
+                      : change?.intent === 'password' && proof
+                        ? 'Set a new password'
+                        : titles[change?.intent ?? 'password']}
             </DialogTitle>
             <DialogDescription>
-              {modal === 'profile'
-                ? 'Keep your name and profile photo up to date.'
-                : modal === 'keys'
-                  ? 'Use a fingerprint, face, screen lock or security key to sign in.'
-                  : stage === 'verify'
-                    ? data?.verificationRequired
-                      ? 'First, verify it is you to continue.'
-                      : 'Opening your account settings...'
-                    : stage === 'confirm'
-                      ? setup?.target
-                        ? `Enter the code sent to ${setup.target}.`
-                        : 'Scan the QR code, then enter a code from your authenticator.'
-                      : factorVerified
-                        ? 'Your identity is verified. Complete your change below.'
-                        : 'Complete your change below.'}
+              {verifyingIdentity
+                ? verificationDescription
+                : stage === 'google-password'
+                  ? 'Create a password so you can sign in after disconnecting Google.'
+                  : modal === 'profile'
+                    ? 'Keep your name and profile photo up to date.'
+                    : modal === 'keys'
+                      ? 'Use a fingerprint, face, screen lock or security key to sign in.'
+                      : stage === 'verify'
+                        ? data?.verificationRequired
+                          ? 'First, verify it is you to continue.'
+                          : 'Opening your account settings...'
+                        : stage === 'confirm'
+                          ? setup?.target
+                            ? `Enter the code sent to ${setup.target}.`
+                            : 'Scan the QR code, then enter a code from your authenticator.'
+                          : factorVerified
+                            ? 'Your identity is verified. Complete your change below.'
+                            : 'Complete your change below.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
+          {error && !verifyingIdentity && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
               {restart && modal === 'security' && (
@@ -1164,89 +1222,148 @@ export default function ProfileClient({
               </DialogFooter>
             </div>
           )}
-          {modal === 'security' && stage === 'verify' && (
-            <div className="flex flex-col gap-5">
-              {data?.verificationRequired &&
-                methods.length > 1 &&
-                verifyMethods}
-              {(busy === 'verification' || busy === 'authorization') && (
-                <p
-                  role="status"
-                  className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
-                >
-                  <Loader2 className="size-4 animate-spin" />
-                  {busy === 'authorization'
-                    ? 'Preparing account settings...'
-                    : method === 'passkey'
-                      ? 'Use your passkey to verify.'
-                      : 'Preparing verification...'}
-                </p>
-              )}
-              {challenge && method !== 'passkey' && busy !== 'verification' && (
-                <form onSubmit={verify} className="flex flex-col gap-5">
-                  <FieldGroup>
-                    <AuthCodeField
-                      id="profile-verification-code"
-                      label={
-                        method === 'authenticator'
-                          ? 'Authenticator code'
-                          : 'Verification code'
-                      }
-                      description={
-                        method === 'email'
-                          ? `Sent to ${user.email}`
-                          : method === 'sms'
-                            ? `Sent to ${user.mobileNumber}`
-                            : undefined
-                      }
-                      value={code}
-                      onChange={setCode}
-                      inputRef={codeRef}
-                      disabled={Boolean(busy)}
-                    />
-                  </FieldGroup>
-                  <DialogFooter>
-                    {(method === 'email' || method === 'sms') && (
+          {modal === 'security' &&
+            stage === 'verify' &&
+            (verifyingIdentity ? (
+              <AuthEntryLayout
+                className="mx-auto"
+                title={appText.auth.verifyTitle}
+                description={verificationDescription}
+              >
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{error}</AlertDescription>
+                    {restart && (
                       <Button
                         type="button"
-                        variant="ghost"
-                        disabled={Boolean(busy) || clock < resendAt}
-                        onClick={() => void selectMethod(method)}
+                        variant="outline"
+                        size="sm"
+                        disabled={Boolean(busy)}
+                        onClick={() => openSecurity(activeChange.current!)}
                       >
-                        Resend code
+                        Start again
                       </Button>
                     )}
-                    <Button
-                      type="submit"
-                      disabled={Boolean(busy) || code.length !== 6}
-                    >
-                      {busy === 'verify-code' && (
-                        <Loader2
-                          data-icon="inline-start"
-                          className="animate-spin"
-                        />
-                      )}
-                      Verify & continue
-                      <ChevronRight data-icon="inline-end" />
-                    </Button>
-                  </DialogFooter>
-                </form>
-              )}
-              {(!challenge || method === 'passkey') &&
-                !busy &&
-                methods.length > 0 && (
-                  <Button
-                    onClick={() =>
-                      void selectMethod(
-                        methods.includes(method) ? method : methods[0],
-                      )
-                    }
-                  >
-                    Try {methodInfo[method].label.toLowerCase()} again
-                  </Button>
+                  </Alert>
                 )}
-            </div>
-          )}
+                <AuthVerificationMethodPicker
+                  method={method}
+                  availableMethods={methods.filter(
+                    (option) => option !== 'passkey',
+                  )}
+                  onChange={(option) => void selectMethod(option)}
+                  onPasskey={
+                    methods.includes('passkey')
+                      ? () => void selectMethod('passkey')
+                      : undefined
+                  }
+                  disabled={Boolean(busy)}
+                >
+                  {(busy === 'verification' || busy === 'authorization') && (
+                    <p
+                      role="status"
+                      className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
+                    >
+                      <Loader2 className="size-4 animate-spin" />
+                      {busy === 'authorization'
+                        ? 'Preparing account settings...'
+                        : method === 'passkey'
+                          ? 'Use your passkey to verify.'
+                          : 'Preparing verification...'}
+                    </p>
+                  )}
+                  {challenge &&
+                    method !== 'passkey' &&
+                    busy !== 'verification' && (
+                      <form onSubmit={verify}>
+                        <FieldGroup>
+                          <AuthCodeField
+                            id="profile-verification-code"
+                            label={
+                              method === 'authenticator'
+                                ? 'Authenticator code'
+                                : 'Verification code'
+                            }
+                            description={
+                              method === 'email'
+                                ? `Sent to ${user.email}`
+                                : method === 'sms'
+                                  ? `Sent to ${user.mobileNumber}`
+                                  : undefined
+                            }
+                            value={code}
+                            onChange={setCode}
+                            inputRef={codeRef}
+                            disabled={Boolean(busy)}
+                          />
+                          <Button
+                            type="submit"
+                            disabled={Boolean(busy) || code.length !== 6}
+                            aria-busy={busy === 'verify-code' || undefined}
+                          >
+                            {busy === 'verify-code' && (
+                              <Loader2
+                                data-icon="inline-start"
+                                className="animate-spin"
+                              />
+                            )}
+                            Verify and continue
+                          </Button>
+                          {(method === 'email' || method === 'sms') && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={Boolean(busy) || clock < resendAt}
+                              onClick={() =>
+                                void selectMethod(method, undefined, true)
+                              }
+                            >
+                              {busy === 'verification-resend' ? (
+                                <Loader2
+                                  data-icon="inline-start"
+                                  className="animate-spin"
+                                />
+                              ) : (
+                                <RotateCw data-icon="inline-start" />
+                              )}
+                              {appText.auth.resendCode}
+                            </Button>
+                          )}
+                        </FieldGroup>
+                      </form>
+                    )}
+                  {(!challenge || method === 'passkey') &&
+                    !busy &&
+                    methods.length > 0 && (
+                      <Button
+                        onClick={() =>
+                          void selectMethod(
+                            methods.includes(method) ? method : methods[0],
+                          )
+                        }
+                      >
+                        Try {methodInfo[method].label.toLowerCase()} again
+                      </Button>
+                    )}
+                </AuthVerificationMethodPicker>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="auth-method-link mx-auto"
+                  disabled={Boolean(busy)}
+                  onClick={close}
+                >
+                  Cancel
+                </Button>
+              </AuthEntryLayout>
+            ) : (
+              <p
+                role="status"
+                className="py-4 text-center text-sm text-muted-foreground"
+              >
+                Preparing account settings...
+              </p>
+            ))}
           {modal === 'security' && stage !== 'verify' && (
             <form onSubmit={submitChange} className="flex flex-col gap-5">
               <FieldGroup>
@@ -1279,7 +1396,19 @@ export default function ProfileClient({
                     Continue with a Google account that uses {user.email}.
                   </p>
                 )}
-                {change?.intent === 'password' && (
+                {stage === 'google-consent' && (
+                  <p className="text-sm leading-relaxed">
+                    Changing your email will disconnect Google from this
+                    account.{' '}
+                    {user.hasPassword
+                      ? 'Your current password will keep working.'
+                      : 'First, create a password so you can still sign in.'}{' '}
+                    You can reconnect a Google account that uses your new email
+                    later.
+                  </p>
+                )}
+                {(change?.intent === 'password' ||
+                  stage === 'google-password') && (
                   <>
                     <Field>
                       <FieldLabel htmlFor="profile-new-password">
@@ -1491,25 +1620,31 @@ export default function ProfileClient({
                       className="animate-spin"
                     />
                   )}
-                  {change?.action === 'remove'
-                    ? 'Remove'
-                    : change?.intent === 'google'
-                      ? change.action === 'add'
-                        ? 'Continue with Google'
-                        : 'Disconnect Google'
-                      : change?.intent === 'two-factor'
-                        ? change.enabled
-                          ? 'Enable 2FA'
-                          : 'Disable 2FA'
-                        : change?.intent === 'passkeys' &&
-                            change.action === 'add'
-                          ? 'Add passkey'
-                          : stage === 'confirm'
-                            ? 'Verify & save'
-                            : change?.intent === 'email' ||
-                                change?.intent === 'mobile'
-                              ? 'Continue'
-                              : 'Save changes'}
+                  {stage === 'google-consent'
+                    ? user.hasPassword
+                      ? 'Disconnect Google'
+                      : 'Continue'
+                    : stage === 'google-password'
+                      ? 'Create password & disconnect'
+                      : change?.action === 'remove'
+                        ? 'Remove'
+                        : change?.intent === 'google'
+                          ? change.action === 'add'
+                            ? 'Continue with Google'
+                            : 'Disconnect Google'
+                          : change?.intent === 'two-factor'
+                            ? change.enabled
+                              ? 'Enable 2FA'
+                              : 'Disable 2FA'
+                            : change?.intent === 'passkeys' &&
+                                change.action === 'add'
+                              ? 'Add passkey'
+                              : stage === 'confirm'
+                                ? 'Verify & save'
+                                : change?.intent === 'email' ||
+                                    change?.intent === 'mobile'
+                                  ? 'Continue'
+                                  : 'Save changes'}
                 </Button>
               </DialogFooter>
             </form>
