@@ -1,682 +1,1521 @@
 'use client';
 
-import { clsx } from 'clsx/lite';
-import { useRouter } from 'next/navigation';
 import {
-  useActionState,
   useEffect,
   useRef,
   useState,
-  useTransition,
+  useSyncExternalStore,
+  type FormEvent,
   type ReactNode,
 } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import useSWR, { useSWRConfig } from 'swr';
 import {
-  FiCheck,
-  FiKey,
-  FiLink,
-  FiLock,
-  FiShield,
-  FiSmartphone,
-  FiPlay,
-} from 'react-icons/fi';
-import Container from '@/components/Container';
-import ErrorNote from '@/components/ErrorNote';
-import FieldsetWithStatus from '@/components/FieldsetWithStatus';
-import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
-import LoaderButton from '@/components/primitives/LoaderButton';
-import UserAvatar from '@/components/UserAvatar';
-import PasskeySettings from './PasskeySettings';
-import SriLankaMobileInput, {
-  sriLankaMobileDigits,
-} from '@/components/SriLankaMobileInput';
-import type { AppUser } from './users';
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Fingerprint,
+  KeyRound,
+  Link2,
+  Loader2,
+  Mail,
+  Pencil,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
+import type {
+  PublicKeyCredentialRequestOptionsJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+} from 'simplewebauthn-browser';
 import { useAppState } from '@/app/AppState';
+import { SWR_KEYS } from '@/swr';
 import { toastSuccess } from '@/toast';
+import UserAvatar from '@/components/UserAvatar';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Separator } from '@/components/ui/separator';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
-  confirmTotpSetupAction,
-  disableTotpAction,
-  linkGoogleAccountAction,
-  removeMobileAction,
-  requestMobileVerificationAction,
-  saveProfileAction,
-  setTwoFactorAction,
-  startTotpSetupAction,
-  unlinkGoogleAccountAction,
-  verifyMobileAction,
-} from './actions';
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import AuthCodeField from './AuthCodeField';
+import {
+  canUsePasskeys,
+  passkeyErrorMessage,
+  passkeyRequest,
+} from './passkey-client';
+import { linkGoogleAccountAction, saveProfileAction } from './actions';
+import type {
+  ProfileSecurityState,
+  ProfileUser,
+  SecurityIntent,
+  SecurityMethod,
+} from './profile-types';
+import type { UserPasskey } from './passkey-types';
 
-const readFileAsDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === 'string'
-      ? resolve(reader.result)
-      : reject(new Error('Unable to read file'));
-    reader.onerror = () => reject(new Error('Unable to read file'));
-    reader.readAsDataURL(file);
+class ProfileRequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+const endpoint = '/api/v1/account/security';
+async function securityRequest<T>(
+  path = '',
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(endpoint + path, {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    ...(body !== undefined && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
   });
-
-const statusClassName = (active: boolean) => clsx(
-  'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs',
-  active
-    ? 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300'
-    : 'bg-gray-100 text-gray-600 dark:bg-gray-900 dark:text-gray-300',
-);
-
-function SectionTitle({
+  const data = await response.json();
+  if (!response.ok)
+    throw new ProfileRequestError(
+      data.error || 'Could not update account security. Please try again.',
+      response.status,
+    );
+  return data;
+}
+const methodInfo = {
+  passkey: { label: 'Passkey', Icon: Fingerprint },
+  authenticator: { label: 'Authenticator', Icon: ShieldCheck },
+  email: { label: 'Email', Icon: Mail },
+  sms: { label: 'Mobile', Icon: Smartphone },
+};
+type Change = {
+  intent: SecurityIntent;
+  action?: 'add' | 'rename' | 'remove';
+  key?: UserPasskey;
+  enabled?: boolean;
+};
+type Challenge = {
+  id: string;
+  method: SecurityMethod;
+  options?: PublicKeyCredentialRequestOptionsJSON;
+};
+type Setup = { secret?: string; uri?: string; target?: string };
+const titles: Record<SecurityIntent, string> = {
+  password: 'Change password',
+  'two-factor': 'Two-factor authentication',
+  authenticator: 'Authenticator app',
+  mobile: 'Mobile verification',
+  email: 'Change email',
+  username: 'Change username',
+  google: 'Disconnect Google',
+  passkeys: 'Passkeys',
+};
+const subscribeCapabilities = () => () => {};
+function SettingRow({
   icon,
   title,
   description,
+  children,
 }: {
-  icon: ReactNode
-  title: string
-  description: string
+  icon: ReactNode;
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-3">
-      <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-dim text-main">
+    <div
+      role="group"
+      aria-label={title}
+      className="flex min-w-0 items-start gap-3 py-5 sm:items-center sm:gap-4"
+    >
+      <span className="mt-1 shrink-0 text-muted-foreground sm:mt-0">
         {icon}
       </span>
-      <div>
-        <h2 className="font-semibold text-main">{title}</h2>
-        <p className="text-sm text-dim">{description}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <div className="text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </div>
       </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }
-
+function SettingsSection({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="grid scroll-mt-24 gap-3 py-9 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10"
+    >
+      <header className="flex flex-col gap-1.5">
+        <h2 className="text-base font-medium">{title}</h2>
+        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      </header>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
 export default function ProfileClient({
-  user,
+  user: initialUser,
   googleSignInEnabled = false,
   googleLinkUnmatched = false,
+  connectedPanels = false,
+  accountLinked = false,
 }: {
-  user: AppUser
-  googleSignInEnabled?: boolean
-  googleLinkUnmatched?: boolean
+  user: ProfileUser;
+  googleSignInEnabled?: boolean;
+  googleLinkUnmatched?: boolean;
+  connectedPanels?: boolean;
+  accountLinked?: boolean;
 }) {
+  const router = useRouter(),
+    { mutate: mutateGlobal } = useSWRConfig();
   const { videoPreviewMode = 'smart', setVideoPreviewMode } = useAppState();
-  const router = useRouter();
-  const [firstName, setFirstName] = useState(user.firstName ?? '');
-  const [lastName, setLastName] = useState(user.lastName ?? '');
-  const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ') || user.name;
-  const [email, setEmail] = useState(user.email);
-  const [username, setUsername] = useState(user.username ?? '');
-  const [profileImageUrl, setProfileImageUrl] =
-    useState(user.profileImageUrl ?? '');
-  const [password, setPassword] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newUnlinkPassword, setNewUnlinkPassword] = useState('');
-  const [confirmUnlinkPassword, setConfirmUnlinkPassword] = useState('');
-  const [mobileNumber, setMobileNumber] = useState(
-    sriLankaMobileDigits(user.mobileNumber),
+  const {
+    data,
+    error: loadError,
+    mutate,
+    isLoading,
+  } = useSWR<ProfileSecurityState>(
+    ['PROFILE_SECURITY', initialUser.id],
+    () => securityRequest(),
+    { revalidateOnFocus: false },
   );
-  const [mobileCode, setMobileCode] = useState('');
-  const [isEditingMobile, setIsEditingMobile] = useState(false);
-  const [mobileRequestError, setMobileRequestError] = useState<string>();
-  const [mobileVerificationNumber, setMobileVerificationNumber] =
-    useState<string>();
-  const [mobileVerifyResponse, setMobileVerifyResponse] = useState<string>();
-  const [totpCode, setTotpCode] = useState('');
-  const [totpSetup, setTotpSetup] = useState<{
-    secret: string
-    uri: string
-  }>();
-  const [totpQrCode, setTotpQrCode] = useState<string>();
-  const [totpResponse, setTotpResponse] = useState<string>();
-  const [isTotpEnabled, setIsTotpEnabled] = useState(user.totpEnabled);
-  const [isPending, startTransition] = useTransition();
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const [profileResponse, profileAction] = useActionState(
-    async (state: string | undefined, formData: FormData) => {
-      const response = await saveProfileAction(state, formData);
-      if (response === 'SAVED') {
-        setPassword('');
-        toastSuccess('Profile saved');
+  const user = data?.user ?? initialUser;
+  const [modal, setModal] = useState<'profile' | 'keys' | 'security'>();
+  const [change, setChange] = useState<Change>();
+  const activeChange = useRef<Change | undefined>(undefined);
+  const [stage, setStage] = useState<'verify' | 'edit' | 'confirm'>('verify');
+  const [factorVerified, setFactorVerified] = useState(false);
+  const [proof, setProof] = useState(''),
+    [challenge, setChallenge] = useState<Challenge>();
+  const [method, setMethod] = useState<SecurityMethod>('passkey');
+  const [busy, setBusy] = useState<string>(),
+    busyRef = useRef(false);
+  const [error, setError] = useState<string>();
+  const [restart, setRestart] = useState(false);
+  const [code, setCode] = useState(''),
+    [password, setPassword] = useState(''),
+    [confirmation, setConfirmation] = useState('');
+  const [target, setTarget] = useState(''),
+    [keyName, setKeyName] = useState('');
+  const [setup, setSetup] = useState<Setup>(),
+    [qr, setQr] = useState<string>();
+  const [resendAt, setResendAt] = useState(0),
+    [clock, setClock] = useState(0);
+  const supported = useSyncExternalStore(
+    subscribeCapabilities,
+    canUsePasskeys,
+    () => false,
+  );
+  const [firstName, setFirstName] = useState(''),
+    [lastName, setLastName] = useState(''),
+    [username, setUsername] = useState(''),
+    [photo, setPhoto] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null),
+    codeRef = useRef<HTMLInputElement>(null),
+    opener = useRef<HTMLElement | null>(null);
+  const methods = (data?.methods ?? []).filter(
+    (option) => option !== 'passkey' || supported,
+  );
+  useEffect(() => {
+    if (!modal || !resendAt) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [modal, resendAt]);
+  useEffect(() => {
+    if ((challenge && method !== 'passkey') || stage === 'confirm')
+      codeRef.current?.focus();
+  }, [challenge, method, stage]);
+  useEffect(() => {
+    let current = true;
+    if (setup?.uri)
+      void import('qrcode')
+        .then(({ toDataURL }) =>
+          toDataURL(setup.uri!, { width: 208, margin: 1 }),
+        )
+        .then((value) => {
+          if (current) setQr(value);
+        })
+        .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [setup?.uri]);
+  function clear() {
+    setRestart(false);
+    setFactorVerified(false);
+    setProof('');
+    setChallenge(undefined);
+    setCode('');
+    setPassword('');
+    setConfirmation('');
+    setTarget('');
+    setKeyName('');
+    setSetup(undefined);
+    setQr(undefined);
+    setError(undefined);
+    setResendAt(0);
+    setStage('verify');
+  }
+  function close() {
+    if (busyRef.current) return;
+    setModal(undefined);
+    activeChange.current = undefined;
+    clear();
+  }
+  async function run(id: string, operation: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(id);
+    setError(undefined);
+    try {
+      await operation();
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.name === 'TimeoutError'
+          ? 'This request took too long. Please try again.'
+          : passkeyErrorMessage(cause).replaceAll(
+              'sign-in method',
+              'verification method',
+            ),
+      );
+      if (cause instanceof ProfileRequestError && cause.status === 403) {
+        setRestart(true);
+        void mutate();
       }
-      return response;
-    },
-    undefined,
-  );
-  const [twoFactorResponse, twoFactorAction] =
-    useActionState(setTwoFactorAction, undefined);
-  const [unlinkResponse, unlinkAction] =
-    useActionState(unlinkGoogleAccountAction, undefined);
-
-  const clearMobileVerification = () => {
-    setMobileCode('');
-    setMobileRequestError(undefined);
-    setMobileVerificationNumber(undefined);
-    setMobileVerifyResponse(undefined);
-  };
-
-  const [, mobileRequestAction, mobileRequestPending] = useActionState(
-    async (_state: undefined, formData: FormData) => {
-      setMobileRequestError(undefined);
-      const response = await requestMobileVerificationAction(undefined, formData);
-      if (response.startsWith('SENT:')) {
-        setMobileVerificationNumber(response.slice('SENT:'.length));
-        setMobileVerifyResponse(undefined);
-        setMobileCode('');
-      } else {
-        setMobileRequestError(response);
-      }
-      return undefined;
-    },
-    undefined,
-  );
-
-  const [, mobileVerifyAction, mobileVerifyPending] = useActionState(
-    async (_state: undefined, formData: FormData) => {
-      const response = await verifyMobileAction(undefined, formData);
-      if (response === 'SAVED') {
-        clearMobileVerification();
-        setIsEditingMobile(false);
-      } else {
-        setMobileVerifyResponse(response);
-      }
-      return undefined;
-    },
-    undefined,
-  );
-
-  const removeVerifiedMobileAction = async () => {
-    await removeMobileAction();
-    clearMobileVerification();
-    setMobileNumber('');
-  };
-
-  const totpAction = async (formData: FormData) => {
-    const response = await confirmTotpSetupAction(undefined, formData);
-    setTotpResponse(response);
-    if (response === 'SAVED') {
-      setIsTotpEnabled(true);
-      setTotpSetup(undefined);
-      setTotpQrCode(undefined);
-      setTotpCode('');
-      router.refresh();
+    } finally {
+      busyRef.current = false;
+      setBusy(undefined);
     }
-  };
-
-  const removeTotpAction = async () => {
-    await disableTotpAction();
-    setIsTotpEnabled(false);
-    setTotpResponse(undefined);
-    setTotpSetup(undefined);
-    setTotpQrCode(undefined);
-    setTotpCode('');
+  }
+  async function saved(message: string) {
+    setModal(undefined);
+    activeChange.current = undefined;
+    clear();
+    toastSuccess(message);
+    await Promise.allSettled([mutate(), mutateGlobal(SWR_KEYS.GET_AUTH)]);
     router.refresh();
-  };
-
-  useEffect(() => {
-    if (
-      profileResponse === 'SAVED' ||
-      twoFactorResponse === 'SAVED' ||
-      unlinkResponse === 'SAVED'
-    ) {
-      router.refresh();
+  }
+  function openProfile() {
+    opener.current = document.activeElement as HTMLElement;
+    clear();
+    setFirstName(user.firstName ?? '');
+    setLastName(user.lastName ?? '');
+    setUsername(user.username ?? '');
+    setPhoto(user.profileImageUrl ?? '');
+    setModal('profile');
+  }
+  function openKeys() {
+    opener.current = document.activeElement as HTMLElement;
+    clear();
+    setModal('keys');
+  }
+  async function identityVerified(token: string, verified = true) {
+    setFactorVerified(verified);
+    setProof(token);
+    setCode('');
+    setChallenge(undefined);
+    setStage('edit');
+    const current = activeChange.current!;
+    if (current.intent === 'authenticator' && current.action !== 'remove') {
+      const result = await securityRequest<Setup>('', 'PATCH', {
+        intent: current.intent,
+        proof: token,
+        stage: 'prepare',
+        values: {},
+      });
+      setSetup(result);
+      setStage('confirm');
     }
-  }, [
-    profileResponse,
-    router,
-    twoFactorResponse,
-    unlinkResponse,
-  ]);
-
-  useEffect(() => {
-    if (!totpSetup) { return; }
-    void import('qrcode').then(({ toDataURL }) =>
-      toDataURL(totpSetup.uri, { width: 320, margin: 1 })
-        .then(setTotpQrCode),
-    );
-  }, [totpSetup]);
-
-  const showError = (response?: string) =>
-    response && response !== 'SAVED' && !response.startsWith('SENT:');
-  const isMobileVerified = user.mobileVerified;
-  const showMobileSetup = !isMobileVerified || isEditingMobile;
-  const mobilePending = mobileRequestPending || mobileVerifyPending;
-  const showTotpSetup = !isTotpEnabled || Boolean(totpSetup);
-
+  }
+  async function selectMethod(
+    next: SecurityMethod,
+    intent = activeChange.current!.intent,
+  ) {
+    await run('verification', async () => {
+      setMethod(next);
+      setCode('');
+      setChallenge(undefined);
+      setStage('verify');
+      const start = await securityRequest<Challenge>('/verification', 'POST', {
+        intent,
+        method: next,
+      });
+      setChallenge(start);
+      if (next === 'email' || next === 'sms') {
+        setClock(Date.now());
+        setResendAt(Date.now() + 60000);
+      }
+      if (next === 'passkey') {
+        try {
+          const { startAuthentication } =
+            await import('simplewebauthn-browser');
+          const response = await startAuthentication({
+            optionsJSON: start.options!,
+          });
+          const result = await securityRequest<{ proof: string }>(
+            '/verification',
+            'PATCH',
+            { id: start.id, response },
+          );
+          await identityVerified(result.proof);
+        } catch (cause) {
+          setChallenge(undefined);
+          throw cause;
+        }
+      }
+    });
+  }
+  function openSecurity(next: Change) {
+    if (busyRef.current) return;
+    if (!modal) opener.current = document.activeElement as HTMLElement;
+    clear();
+    activeChange.current = next;
+    setChange(next);
+    setModal('security');
+    setKeyName(next.key?.name ?? '');
+    if (data?.verificationRequired) {
+      const preferred = methods[0];
+      if (preferred) void selectMethod(preferred, next.intent);
+      else
+        setError(
+          'Use a browser that supports your configured verification methods.',
+        );
+    } else
+      void run('authorization', async () => {
+        const grant = await securityRequest<{
+          proof?: string;
+          required?: boolean;
+        }>('/verification', 'POST', { intent: next.intent });
+        if (grant.proof) await identityVerified(grant.proof, false);
+        else {
+          await mutate();
+          throw new Error(
+            'Your account now requires verification. Choose a method to continue.',
+          );
+        }
+      });
+  }
+  async function verify(event: FormEvent) {
+    event.preventDefault();
+    await run('verify-code', async () => {
+      const result = await securityRequest<{ proof: string }>(
+        '/verification',
+        'PATCH',
+        {
+          id: challenge!.id,
+          code,
+        },
+      );
+      await identityVerified(result.proof);
+    });
+  }
+  async function submitChange(event: FormEvent) {
+    event.preventDefault();
+    await run('save', async () => {
+      const current = activeChange.current!;
+      if (current.intent === 'passkeys') {
+        if (current.action === 'add') {
+          const { options, challengeId } = await passkeyRequest<{
+            options: PublicKeyCredentialCreationOptionsJSON;
+            challengeId: string;
+          }>('registration', 'POST', {}, proof);
+          const { startRegistration } = await import('simplewebauthn-browser');
+          const response = await startRegistration({ optionsJSON: options });
+          await passkeyRequest(
+            'registration/verification',
+            'POST',
+            { challengeId, response, name: keyName.trim() },
+            proof,
+          );
+        } else
+          await passkeyRequest(
+            current.key!.id,
+            current.action === 'remove' ? 'DELETE' : 'PATCH',
+            current.action === 'rename' ? { name: keyName.trim() } : undefined,
+            proof,
+          );
+      } else if (current.intent === 'google' && current.action === 'add') {
+        const form = new FormData();
+        form.set('securityProof', proof);
+        await linkGoogleAccountAction(form);
+        return;
+      } else {
+        const values =
+          current.intent === 'username'
+            ? { username: target }
+            : current.intent === 'password'
+              ? { password, confirmPassword: confirmation }
+              : current.intent === 'two-factor'
+                ? { enabled: current.enabled }
+                : current.intent === 'mobile'
+                  ? { mobileNumber: target, code }
+                  : current.intent === 'email'
+                    ? { email: target, code }
+                    : { code };
+        const requestStage =
+          current.action === 'remove'
+            ? 'remove'
+            : current.intent === 'mobile' || current.intent === 'email'
+              ? stage === 'confirm'
+                ? 'confirm'
+                : 'prepare'
+              : current.intent === 'authenticator'
+                ? stage === 'confirm'
+                  ? 'confirm'
+                  : 'prepare'
+                : undefined;
+        const result = await securityRequest<Setup & { saved?: boolean }>(
+          '',
+          'PATCH',
+          {
+            intent: current.intent,
+            proof,
+            stage: requestStage,
+            values,
+          },
+        );
+        if (!result.saved) {
+          setSetup(result);
+          setCode('');
+          setStage('confirm');
+          if (result.target) {
+            setClock(Date.now());
+            setResendAt(Date.now() + 60000);
+          }
+          return;
+        }
+      }
+      await saved('Security settings updated');
+    });
+  }
+  async function saveProfile(event: FormEvent) {
+    event.preventDefault();
+    await run('profile', async () => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries({
+        firstName,
+        lastName,
+        username,
+        email: user.email,
+        profileImageUrl: photo,
+      }))
+        form.set(name, value);
+      const result = await saveProfileAction(undefined, form);
+      if (result !== 'SAVED') throw new Error(result);
+      await saved('Profile updated');
+    });
+  }
+  async function selectPhoto(file?: File) {
+    if (!file) return;
+    if (
+      !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+      file.size > 512 * 1024
+    ) {
+      setError('Choose a PNG, JPEG or WebP image smaller than 512 KB.');
+      return;
+    }
+    await run('photo', async () => {
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read this photo.'));
+        reader.readAsDataURL(file);
+      });
+      setPhoto(url);
+    });
+  }
+  const disabled = isLoading || !data || Boolean(loadError);
+  const verifyMethods = (
+    <ToggleGroup
+      aria-label="Verification methods"
+      variant="outline"
+      value={[method]}
+      multiple={false}
+      disabled={Boolean(busy)}
+      className="w-full flex-wrap"
+      onValueChange={(values) => {
+        if (values[0] && values[0] !== method)
+          void selectMethod(values[0] as SecurityMethod);
+      }}
+    >
+      {methods.map((option) => {
+        const { label, Icon } = methodInfo[option];
+        return (
+          <ToggleGroupItem key={option} value={option} aria-label={label}>
+            <Icon data-icon="inline-start" />
+            {label}
+          </ToggleGroupItem>
+        );
+      })}
+    </ToggleGroup>
+  );
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            className={clsx(
-              'size-20 shrink-0 overflow-hidden rounded-full p-0',
-              user.googleLinked && 'cursor-default',
-            )}
-            onClick={() => !user.googleLinked && fileRef.current?.click()}
-            title={user.googleLinked
-              ? 'Profile image is managed by Google'
-              : 'Upload profile image'}
+    <main className="profile-settings mx-auto w-full max-w-4xl px-1 pb-12 pt-8 text-foreground sm:pt-12">
+      <header className="flex flex-wrap items-center gap-4 pb-8 sm:gap-5">
+        <UserAvatar
+          name={user.name}
+          email={user.email}
+          profileImageUrl={user.profileImageUrl}
+          sizeClass="size-14 sm:size-16"
+          showInitialsFallback
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-xs text-muted-foreground">Your account</p>
+          <h1 className="truncate text-2xl font-medium tracking-tight">
+            {user.name}
+          </h1>
+          <p className="truncate text-sm text-muted-foreground">{user.email}</p>
+        </div>
+        <Button variant="outline" onClick={openProfile}>
+          <Pencil data-icon="inline-start" />
+          Edit profile
+        </Button>
+      </header>
+      <nav
+        aria-label="Profile sections"
+        className="flex flex-wrap gap-6 pb-5 text-sm text-muted-foreground"
+      >
+        <a href="#account" className="hover:text-foreground">
+          Account
+        </a>
+        <a href="#security" className="hover:text-foreground">
+          Security
+        </a>
+        <a href="#connections" className="hover:text-foreground">
+          Connections
+        </a>
+        <a href="#preferences" className="hover:text-foreground">
+          Preferences
+        </a>
+      </nav>
+      <Separator />
+      {(loadError || googleLinkUnmatched) && (
+        <Alert className="mt-6">
+          <AlertDescription>
+            {loadError
+              ? 'Could not load your security settings. Please try again.'
+              : 'Choose a Google account with the same verified email as your profile.'}
+          </AlertDescription>
+          {loadError && (
+            <Button size="sm" variant="outline" onClick={() => void mutate()}>
+              Try again
+            </Button>
+          )}
+        </Alert>
+      )}
+      {accountLinked && (
+        <p role="status" className="pt-5 text-sm text-muted-foreground">
+          Your dashboard account is linked.
+        </p>
+      )}
+      <SettingsSection
+        id="account"
+        title="Account details"
+        description="Your personal details and the address you use to sign in."
+      >
+        <SettingRow
+          icon={<UserRound className="size-4" />}
+          title="Name"
+          description={user.name}
+        >
+          <Button variant="ghost" size="sm" onClick={openProfile}>
+            Edit
+          </Button>
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<UserRound className="size-4" />}
+          title="Username"
+          description={user.username ? '@' + user.username : 'Not set'}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => openSecurity({ intent: 'username' })}
           >
-            <UserAvatar
-              name={name}
-              email={email}
-              profileImageUrl={profileImageUrl || undefined}
-              sizeClass="size-20"
-              textClassName="text-xl"
-              showInitialsFallback
-            />
-          </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-semibold text-main">{name}</h1>
-            <p className="truncate text-sm text-dim">{email}</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <span className={statusClassName(user.status === 'active')}>
-                {user.status}
+            Change
+          </Button>
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<Mail className="size-4" />}
+          title="Email address"
+          description={
+            <>
+              <span className="break-all">{user.email}</span>
+              <span className="mt-1 block text-xs">
+                {user.googleLinked
+                  ? 'Managed by Google'
+                  : user.emailVerified
+                    ? 'Verified email'
+                    : 'Not verified'}
               </span>
-              <span className={statusClassName(user.emailVerified)}>
-                {user.emailVerified ? <FiCheck /> : null}
-                Email {user.emailVerified ? 'verified' : 'unverified'}
-              </span>
-              <span className={statusClassName(user.twoFactorEnabled)}>
-                2FA {user.twoFactorEnabled ? 'on' : 'off'}
-              </span>
-            </div>
-          </div>
-          {!user.googleLinked &&
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <LoaderButton onClick={() => fileRef.current?.click()}>
-                {profileImageUrl ? 'Change photo' : 'Add photo'}
-              </LoaderButton>
-              {profileImageUrl &&
-                <LoaderButton onClick={() => setProfileImageUrl('')}>
-                  Remove
-                </LoaderButton>}
-            </div>}
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={async event => {
-              const file = event.target.files?.[0];
-              if (file) { setProfileImageUrl(await readFileAsDataUrl(file)); }
-            }}
+            </>
+          }
+        >
+          {!user.googleLinked && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={disabled || !data?.emailAvailable}
+              onClick={() => openSecurity({ intent: 'email' })}
+            >
+              Change
+            </Button>
+          )}
+        </SettingRow>
+      </SettingsSection>
+      <Separator />
+      <SettingsSection
+        id="security"
+        title="Sign-in & security"
+        description="Control how you sign in and protect changes to your account."
+      >
+        <SettingRow
+          icon={<ShieldCheck className="size-4" />}
+          title="Two-factor authentication"
+          description={
+            user.twoFactorEnabled
+              ? 'An extra verification step is enabled for supported sign-ins.'
+              : 'Add an extra verification step to supported sign-ins.'
+          }
+        >
+          <Badge variant="outline">
+            {user.twoFactorEnabled ? 'On' : 'Off'}
+          </Badge>
+          <Switch
+            aria-label="Two-factor authentication"
+            checked={user.twoFactorEnabled}
+            disabled={disabled || (!user.twoFactorEnabled && !methods.length)}
+            onCheckedChange={(enabled) =>
+              openSecurity({ intent: 'two-factor', enabled })
+            }
           />
-        </div>
-      </Container>
-
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-        <div className="min-w-0 space-y-4">
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiPlay size={16} />}
-              title="Video previews"
-              description="Choose how previews play while browsing media."
-            />
-            <div className="grid gap-2">
-              {([
-                ['off', 'Off'],
-                ['smart', 'Smart nearby rows'],
-                ['all', 'All visible'],
-              ] as const).map(([value, label]) =>
-                <label key={value} className="flex cursor-pointer items-center gap-3 rounded-md border border-medium p-3">
-                  <input
-                    type="radio"
-                    name="videoPreviewMode"
-                    value={value}
-                    checked={videoPreviewMode === value}
-                    onChange={() => setVideoPreviewMode?.(value)}
-                  />
-                  <span className="font-medium text-main">{label}</span>
-                </label>)}
-            </div>
-          </Container>
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiKey size={16} />}
-              title="Account details"
-              description="Your identity and password sign-in details."
-            />
-            <form action={profileAction} className="grid gap-4 sm:grid-cols-2">
-              {showError(profileResponse) &&
-                <div className="sm:col-span-2">
-                  <ErrorNote>{profileResponse}</ErrorNote>
-                </div>}
-              <FieldsetWithStatus name="firstName" label="First name" autoComplete="given-name" value={firstName} onChange={setFirstName} required />
-              <FieldsetWithStatus name="lastName" label="Last name" autoComplete="family-name" value={lastName} onChange={setLastName} required />
-              <FieldsetWithStatus
-                label="Email"
-                type="email"
-                value={email}
-                onChange={setEmail}
-                readOnly={user.googleLinked}
-                note={user.googleLinked ? 'Managed by Google' : undefined}
-              />
-              <FieldsetWithStatus
-                label="Username"
-                value={username}
-                onChange={setUsername}
-                note="Optional"
-              />
-              <FieldsetWithStatus
-                id="password"
-                label={user.hasPassword ? 'New password' : 'Create password'}
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={setPassword}
-                note={user.hasPassword ? 'Leave blank to keep it' : 'Recommended'}
-              />
-              <input
-                type="hidden"
-                name="profileImageUrl"
-                value={profileImageUrl}
-              />
-              <SubmitButtonWithStatus
-                className="justify-center sm:col-span-2"
-              >
-                Save changes
-              </SubmitButtonWithStatus>
-            </form>
-          </Container>
-
-          {(user.googleLinked || googleSignInEnabled) &&
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiLink size={16} />}
-              title="Sign-in methods"
-              description="Keep at least one secure way to access your account."
-            />
-            {user.googleLinked
-              ? <div className="space-y-4">
-                <div className="flex items-start justify-between gap-3 rounded-md border border-medium p-3">
-                  <div>
-                    <div className="font-medium text-main">Google</div>
-                    <p className="text-sm text-dim">
-                      Connected. Your Google name, email, and photo update at sign-in.
-                    </p>
-                  </div>
-                  <span className={statusClassName(true)}><FiCheck /> Linked</span>
-                </div>
-                <form action={unlinkAction} className="space-y-3 rounded-md border border-red-200 p-3 dark:border-red-900">
-                  <div>
-                    <div className="font-medium text-red-600 dark:text-red-400">
-                      Unlink Google
-                    </div>
-                    <p className="text-sm text-dim">
-                      {user.hasPassword
-                        ? 'Confirm your password so this account keeps a working sign-in method.'
-                        : 'This Google-only account needs a password before it can be unlinked.'}
-                    </p>
-                  </div>
-                  {showError(unlinkResponse) && <ErrorNote>{unlinkResponse}</ErrorNote>}
-                  {user.hasPassword
-                    ? <FieldsetWithStatus
-                      id="currentPassword"
-                      label="Current password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPassword}
-                      onChange={setCurrentPassword}
-                    />
-                    : <div className="grid gap-3 sm:grid-cols-2">
-                      <FieldsetWithStatus
-                        id="newPassword"
-                        label="Create password"
-                        type="password"
-                        autoComplete="new-password"
-                        value={newUnlinkPassword}
-                        onChange={setNewUnlinkPassword}
-                      />
-                      <FieldsetWithStatus
-                        id="confirmPassword"
-                        label="Confirm password"
-                        type="password"
-                        autoComplete="new-password"
-                        value={confirmUnlinkPassword}
-                        onChange={setConfirmUnlinkPassword}
-                      />
-                    </div>}
-                  <SubmitButtonWithStatus
-                    confirmText="Unlink Google from this account?"
-                    className="border-red-300 text-red-600 dark:border-red-800 dark:text-red-400"
-                  >
-                    Unlink Google
-                  </SubmitButtonWithStatus>
-                </form>
-              </div>
-              : <div className="space-y-3 rounded-md border border-medium p-3">
-                {googleLinkUnmatched && <ErrorNote>
-                  Choose a Google account with the same verified email as your profile.
-                </ErrorNote>}
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <div className="font-medium text-main">Google</div>
-                    <p className="text-sm text-dim">
-                      {user.emailVerified
-                        ? 'Link a Google account that uses your profile email.'
-                        : 'Verify your profile email before linking Google.'}
-                    </p>
-                  </div>
-                  <form action={linkGoogleAccountAction}>
-                    <SubmitButtonWithStatus disabled={!user.emailVerified}>
-                      Link Google
-                    </SubmitButtonWithStatus>
-                  </form>
-                </div>
-              </div>}
-          </Container>}
-        </div>
-
-        <div className="min-w-0 space-y-4">
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiShield size={16} />}
-              title="Security overview"
-              description="Verification and sign-in protection at a glance."
-            />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {[
-                ['Password', user.hasPassword],
-                ['Google account', user.googleLinked],
-                ['Verified mobile', isMobileVerified],
-                ['Authenticator', user.totpEnabled],
-              ].map(([label, enabled]) =>
-                <div
-                  key={`${label}`}
-                  className="flex items-center justify-between rounded-md border border-medium px-3 py-2 text-sm"
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<KeyRound className="size-4" />}
+          title="Password"
+          description={
+            user.hasPassword
+              ? 'Use a unique password for this account.'
+              : 'Add password sign-in to your account.'
+          }
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => openSecurity({ intent: 'password' })}
+          >
+            {user.hasPassword ? 'Change' : 'Create'}
+          </Button>
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<Fingerprint className="size-4" />}
+          title="Passkeys"
+          description={
+            data
+              ? `${data.passkeys.length} of 3 added. Sign in with your device or security key.`
+              : 'Loading your passkeys...'
+          }
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={openKeys}
+          >
+            Manage
+          </Button>
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<ShieldCheck className="size-4" />}
+          title="Authenticator app"
+          description={
+            user.totpEnabled
+              ? 'Connected. Generate codes in your authenticator app.'
+              : 'Get verification codes even when you are offline.'
+          }
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() =>
+              openSecurity({ intent: 'authenticator', action: 'add' })
+            }
+          >
+            {user.totpEnabled ? 'Replace' : 'Set up'}
+          </Button>
+          {user.totpEnabled && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remove authenticator"
+              onClick={() =>
+                openSecurity({ intent: 'authenticator', action: 'remove' })
+              }
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          icon={<Smartphone className="size-4" />}
+          title="Mobile number"
+          description={
+            user.mobileVerified
+              ? user.mobileNumber
+              : data?.smsAvailable
+                ? 'Receive verification codes by text message.'
+                : 'SMS verification is not enabled on this panel.'
+          }
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled || !data?.smsAvailable}
+            onClick={() => openSecurity({ intent: 'mobile', action: 'add' })}
+          >
+            {user.mobileVerified ? 'Change' : 'Set up'}
+          </Button>
+          {user.mobileVerified && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remove mobile number"
+              onClick={() =>
+                openSecurity({ intent: 'mobile', action: 'remove' })
+              }
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </SettingRow>
+      </SettingsSection>
+      <Separator />
+      <SettingsSection
+        id="connections"
+        title="Connections"
+        description="Manage connected sign-in providers and linked panels."
+      >
+        {(user.googleLinked || googleSignInEnabled) && (
+          <>
+            <SettingRow
+              icon={<Link2 className="size-4" />}
+              title="Google"
+              description={
+                user.googleLinked
+                  ? 'Connected to your Google account.'
+                  : 'Sign in with the Google account that uses your email.'
+              }
+            >
+              {user.googleLinked ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => openSecurity({ intent: 'google' })}
                 >
-                  <span className="text-main">{label}</span>
-                  <span className={statusClassName(Boolean(enabled))}>
-                    {enabled ? 'Ready' : 'Not set'}
-                  </span>
-                </div>,
+                  Disconnect
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled || !user.emailVerified}
+                  onClick={() =>
+                    openSecurity({ intent: 'google', action: 'add' })
+                  }
+                >
+                  Connect
+                </Button>
               )}
-            </div>
-          </Container>
-
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle icon={<FiKey size={16} />} title="Passkeys" description="A simpler way to sign in on your devices." />
-            <PasskeySettings userId={user.id} />
-          </Container>
-
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiSmartphone size={16} />}
-              title="Mobile verification"
-              description="Use a verified Sri Lankan number for SMS codes."
-            />
-            {isMobileVerified && !showMobileSetup
-              ? <div className="space-y-3">
-                <div className="flex items-center justify-between rounded-md border border-medium p-3">
-                  <div>
-                    <div className="font-medium text-main">
-                      {user.mobileNumber}
-                    </div>
-                    <div className="text-sm text-dim">Verified mobile number</div>
-                  </div>
-                  <span className={statusClassName(true)}><FiCheck /> Verified</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <LoaderButton onClick={() => {
-                    setMobileNumber(sriLankaMobileDigits(user.mobileNumber));
-                    setIsEditingMobile(true);
-                  }}>
-                    Change number
-                  </LoaderButton>
-                  <form action={removeVerifiedMobileAction}>
-                    <SubmitButtonWithStatus
-                      styleAs="link"
-                      confirmText="Remove this verified mobile number?"
-                    >
-                      Remove
-                    </SubmitButtonWithStatus>
-                  </form>
-                </div>
-              </div>
-              : <div className="space-y-4">
-                <form action={mobileRequestAction} className="space-y-3">
-                  {mobileRequestError &&
-                    <ErrorNote>{mobileRequestError}</ErrorNote>}
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <SriLankaMobileInput
-                      value={mobileNumber}
-                      onChange={value => {
-                        setMobileNumber(value);
-                        clearMobileVerification();
-                      }}
-                      className="flex-1"
-                      readOnly={mobilePending}
-                      required
-                    />
-                    <SubmitButtonWithStatus disabled={mobilePending || mobileNumber.length !== 9}>
-                      {mobileVerificationNumber ? 'Resend code' : 'Send code'}
-                    </SubmitButtonWithStatus>
-                    {isMobileVerified &&
-                      <LoaderButton disabled={mobilePending} onClick={() => {
-                        clearMobileVerification();
-                        setIsEditingMobile(false);
-                      }}>
-                        Cancel
-                      </LoaderButton>}
-                  </div>
-                </form>
-                {mobileVerificationNumber &&
-                  <form action={mobileVerifyAction} className="space-y-3">
-                    <p role="status" className="text-sm text-dim">
-                      Code sent to {mobileVerificationNumber}.
-                    </p>
-                    {showError(mobileVerifyResponse) &&
-                      <ErrorNote>{mobileVerifyResponse}</ErrorNote>}
-                    <input
-                      type="hidden"
-                      name="mobileNumber"
-                      value={mobileVerificationNumber}
-                    />
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                      <FieldsetWithStatus
-                        id="mobileCode"
-                        name="code"
-                        label="6-digit code"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        readOnly={mobilePending}
-                        value={mobileCode}
-                        onChange={value => setMobileCode(
-                          value.replace(/\D/g, '').slice(0, 6),
-                        )}
-                        className="flex-1"
-                      />
-                      <SubmitButtonWithStatus disabled={mobilePending || mobileCode.length < 6}>
-                        Verify
-                      </SubmitButtonWithStatus>
-                    </div>
-                  </form>}
-              </div>}
-          </Container>
-
-          <Container centered={false} className="items-stretch rounded-2xl bg-content shadow-sm">
-            <SectionTitle
-              icon={<FiLock size={16} />}
-              title="Two-factor authentication"
-              description="Protect sign-in with an authenticator or verified mobile."
-            />
-            <div className="flex flex-wrap gap-2">
-              <form action={twoFactorAction} className="space-y-2">
-                {showError(twoFactorResponse) &&
-                  <ErrorNote>{twoFactorResponse}</ErrorNote>}
-                <input
-                  type="hidden"
-                  name="enabled"
-                  value={user.twoFactorEnabled ? 'false' : 'true'}
-                />
-                <SubmitButtonWithStatus>
-                  {user.twoFactorEnabled ? 'Disable 2FA' : 'Enable 2FA'}
-                </SubmitButtonWithStatus>
-              </form>
-              {isTotpEnabled &&
-                <form action={removeTotpAction}>
-                  <SubmitButtonWithStatus
-                    styleAs="link"
-                    confirmText="Remove this authenticator?"
-                  >
-                    Remove authenticator
-                  </SubmitButtonWithStatus>
-                </form>}
-            </div>
-            <div className="space-y-4 rounded-md border border-medium p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-medium text-main">Authenticator app</div>
-                  <div className="text-sm text-dim">
-                    One-time codes that work without mobile service.
-                  </div>
-                </div>
-                <span className={statusClassName(isTotpEnabled)}>
-                  {isTotpEnabled ? 'Enabled' : 'Not set'}
-                </span>
-              </div>
-              {showTotpSetup &&
-                <LoaderButton
-                  isLoading={isPending}
-                  onClick={() => startTransition(async () => {
-                    setTotpResponse(undefined);
-                    setTotpQrCode(undefined);
-                    setTotpSetup(await startTotpSetupAction());
-                    setTotpCode('');
-                  })}
-                >
-                  {isTotpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
-                </LoaderButton>}
-              {showTotpSetup && totpSetup &&
-                <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-                  <div className="rounded-md bg-white p-2">
-                    {totpQrCode
-                      ? <img
-                        alt="Authenticator QR code"
-                        src={totpQrCode}
-                        className="aspect-square w-full object-contain"
-                      />
-                      : <div className="aspect-square animate-pulse bg-gray-100" />}
-                  </div>
-                  <form action={totpAction} className="space-y-3">
-                    {showError(totpResponse) && <ErrorNote>{totpResponse}</ErrorNote>}
-                    <div>
-                      <div className="mb-1 text-xs text-dim">Manual setup key</div>
-                      <div className="break-all rounded-md bg-dim p-2 font-mono text-xs">
-                        {totpSetup.secret}
-                      </div>
-                    </div>
-                    <FieldsetWithStatus
-                      id="code"
-                      label="Authenticator code"
-                      value={totpCode}
-                      onChange={setTotpCode}
-                    />
-                    <SubmitButtonWithStatus disabled={totpCode.length < 6}>
-                      Confirm authenticator
-                    </SubmitButtonWithStatus>
-                  </form>
-                </div>}
-            </div>
-          </Container>
+            </SettingRow>
+            {connectedPanels && <Separator />}
+          </>
+        )}
+        {connectedPanels ? (
+          <SettingRow
+            icon={<Link2 className="size-4" />}
+            title="Linked panels"
+            description="Open the panels available to your account."
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link href="/panels" />}
+            >
+              View panels
+              <ArrowUpRight data-icon="inline-end" />
+            </Button>
+          </SettingRow>
+        ) : (
+          !user.googleLinked &&
+          !googleSignInEnabled && (
+            <p className="py-5 text-sm text-muted-foreground">
+              No connected sign-in providers.
+            </p>
+          )
+        )}
+      </SettingsSection>
+      <Separator />
+      <SettingsSection
+        id="preferences"
+        title="Browsing preferences"
+        description="Make browsing feel right for you."
+      >
+        <div className="flex flex-col gap-4 py-4">
+          <div>
+            <h3 className="text-sm font-medium">Video previews</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose which videos play as you browse.
+            </p>
+          </div>
+          <ToggleGroup
+            aria-label="Video previews"
+            variant="outline"
+            multiple={false}
+            value={[videoPreviewMode]}
+            onValueChange={(values) => {
+              const next = values[0];
+              if (next === 'off' || next === 'smart' || next === 'all')
+                setVideoPreviewMode?.(next);
+            }}
+          >
+            <ToggleGroupItem value="off">Off</ToggleGroupItem>
+            <ToggleGroupItem value="smart">Smart</ToggleGroupItem>
+            <ToggleGroupItem value="all">All visible</ToggleGroupItem>
+          </ToggleGroup>
+          <p className="text-xs text-muted-foreground">Saved automatically.</p>
         </div>
-      </div>
-    </div>
+      </SettingsSection>
+      <Dialog
+        open={Boolean(modal)}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <DialogContent
+          className="profile-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+          finalFocus={opener}
+          showCloseButton={!busy}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {modal === 'profile'
+                ? 'Edit profile'
+                : modal === 'keys'
+                  ? 'Your passkeys'
+                  : change?.intent === 'password' && proof
+                    ? 'Set a new password'
+                    : titles[change?.intent ?? 'password']}
+            </DialogTitle>
+            <DialogDescription>
+              {modal === 'profile'
+                ? 'Keep your name and profile photo up to date.'
+                : modal === 'keys'
+                  ? 'Use a fingerprint, face, screen lock or security key to sign in.'
+                  : stage === 'verify'
+                    ? data?.verificationRequired
+                      ? 'First, verify it is you to continue.'
+                      : 'Opening your account settings...'
+                    : stage === 'confirm'
+                      ? setup?.target
+                        ? `Enter the code sent to ${setup.target}.`
+                        : 'Scan the QR code, then enter a code from your authenticator.'
+                      : factorVerified
+                        ? 'Your identity is verified. Complete your change below.'
+                        : 'Complete your change below.'}
+            </DialogDescription>
+          </DialogHeader>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+              {restart && modal === 'security' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={Boolean(busy)}
+                  onClick={() => openSecurity(activeChange.current!)}
+                >
+                  Start again
+                </Button>
+              )}
+            </Alert>
+          )}
+          {modal === 'profile' && (
+            <form onSubmit={saveProfile} className="flex flex-col gap-5">
+              <FieldGroup>
+                <Field orientation="horizontal">
+                  <UserAvatar
+                    name={user.name}
+                    email={user.email}
+                    profileImageUrl={photo || undefined}
+                    sizeClass="size-12"
+                    showInitialsFallback
+                  />
+                  {user.googleLinked ? (
+                    <FieldDescription>
+                      Your photo is managed by Google.
+                    </FieldDescription>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={Boolean(busy)}
+                        onClick={() => fileRef.current?.click()}
+                      >
+                        Change photo
+                      </Button>
+                      {photo && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPhoto('')}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    className="hidden"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(event) =>
+                      void selectPhoto(event.target.files?.[0])
+                    }
+                  />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="profile-first-name">
+                      First name
+                    </FieldLabel>
+                    <Input
+                      id="profile-first-name"
+                      autoComplete="given-name"
+                      value={firstName}
+                      onChange={(event) => setFirstName(event.target.value)}
+                      required
+                      disabled={Boolean(busy)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="profile-last-name">
+                      Last name
+                    </FieldLabel>
+                    <Input
+                      id="profile-last-name"
+                      autoComplete="family-name"
+                      value={lastName}
+                      onChange={(event) => setLastName(event.target.value)}
+                      required
+                      disabled={Boolean(busy)}
+                    />
+                  </Field>
+                </div>
+              </FieldGroup>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(busy)}
+                  onClick={close}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={Boolean(busy)}>
+                  {busy === 'profile' && (
+                    <Loader2
+                      data-icon="inline-start"
+                      className="animate-spin"
+                    />
+                  )}
+                  Save changes
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+          {modal === 'keys' && (
+            <div className="flex flex-col gap-5">
+              <FieldDescription>
+                {data?.passkeys.length ?? 0} of 3 passkeys added.
+              </FieldDescription>
+              {data?.passkeys.length ? (
+                <ul className="flex flex-col gap-4" aria-label="Your passkeys">
+                  {data.passkeys.map((key) => (
+                    <li
+                      key={key.id}
+                      className="flex min-w-0 flex-wrap items-center gap-2"
+                    >
+                      <Fingerprint className="size-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {key.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {key.lastUsedAt
+                            ? `Last used ${new Date(key.lastUsedAt).toLocaleDateString()}`
+                            : 'Not used yet'}
+                        </p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Rename ${key.name}`}
+                        onClick={() =>
+                          openSecurity({
+                            intent: 'passkeys',
+                            action: 'rename',
+                            key,
+                          })
+                        }
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Remove ${key.name}`}
+                        onClick={() =>
+                          openSecurity({
+                            intent: 'passkeys',
+                            action: 'remove',
+                            key,
+                          })
+                        }
+                      >
+                        <Trash2 />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Add your first passkey for a simpler sign-in.
+                </p>
+              )}
+              {!supported && (
+                <FieldDescription>
+                  This browser cannot add or use passkeys. Open this panel on a
+                  supported device.
+                </FieldDescription>
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={close}>
+                  Done
+                </Button>
+                <Button
+                  disabled={!supported || (data?.passkeys.length ?? 0) >= 3}
+                  onClick={() =>
+                    openSecurity({ intent: 'passkeys', action: 'add' })
+                  }
+                >
+                  <Fingerprint data-icon="inline-start" />
+                  Add passkey
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+          {modal === 'security' && stage === 'verify' && (
+            <div className="flex flex-col gap-5">
+              {data?.verificationRequired &&
+                methods.length > 1 &&
+                verifyMethods}
+              {(busy === 'verification' || busy === 'authorization') && (
+                <p
+                  role="status"
+                  className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
+                >
+                  <Loader2 className="size-4 animate-spin" />
+                  {busy === 'authorization'
+                    ? 'Preparing account settings...'
+                    : method === 'passkey'
+                      ? 'Use your passkey to verify.'
+                      : 'Preparing verification...'}
+                </p>
+              )}
+              {challenge && method !== 'passkey' && busy !== 'verification' && (
+                <form onSubmit={verify} className="flex flex-col gap-5">
+                  <FieldGroup>
+                    <AuthCodeField
+                      id="profile-verification-code"
+                      label={
+                        method === 'authenticator'
+                          ? 'Authenticator code'
+                          : 'Verification code'
+                      }
+                      description={
+                        method === 'email'
+                          ? `Sent to ${user.email}`
+                          : method === 'sms'
+                            ? `Sent to ${user.mobileNumber}`
+                            : undefined
+                      }
+                      value={code}
+                      onChange={setCode}
+                      inputRef={codeRef}
+                      disabled={Boolean(busy)}
+                    />
+                  </FieldGroup>
+                  <DialogFooter>
+                    {(method === 'email' || method === 'sms') && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={Boolean(busy) || clock < resendAt}
+                        onClick={() => void selectMethod(method)}
+                      >
+                        Resend code
+                      </Button>
+                    )}
+                    <Button
+                      type="submit"
+                      disabled={Boolean(busy) || code.length !== 6}
+                    >
+                      {busy === 'verify-code' && (
+                        <Loader2
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                      )}
+                      Verify & continue
+                      <ChevronRight data-icon="inline-end" />
+                    </Button>
+                  </DialogFooter>
+                </form>
+              )}
+              {(!challenge || method === 'passkey') &&
+                !busy &&
+                methods.length > 0 && (
+                  <Button
+                    onClick={() =>
+                      void selectMethod(
+                        methods.includes(method) ? method : methods[0],
+                      )
+                    }
+                  >
+                    Try {methodInfo[method].label.toLowerCase()} again
+                  </Button>
+                )}
+            </div>
+          )}
+          {modal === 'security' && stage !== 'verify' && (
+            <form onSubmit={submitChange} className="flex flex-col gap-5">
+              <FieldGroup>
+                {factorVerified && (
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Check className="size-3.5" />
+                    Identity verified
+                  </p>
+                )}
+                {change?.intent === 'username' && (
+                  <Field>
+                    <FieldLabel htmlFor="profile-new-username">
+                      New username
+                    </FieldLabel>
+                    <Input
+                      id="profile-new-username"
+                      value={target}
+                      onChange={(event) => setTarget(event.target.value)}
+                      autoComplete="username"
+                      maxLength={80}
+                      disabled={Boolean(busy)}
+                    />
+                    <FieldDescription>
+                      Leave blank to use your email for sign-in.
+                    </FieldDescription>
+                  </Field>
+                )}
+                {change?.intent === 'google' && change.action === 'add' && (
+                  <p className="text-sm leading-relaxed">
+                    Continue with a Google account that uses {user.email}.
+                  </p>
+                )}
+                {change?.intent === 'password' && (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="profile-new-password">
+                        New password
+                      </FieldLabel>
+                      <Input
+                        id="profile-new-password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        required
+                        minLength={8}
+                        disabled={Boolean(busy)}
+                      />
+                      <FieldDescription>
+                        At least 8 characters, uppercase, lowercase and a
+                        number.
+                      </FieldDescription>
+                    </Field>
+                    <Field
+                      data-invalid={Boolean(
+                        confirmation && password !== confirmation,
+                      )}
+                    >
+                      <FieldLabel htmlFor="profile-confirm-password">
+                        Confirm new password
+                      </FieldLabel>
+                      <Input
+                        id="profile-confirm-password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={confirmation}
+                        onChange={(event) =>
+                          setConfirmation(event.target.value)
+                        }
+                        aria-invalid={Boolean(
+                          confirmation && password !== confirmation,
+                        )}
+                        required
+                        disabled={Boolean(busy)}
+                      />
+                      {confirmation && password !== confirmation && (
+                        <FieldError>Passwords do not match.</FieldError>
+                      )}
+                    </Field>
+                  </>
+                )}
+                {change?.intent === 'two-factor' && (
+                  <p className="text-sm leading-relaxed">
+                    {change.enabled
+                      ? 'Turn on two-factor authentication for supported sign-ins. Your configured passkey or verification methods will be available.'
+                      : 'Turn off the additional two-factor requirement. Your configured verification methods will stay connected.'}
+                  </p>
+                )}
+                {(change?.intent === 'mobile' || change?.intent === 'email') &&
+                  change.action !== 'remove' &&
+                  stage === 'edit' && (
+                    <Field>
+                      <FieldLabel htmlFor="profile-new-contact">
+                        {change.intent === 'mobile'
+                          ? 'Mobile number'
+                          : 'New email address'}
+                      </FieldLabel>
+                      <Input
+                        id="profile-new-contact"
+                        type={change.intent === 'email' ? 'email' : 'tel'}
+                        autoComplete={
+                          change.intent === 'email' ? 'email' : 'tel'
+                        }
+                        placeholder={
+                          change.intent === 'mobile'
+                            ? '+94 7XXXXXXXX'
+                            : 'you@example.com'
+                        }
+                        value={target}
+                        onChange={(event) => setTarget(event.target.value)}
+                        required
+                        disabled={Boolean(busy)}
+                      />
+                      <FieldDescription>
+                        We will send a code to confirm this{' '}
+                        {change.intent === 'mobile' ? 'number' : 'address'}.
+                      </FieldDescription>
+                    </Field>
+                  )}
+                {change?.intent === 'authenticator' &&
+                  change.action !== 'remove' &&
+                  stage === 'confirm' && (
+                    <>
+                      <div className="flex justify-center">
+                        {qr ? (
+                          <img
+                            src={qr}
+                            alt="Scan this QR code with your authenticator app"
+                            width={184}
+                            height={184}
+                            className="rounded-lg"
+                          />
+                        ) : (
+                          <Loader2 className="size-5 animate-spin" />
+                        )}
+                      </div>
+                      <details className="text-sm">
+                        <summary className="cursor-pointer text-muted-foreground">
+                          Cannot scan? Use a setup key
+                        </summary>
+                        <code className="mt-2 block break-all rounded-md bg-muted p-3 text-xs">
+                          {setup?.secret}
+                        </code>
+                      </details>
+                    </>
+                  )}
+                {stage === 'confirm' && (
+                  <AuthCodeField
+                    id="profile-setup-code"
+                    label={
+                      change?.intent === 'authenticator'
+                        ? 'Authenticator code'
+                        : 'Verification code'
+                    }
+                    value={code}
+                    onChange={setCode}
+                    inputRef={codeRef}
+                    disabled={Boolean(busy)}
+                  />
+                )}
+                {change?.intent === 'passkeys' &&
+                  change.action !== 'remove' && (
+                    <Field>
+                      <FieldLabel htmlFor="profile-passkey-name">
+                        Passkey name
+                      </FieldLabel>
+                      <Input
+                        id="profile-passkey-name"
+                        value={keyName}
+                        onChange={(event) => setKeyName(event.target.value)}
+                        maxLength={64}
+                        placeholder="e.g. My phone"
+                        required
+                        disabled={Boolean(busy)}
+                      />
+                    </Field>
+                  )}
+                {(change?.action === 'remove' ||
+                  (change?.intent === 'google' && change.action !== 'add')) && (
+                  <p className="text-sm leading-relaxed">
+                    {change.intent === 'passkeys'
+                      ? `Remove ${change.key?.name}? This passkey will no longer sign in to this panel.`
+                      : change.intent === 'google'
+                        ? 'Disconnect Google from this account? Your other sign-in methods will stay available.'
+                        : change.intent === 'mobile'
+                          ? 'Remove this mobile number from your verification methods?'
+                          : 'Remove your authenticator app? Codes from it will no longer be accepted.'}
+                  </p>
+                )}
+              </FieldGroup>
+              <DialogFooter>
+                {stage === 'confirm' && setup?.target && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={Boolean(busy) || clock < resendAt}
+                    onClick={() =>
+                      void run('resend', async () => {
+                        const current = activeChange.current!;
+                        const next = await securityRequest<Setup>('', 'PATCH', {
+                          intent: current.intent,
+                          proof,
+                          stage: 'prepare',
+                          values:
+                            current.intent === 'email'
+                              ? { email: target }
+                              : { mobileNumber: target },
+                        });
+                        setSetup(next);
+                        setCode('');
+                        setClock(Date.now());
+                        setResendAt(Date.now() + 60000);
+                      })
+                    }
+                  >
+                    {busy === 'resend' && (
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                      />
+                    )}
+                    Resend code
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(busy)}
+                  onClick={close}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    Boolean(busy) || (stage === 'confirm' && code.length !== 6)
+                  }
+                >
+                  {busy === 'save' && (
+                    <Loader2
+                      data-icon="inline-start"
+                      className="animate-spin"
+                    />
+                  )}
+                  {change?.action === 'remove'
+                    ? 'Remove'
+                    : change?.intent === 'google'
+                      ? change.action === 'add'
+                        ? 'Continue with Google'
+                        : 'Disconnect Google'
+                      : change?.intent === 'two-factor'
+                        ? change.enabled
+                          ? 'Enable 2FA'
+                          : 'Disable 2FA'
+                        : change?.intent === 'passkeys' &&
+                            change.action === 'add'
+                          ? 'Add passkey'
+                          : stage === 'confirm'
+                            ? 'Verify & save'
+                            : change?.intent === 'email' ||
+                                change?.intent === 'mobile'
+                              ? 'Continue'
+                              : 'Save changes'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </main>
   );
 }

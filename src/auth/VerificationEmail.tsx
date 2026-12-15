@@ -9,6 +9,11 @@ const logoUrl = BASE_URL?.startsWith('https://')
   : undefined;
 
 const messages = {
+  'profile-security': {
+    subject: `Verify a change to your ${siteName} account`,
+    title: 'Verify it is you',
+    instruction: 'Enter this code to continue changing your account security settings.',
+  },
   signup: {
     subject: `Verify your ${siteName} account`,
     title: 'Verify your account',

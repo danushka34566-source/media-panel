@@ -1,4 +1,5 @@
 import 'server-only';
+import type { PoolClient } from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   generateRegistrationOptions, verifyRegistrationResponse,
@@ -89,9 +90,9 @@ const descriptor = (row: Record<string, unknown>): UserPasskey => ({
   createdAt: new Date(row.created_at as string).toISOString(),
   lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string).toISOString() : null,
 });
-export async function getUserPasskeys(userId: string): Promise<UserPasskey[]> {
-  await ensurePasskeyTables();
-  const { rows } = await query(`SELECT id,name,rp_id,created_at,last_used_at FROM auth_passkeys WHERE user_id=$1 ORDER BY slot`, [userId]);
+export async function getUserPasskeys(userId: string, client?: Pick<PoolClient, 'query'>): Promise<UserPasskey[]> {
+  if (!client) await ensurePasskeyTables();
+  const { rows } = await (client ?? { query }).query(`SELECT id,name,rp_id,created_at,last_used_at FROM auth_passkeys WHERE user_id=$1 ORDER BY slot`, [userId]);
   return rows.map(descriptor);
 }
 export async function limitPasskeyRequests(binding: string) {
@@ -118,9 +119,9 @@ async function rememberChallenge(binding: string, purpose: string, challenge: st
   });
   return id;
 }
-async function takeChallenge(id: string, binding: string, purpose: string, rp: RelyingParty, expectedUser?: string) {
-  await ensurePasskeyTables();
-  const { rows: [row] } = await query<Challenge>(`
+async function takeChallenge(id: string, binding: string, purpose: string, rp: RelyingParty, expectedUser?: string, client?: Pick<PoolClient, 'query'>) {
+  if (!client) await ensurePasskeyTables();
+  const { rows: [row] } = await (client ?? { query }).query<Challenge>(`
     DELETE FROM auth_passkey_challenges WHERE id=$1 AND binding_hash=$2 AND purpose=$3
       AND origin=$4 AND rp_id=$5 AND expires_at>now()
       AND ($6::uuid IS NULL OR user_id=$6::uuid)
@@ -150,8 +151,8 @@ export async function beginPasskeyRegistration(user: AppUser, binding: string, r
 }
 export async function finishPasskeyRegistration(userId: string, binding: string, rp: RelyingParty, input: {
   challengeId: string; response: RegistrationResponseJSON; name: string;
-}) {
-  const challenge = await takeChallenge(input.challengeId,binding,'registration',rp,userId);
+}, transactionClient?: PoolClient) {
+  const challenge = await takeChallenge(input.challengeId,binding,'registration',rp,userId,transactionClient);
   rejectEmbeddedCeremony(input.response);
   let result;
   try {
@@ -162,7 +163,7 @@ export async function finishPasskeyRegistration(userId: string, binding: string,
   if (!result.verified || !result.registrationInfo.userVerified) throw failVerification();
   const info = result.registrationInfo;
   const transports = (info.credential.transports ?? []).filter(value => ['ble','cable','hybrid','internal','nfc','smart-card','usb'].includes(value));
-  return withPostgresTransaction(async client => {
+  const finish = async (client: PoolClient) => {
     await requireActive(client,userId);
     const { rows: [slot] } = await client.query<{ slot: number }>(`
       SELECT slot FROM generate_series(1,3) slot
@@ -181,7 +182,8 @@ export async function finishPasskeyRegistration(userId: string, binding: string,
       if ((error as { code?: string }).code === '23505') throw new PasskeyError(409, 'This passkey is already registered.');
       throw error;
     }
-  });
+  };
+  return transactionClient ? finish(transactionClient) : withPostgresTransaction(finish);
 }
 export async function beginPasskeyAuthentication(binding: string, rp: RelyingParty, expectedUser?: string) {
   await ensurePasskeyTables();
@@ -219,19 +221,21 @@ export async function finishPasskeyAuthentication(binding: string, rp: RelyingPa
     return { userId: key.user_id, passkeyId: key.id };
   });
 }
-export async function renamePasskey(userId: string, id: string, name: string) {
-  await ensurePasskeyTables();
-  await withPostgresTransaction(async client => {
+export async function renamePasskey(userId: string, id: string, name: string, transactionClient?: PoolClient) {
+  if (!transactionClient) await ensurePasskeyTables();
+  const finish = async (client: PoolClient) => {
     await requireActive(client,userId);
     const { rowCount } = await client.query('UPDATE auth_passkeys SET name=$3 WHERE id=$1 AND user_id=$2', [id,userId,name]);
     if (!rowCount) throw new PasskeyError(404, 'Passkey not found.');
-  });
+  };
+  return transactionClient ? finish(transactionClient) : withPostgresTransaction(finish);
 }
-export async function removePasskey(userId: string, id: string) {
-  await ensurePasskeyTables();
-  await withPostgresTransaction(async client => {
+export async function removePasskey(userId: string, id: string, transactionClient?: PoolClient) {
+  if (!transactionClient) await ensurePasskeyTables();
+  const finish = async (client: PoolClient) => {
     await requireActive(client,userId);
     const { rowCount } = await client.query('DELETE FROM auth_passkeys WHERE id=$1 AND user_id=$2', [id,userId]);
     if (!rowCount) throw new PasskeyError(404, 'Passkey not found.');
-  });
+  };
+  return transactionClient ? finish(transactionClient) : withPostgresTransaction(finish);
 }

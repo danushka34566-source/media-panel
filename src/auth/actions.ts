@@ -33,13 +33,11 @@ import {
   createVerificationCode,
   createSmsVerificationCode,
   completeLoginVerificationChallenge,
-  completeProfileEmailChange,
   deleteUser,
   findUserByEmail,
   findUserByIdentifier,
   findUserById,
   getAllUsers,
-  getUserFavoriteMediaIds,
   getUserMediaDisplayPreferences,
   getUserMediaSortBy,
   getUsersPage,
@@ -80,12 +78,8 @@ import {
   PATH_SETUP,
 } from '@/app/path';
 import {
-  buildTotpUri,
-  generateTotpSecret,
-  getTotpIssuerFromDomain,
   verifyTotpCodeWithCounter,
 } from './totp';
-import { BASE_URL } from '@/app/config';
 import {
   beginGoogleSuperAdminSetup,
   clearGoogleSuperAdminSetup,
@@ -107,6 +101,7 @@ import {
 import { getAuthCallbackPath } from './redirects';
 import { isVerifiedSession } from './session';
 import { VerificationCodeCooldownError } from './login-verification';
+import { publicProfile } from './profile-types';
 
 const requireGoogleAuth = () => {
   if (!isGoogleAuthConfigured()) {
@@ -574,10 +569,16 @@ export const setupWithGoogleAction = async (_prev: string | undefined, formData:
   }
 };
 
-export const linkGoogleAccountAction = async () => {
+export const linkGoogleAccountAction = async (formData?: FormData) => {
   const user = await getCurrentUser();
   if (!user?.emailVerified) { throw new Error('Verify your email address first'); }
   requireGoogleAuth();
+  const proof=String(formData?.get('securityProof') ?? '');
+  if(!proof)throw new Error('Open Profile and verify your identity before connecting Google.');
+  const { passkeyBinding, passkeyConfiguration } = await import('./passkey-http');
+  const { withProfileGrant } = await import('./profile-security');
+  const rp=passkeyConfiguration();
+  await withProfileGrant(user,await passkeyBinding(rp),rp,'google',proof,async()=>undefined);
   await beginGoogleAccountLink(user.id, user.email);
   try {
     await signIn('google', { redirectTo: GOOGLE_LINK_CALLBACK }, { prompt: 'select_account' });
@@ -587,41 +588,7 @@ export const linkGoogleAccountAction = async () => {
   }
 };
 
-export const unlinkGoogleAccountAction = async (
-  _prevState: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Profile is only available for database users'; }
-    if (!user.googleLinked) { return 'Google is not linked to this account'; }
-
-    if (user.hasPassword) {
-      const currentPassword = formValue(formData, 'currentPassword');
-      const verified = currentPassword
-        ? await verifyPassword(user.email, currentPassword)
-        : undefined;
-      if (!verified) { return 'Enter your current password to unlink Google'; }
-    } else {
-      const newPassword = formValue(formData, 'newPassword');
-      const confirmPassword = formValue(formData, 'confirmPassword');
-      if (!isStrongPassword(newPassword)) {
-        return 'Add a password with 8+ characters, upper, lower, and a number';
-      }
-      if (newPassword !== confirmPassword) { return 'Passwords do not match'; }
-      await updateUser(user.id, { password: newPassword });
-    }
-
-    await updateUser(user.id, {
-      googleLinked: false,
-      googleSub: null,
-    });
-    revalidatePath(PATH_PROFILE);
-    return 'SAVED';
-  } catch (error) {
-    return errorMessage(error, 'Unable to unlink Google account');
-  }
-};
+export const unlinkGoogleAccountAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
 export const completePendingSignInVerificationAction = async (
   _prevState: string | undefined,
@@ -754,10 +721,10 @@ const getCurrentUser = async () => {
   return findUserById(session.user.id);
 };
 
-export const getCurrentUserAction = async () =>
-  isLocalAuthBypassEnabled()
-    ? createLocalAuditUser()
-    : getCurrentUser();
+export const getCurrentUserAction = async () => {
+  const user = isLocalAuthBypassEnabled() ? createLocalAuditUser() : await getCurrentUser();
+  return user ? publicProfile(user) : undefined;
+};
 
 const getActiveUserWithCapability = async (
   capability: Parameters<typeof hasCapability>[1],
@@ -936,50 +903,9 @@ const getProfileEmailChangeError = async (user: AppUser, email: string) => {
   if (await findUserByEmail(email)) { return 'This email address is already in use'; }
 };
 
-const sendProfileEmailChangeCode = async (user: AppUser, email: string) => {
-  const code = await createVerificationCode(user.id, email, 'email-change');
-  await sendVerificationEmail({
-    userId: user.id, email, name: user.name, code, purpose: 'email-change',
-  });
-};
+export const resendProfileEmailChangeCodeAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const resendProfileEmailChangeCodeAction = async (
-  _state: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Sign in and try again'; }
-    const email = formValue(formData, 'email').toLowerCase();
-    const error = await getProfileEmailChangeError(user, email);
-    if (error) { return error; }
-    await sendProfileEmailChangeCode(user, email);
-    return 'SENT';
-  } catch (error) {
-    return errorMessage(error, 'Unable to send the verification code');
-  }
-};
-
-export const confirmProfileEmailChangeAction = async (
-  _state: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Sign in and try again'; }
-    const email = formValue(formData, 'email').toLowerCase();
-    const error = await getProfileEmailChangeError(user, email);
-    if (error) { return error; }
-    const code = formValue(formData, 'code');
-    await verifyCode(email, code, 'email-change', user.id);
-    await completeProfileEmailChange(user.id, user.email, email);
-    revalidatePath(PATH_PROFILE);
-    redirect(PATH_PROFILE);
-  } catch (error) {
-    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
-    return errorMessage(error, 'Unable to verify the new email address');
-  }
-};
+export const confirmProfileEmailChangeAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
 export const saveProfileAction = async (
   _prevState: string | undefined,
@@ -995,14 +921,13 @@ export const saveProfileAction = async (
     const password = formValue(formData, 'password');
     if (!profile || !email) { return 'First name, last name and email are required'; }
     if (!isEmail(email)) { return 'Enter a valid email address'; }
-    if (username && !isUsername(username)) { return 'Invalid username'; }
-    if (password && !isStrongPassword(password)) {
-      return 'Password is not strong enough';
-    }
+    if (username !== (user.username ?? '')) { return 'Use Change username and verify your identity first.'; }
+    if (password) { return 'Use Change password and verify your identity first.'; }
     const emailChanged = email !== user.email;
     if (emailChanged) {
       const error = await getProfileEmailChangeError(user, email);
       if (error) { return error; }
+      return 'Use Change email and verify your identity first.';
     }
     await updateUser(user.id, {
       ...((profile.firstName !== user.firstName || profile.lastName !== user.lastName) && profile),
@@ -1010,15 +935,8 @@ export const saveProfileAction = async (
       ...(!user.googleLinked && {
         profileImageUrl: profileImageUrl || null,
       }),
-      ...(password && { password }),
     });
     revalidatePath(PATH_PROFILE);
-    if (emailChanged) {
-      const sent = await sendProfileEmailChangeCode(user, email)
-        .then(() => '1', () => '0');
-      const params = new URLSearchParams({ email, sent, purpose: 'email-change' });
-      redirect(`/verify-email?${params}`);
-    }
     return 'SAVED';
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
@@ -1026,132 +944,16 @@ export const saveProfileAction = async (
   }
 };
 
-export const requestMobileVerificationAction = async (
-  _prevState: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Profile is only available for database users'; }
-    const mobileNumber = normalizeSriLankaMobile(formValue(formData, 'mobileNumber'));
-    const sms = await createSmsVerificationCode(user.id, mobileNumber, 'mobile-setup');
-    await sendSmsVerificationCode({
-      ...sms,
-      userId: user.id,
-      purpose: 'mobile-setup',
-    });
-    return `SENT:${sms.mobileNumber}`;
-  } catch (error) {
-    return errorMessage(error, 'Unable to send SMS code');
-  }
-};
+export const requestMobileVerificationAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const verifyMobileAction = async (
-  _prevState: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Profile is only available for database users'; }
-    const mobileNumber = await verifySmsCode(
-      user.id,
-      formValue(formData, 'mobileNumber'),
-      formValue(formData, 'code'),
-      'mobile-setup',
-    );
-    await updateUser(user.id, {
-      mobileNumber,
-      mobileVerified: true,
-    });
-    revalidatePath(PATH_PROFILE);
-    return 'SAVED';
-  } catch (error) {
-    return errorMessage(error, 'Unable to verify mobile number');
-  }
-};
+export const verifyMobileAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const removeMobileAction = async () => {
-  const user = await getCurrentUser();
-  if (!user) { throw new Error('Profile is only available for database users'); }
-  await updateUser(user.id, {
-    mobileNumber: null,
-    mobileVerified: false,
-  });
-  revalidatePath(PATH_PROFILE);
-};
+export const removeMobileAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const startTotpSetupAction = async () => {
-  const user = await getCurrentUser();
-  if (!user) { throw new Error('Profile is only available for database users'); }
-  const secret = generateTotpSecret();
-  await updateUser(user.id, {
-    totpSecret: secret,
-    totpEnabled: false,
-  });
-  return {
-    secret,
-    uri: buildTotpUri({
-      issuer: getTotpIssuerFromDomain(
-        process.env.NEXT_PUBLIC_DOMAIN ||
-        process.env.NEXT_PUBLIC_SITE_DOMAIN ||
-        BASE_URL,
-      ),
-      account: user.email,
-      secret,
-    }),
-  };
-};
+export const startTotpSetupAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const confirmTotpSetupAction = async (
-  _prevState: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user?.totpSecret) { return 'Generate a setup key first'; }
-    const result = verifyTotpCodeWithCounter(
-      user.totpSecret,
-      formValue(formData, 'code'),
-    );
-    if (!result.valid || result.counter === null) {
-      return 'Authenticator code is invalid';
-    }
-    await updateUser(user.id, {
-      totpEnabled: true,
-      twoFactorEnabled: true,
-      totpLastUsedCounter: result.counter,
-    });
-    revalidatePath(PATH_PROFILE);
-    return 'SAVED';
-  } catch (error) {
-    return errorMessage(error, 'Unable to enable authenticator');
-  }
-};
+export const confirmTotpSetupAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const disableTotpAction = async () => {
-  const user = await getCurrentUser();
-  if (!user) { throw new Error('Profile is only available for database users'); }
-  await updateUser(user.id, {
-    totpEnabled: false,
-    totpSecret: null,
-    totpLastUsedCounter: null,
-    twoFactorEnabled: Boolean(user.mobileVerified),
-  });
-  revalidatePath(PATH_PROFILE);
-};
+export const disableTotpAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';
 
-export const setTwoFactorAction = async (
-  _prevState: string | undefined,
-  formData: FormData,
-) => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) { return 'Profile is only available for database users'; }
-    const enabled = formValue(formData, 'enabled') === 'true';
-    await updateUser(user.id, { twoFactorEnabled: enabled });
-    revalidatePath(PATH_PROFILE);
-    return 'SAVED';
-  } catch (error) {
-    return errorMessage(error, 'Unable to update two-factor authentication');
-  }
-};
+export const setTwoFactorAction = async (..._args: unknown[]) => 'Open Profile and verify your identity to change this setting.';

@@ -90,7 +90,7 @@ type UserRow = {
   updated_at: Date
 };
 
-type SmsVerificationPurpose = 'mobile-setup' | 'login' | 'password-reset';
+type SmsVerificationPurpose = 'mobile-setup' | 'login' | 'password-reset' | 'profile-security';
 type CodePurpose = VerificationPurpose | SmsVerificationPurpose;
 
 const AUTH_USERS_TABLE = 'auth_users';
@@ -580,20 +580,20 @@ export const searchUsers = async (
   return rows.map(mapUser);
 };
 
-export const findUserByEmail = async (email: string) => {
-  await ensureAuthTables();
-  const { rows } = await query<UserRow>(`
+export const findUserByEmail = async (email: string, client?: Pick<PoolClient, 'query'>) => {
+  if (!client) await ensureAuthTables();
+  const { rows } = await (client ?? { query }).query<UserRow>(`
     SELECT * FROM ${AUTH_USERS_TABLE} WHERE email=$1 LIMIT 1
   `, [normalizeEmail(email)]);
   return rows[0];
 };
 
-export const findUserById = async (id: string) => {
+export const findUserById = async (id: string, client?: Pick<PoolClient, 'query'>) => {
   if (isLocalAuthBypassEnabled() && id === LOCAL_AUDIT_USER_ID) {
     return createLocalAuditUser();
   }
-  await ensureAuthTables();
-  const { rows } = await query<UserRow>(`
+  if (!client) await ensureAuthTables();
+  const { rows } = await (client ?? { query }).query<UserRow>(`
     SELECT * FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
   `, [id]);
   return rows[0] ? mapUser(rows[0]) : undefined;
@@ -1012,8 +1012,9 @@ export const updateUser = async (
     mediaSortBy: SortBy | null
   }>,
   expectedEmail?: string,
+  client?: Pick<PoolClient, 'query'>,
 ) => {
-  await ensureAuthTables();
+  if (!client) await ensureAuthTables();
   const setters: string[] = [];
   const values: (string | boolean | number | null)[] = [];
   const add = (field: string, value: string | boolean | number | null) => {
@@ -1066,7 +1067,7 @@ export const updateUser = async (
   const emailCondition = expectedEmail === undefined
     ? ''
     : `AND email=$${values.push(normalizeEmail(expectedEmail))}`;
-  const { rows } = await query<UserRow>(`
+  const { rows } = await (client ?? { query }).query<UserRow>(`
     UPDATE ${AUTH_USERS_TABLE}
     SET ${setters.join(', ')}, updated_at=now()
     WHERE id=$${idParameter} ${emailCondition}
@@ -1080,9 +1081,10 @@ export const completeProfileEmailChange = async (
   userId: string,
   previousEmail: string,
   nextEmail: string,
+  client?: Pick<PoolClient, 'query'>,
 ) => {
-  await ensureAuthTables();
-  const { rowCount } = await query(`
+  if (!client) await ensureAuthTables();
+  const { rowCount } = await (client ?? { query }).query(`
     WITH changed AS (
       UPDATE ${AUTH_USERS_TABLE}
       SET email=$3, email_verified=TRUE, updated_at=now()
@@ -1284,9 +1286,11 @@ export const sendSmsVerificationCode = async ({
     });
     if (!response.ok) { throw new Error('Unable to send SMS code'); }
   } catch (error) {
-    await discardFailedVerificationCode(
-      AUTH_SMS_CODES_TABLE, userId, purpose, codeHash,
-    );
+    if (purpose !== 'profile-security') {
+      await discardFailedVerificationCode(
+        AUTH_SMS_CODES_TABLE, userId, purpose, codeHash,
+      );
+    }
     throw error;
   }
   if (usesStagedDelivery(purpose)) {
@@ -1334,6 +1338,7 @@ export const createVerificationCode = async (
     signup: 'signup',
     'email-change': 'emailChange',
     'password-reset': undefined,
+    'profile-security': undefined,
   } as const;
   return createStoredVerificationCode(
     AUTH_CODES_TABLE, 'email', normalizedEmail, userId, purpose,

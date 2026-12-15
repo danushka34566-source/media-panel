@@ -1,13 +1,18 @@
 import { getCurrentUserAction } from '@/auth/actions';
 import ProfileClient from '@/auth/ProfileClient';
 import { redirect } from 'next/navigation';
-import { PATH_PANELS, PATH_SIGN_IN } from '@/app/path';
+import { PATH_SIGN_IN, PATH_VERIFY_LOGIN } from '@/app/path';
 import { isGoogleAuthConfigured } from '@/auth/config';
-import { ACCESS_LINK_PATH, getAccessBootstrapConfig } from '@/access/config';
+import { getAccessBootstrapConfig } from '@/access/config';
+import { auth } from '@/auth/server';
+import { isVerifiedSession } from '@/auth/session';
+import { pathForAuthCallback } from '@/auth/redirects';
 
 export default async function ProfilePage({ searchParams }: {
   searchParams: Promise<{ googleLink?: string; nileframe?: string }>
 }) {
+  const session=await auth();
+  if(!isVerifiedSession(session))redirect(pathForAuthCallback(session?.user?.twoFactorPending?PATH_VERIFY_LOGIN:PATH_SIGN_IN,'/profile'));
   const user = await getCurrentUserAction();
 
   if (!user) {
@@ -18,16 +23,11 @@ export default async function ProfilePage({ searchParams }: {
     ? await (await import('@/access/enrollment')).getAccessConfig()
     : null;
   const query = await searchParams;
-  return <>
-    {config && <section className="mx-auto my-5 flex max-w-xl flex-wrap items-center gap-4 px-4">
-      <a href={PATH_PANELS} className="underline">My Panels</a>
-      <a href={ACCESS_LINK_PATH} className="underline">Link Nileframe account</a>
-      {query.nileframe === 'linked' && <p role="status">Your Nileframe account is linked.</p>}
-    </section>}
-    <ProfileClient
+  return <ProfileClient
       user={user}
       googleSignInEnabled={isGoogleAuthConfigured()}
       googleLinkUnmatched={query.googleLink === 'unmatched'}
-    />
-  </>;
+      connectedPanels={Boolean(config)}
+      accountLinked={query.nileframe === 'linked'}
+    />;
 }

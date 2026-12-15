@@ -1,7 +1,8 @@
-export async function passkeyRequest<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
+export async function passkeyRequest<T>(path = '', method = 'GET', body?: unknown, proof?: string): Promise<T> {
   const response = await fetch(`/api/v1/auth/passkeys${path ? `/${path}` : ''}`, {
     method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(30000),
-    ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    headers: { ...(body !== undefined && {'Content-Type':'application/json'}), ...(proof && {'x-profile-proof':proof}) },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error || 'Could not complete this passkey request. Please try again.');

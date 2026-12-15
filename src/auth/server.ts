@@ -258,13 +258,13 @@ const nextAuth = NextAuth({
             allowInitialSuperAdmin,
             allowNewUser: newRegistrationsEnabled,
             expectedLinkUserId: link?.userId,
-            startLoginVerification: true,
+            startLoginVerification: !link,
           });
           if (link) { await clearGoogleAccountLink(); }
           if (allowInitialSuperAdmin) {
             await clearGoogleSuperAdminSetup();
           }
-          const loginVerificationNonce = appUser.loginVerificationNonce;
+          const loginVerificationNonce = link ? undefined : appUser.loginVerificationNonce;
           token.id = appUser.id;
           token.role = appUser.role;
           token.status = appUser.status;

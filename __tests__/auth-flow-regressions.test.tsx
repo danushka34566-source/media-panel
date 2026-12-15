@@ -625,17 +625,11 @@ const mockProfileUser = (googleLinked = false) => {
   } as AppUser);
 };
 
-it('keeps the old profile email until the new address is verified', async () => {
+it('requires the verified profile flow before requesting a new email', async () => {
   mockProfileUser();
-  await expect(saveProfileAction(undefined, emailChangeForm())).rejects.toMatchObject({
-    digest: expect.stringContaining('purpose=email-change'),
-  });
-  expect(updateUser).toHaveBeenCalledWith('account', expect.not.objectContaining({
-    email: requestedProfileEmail,
-  }));
-  expect(createVerificationCode).toHaveBeenCalledWith(
-    'account', requestedProfileEmail, 'email-change',
-  );
+  await expect(saveProfileAction(undefined, emailChangeForm())).resolves.toBe('Use Change email and verify your identity first.');
+  expect(updateUser).not.toHaveBeenCalled();
+  expect(createVerificationCode).not.toHaveBeenCalled();
   expect(completeProfileEmailChange).not.toHaveBeenCalled();
 });
 
@@ -647,22 +641,11 @@ it('keeps a Google-managed email read-only on the server', async () => {
   expect(createVerificationCode).not.toHaveBeenCalled();
 });
 
-it('requires a code issued for the current account before changing its email', async () => {
+it('does not let an older email confirmation form bypass identity verification', async () => {
   mockProfileUser();
-  jest.mocked(verifyCode).mockRejectedValueOnce(new Error('Verification code is invalid'));
-  await expect(confirmProfileEmailChangeAction(undefined, emailChangeForm()))
-    .resolves.toBe('Verification code is invalid');
+  await expect(confirmProfileEmailChangeAction(undefined, emailChangeForm())).resolves.toBe('Open Profile and verify your identity to change this setting.');
+  expect(verifyCode).not.toHaveBeenCalled();
   expect(completeProfileEmailChange).not.toHaveBeenCalled();
-
-  jest.mocked(verifyCode).mockResolvedValueOnce('account');
-  await expect(confirmProfileEmailChangeAction(undefined, emailChangeForm()))
-    .rejects.toMatchObject({ digest: expect.stringContaining('/profile') });
-  expect(verifyCode).toHaveBeenLastCalledWith(
-    requestedProfileEmail, '123456', 'email-change', 'account',
-  );
-  expect(completeProfileEmailChange).toHaveBeenCalledWith(
-    'account', profileEmail, requestedProfileEmail,
-  );
 });
 
 it.each([
@@ -716,6 +699,17 @@ it.each(['active', 'disabled'] as const)('checks the matching %s Google account'
   })).resolves.toBe(status === 'active');
   expect(lookup).toHaveBeenCalledWith('google-id', profileEmail);
   expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it('does not start a second login challenge after a verified Google connection',async()=>{
+  const jwt=(jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).callbacks!.jwt!;
+  const account={id:'account',email:profileEmail,name:'Account',role:'user',status:'active'} as const;
+  jest.mocked(getGoogleAccountLink).mockResolvedValue({userId:'account',email:profileEmail,expires:Date.now()+60000});
+  jest.mocked(upsertGoogleUser).mockResolvedValueOnce({...account,twoFactorEnabled:true,loginVerificationNonce:'verified:earlier-login'} as AppUser);
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({...account,hasSuperAdmin:true,loginVerificationNonce:'verified:earlier-login'});
+  const token=await jwt({token:{},user:{},account:{provider:'google',type:'oidc',providerAccountId:'google-id'},profile:{email:profileEmail,sub:'google-id'}});
+  expect(upsertGoogleUser).toHaveBeenLastCalledWith(expect.objectContaining({startLoginVerification:false,expectedLinkUserId:'account'}));
+  expect(token).toMatchObject({id:'account',twoFactorPending:false});
 });
 
 it.each(['test-nonce', 'newer-nonce', undefined])(

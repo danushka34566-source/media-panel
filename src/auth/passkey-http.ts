@@ -42,7 +42,7 @@ export async function passkeyUser() {
   if (!user || user.status !== 'active') throw new PasskeyError(401, 'Sign in again to continue.');
   return user;
 }
-export async function passkeyBinding(rp: ReturnType<typeof passkeyConfiguration>, create = false) {
+export async function passkeyBinding(rp: ReturnType<typeof passkeyConfiguration>, create = false, rateLimit = true) {
   const store = await cookies();
   const secure = rp.origin.startsWith('https:');
   const name = secure ? '__Host-passkey-browser' : 'passkey-browser';
@@ -52,7 +52,7 @@ export async function passkeyBinding(rp: ReturnType<typeof passkeyConfiguration>
     binding = randomBytes(32).toString('base64url');
     store.set(name, binding, { httpOnly: true, secure, sameSite: 'strict', path: '/', maxAge: 600 });
   }
-  await limitPasskeyRequests(binding);
+  if(rateLimit)await limitPasskeyRequests(binding);
   return binding;
 }
 const encoded = z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/);
