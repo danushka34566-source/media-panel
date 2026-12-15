@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cache } from 'react';
+import { isShuffleRefreshPath } from './reload-path';
 import {
   getOrderedSortSelection, isShuffleSeed, MEDIA_SORT_COOKIE, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE,
   SHUFFLE_RELOAD_REQUEST_COOKIE,
@@ -71,7 +72,7 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const isRecovery = request.cookies.get(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE)?.value === '1';
   // Cache directives also occur on authentication redirects and normal
   // navigations. The before-paint script confirms an actual browser reload.
-  const shouldRotate = isDocument && explicitReload && !isRecovery;
+  const shouldRotate = isDocument && explicitReload && !isRecovery && isShuffleRefreshPath(request.nextUrl.pathname);
   if (isShuffleSeed(currentSeed) && !shouldRotate) {
     if (!ownerChanged) return unchanged;
     const nextResponse = response ?? NextResponse.next();

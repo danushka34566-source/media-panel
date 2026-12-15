@@ -54,7 +54,7 @@ it.each([
 });
 
 it.each([
-  '/grid/shuffle', '/full/shuffle', '/search?query=fixture',
+  '/grid/shuffle', '/full/shuffle',
 ])('reveals %s only after the new order commits', async pathname => {
   const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
   Object.defineProperty(performance, 'getEntriesByType', {

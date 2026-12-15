@@ -195,7 +195,7 @@ describe('shuffle session', () => {
       'sec-fetch-mode': 'navigate',
       'cache-control': directive,
     };
-    const path = `/media-id?sort=shuffle&shuffle=${seed}`;
+    const path = `/grid/shuffle?shuffle=${seed}`;
     expect(withShuffleSession(makeRequest(path, headers, seed))).toBe(true);
     const response = withShuffleSession(makeRequest(path, headers, seed, false, path));
     if (response === true) { throw new Error('Expected the reload to rotate the seed'); }
@@ -213,6 +213,10 @@ describe('shuffle session', () => {
     }, newSeed))).toBe(true);
   });
 
+  it.each(['/profile','/admin','/panels','/sign-in','/search?query=fixture','/media-id?sort=shuffle'])(
+    'preserves shuffle on a non-gallery reload even with a matching ticket: %s',path=>{
+      expect(withShuffleSession(makeRequest(path,{'sec-fetch-dest':'document','sec-fetch-mode':'navigate'},seed,false,path))).toBe(true);
+    });
   it('preserves the automatic page recovery marker for the browser check', () => {
     const response = withShuffleSession(makeRequest('/grid/shuffle', {
       'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',

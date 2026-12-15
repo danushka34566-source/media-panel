@@ -1,4 +1,5 @@
 import { deleteCookie, getCookie, storeCookie } from '@/utility/cookie';
+import { isShuffleRefreshPath } from './reload-path';
 import {
   PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE,
 } from '.';
@@ -30,7 +31,7 @@ export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {
   const navigation = performance.getEntriesByType?.('navigation')[0];
   if (navigation?.type === 'back_forward') return;
   const [, page, sort] = location.pathname.split('/');
-  if (page !== 'search' && !((page === 'grid' || page === 'full') && sort === 'shuffle')) return;
+  if (!((page === 'grid' || page === 'full') && sort === 'shuffle')) return;
   const readCookies = () => document.cookie.split(';').map(cookie => cookie.trim());
   const cookies = readCookies();
   const ticket = '${SHUFFLE_RELOAD_REQUEST_COOKIE}=' + encodeURIComponent(location.pathname + location.search);
@@ -41,7 +42,7 @@ export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {
   const root = document.documentElement;
   root.setAttribute('${SHUFFLE_RELOAD_PENDING}', page);
   setTimeout(() => root.removeAttribute('${SHUFFLE_RELOAD_PENDING}'), 15000);
-  if (alreadyRequested || page === 'search') return;
+  if (alreadyRequested) return;
   try {
     document.cookie = ticket + ';Path=/;Max-Age=20;SameSite=Lax';
     if (readCookies().includes(ticket)) {
@@ -64,7 +65,7 @@ export const shouldRotateShuffleAfterNavigation = () => {
   if (requested) { deleteCookie(SHUFFLE_RELOAD_REQUEST_COOKIE); }
   const [navigation] = performance.getEntriesByType?.('navigation') ?? [];
   const type = (navigation as PerformanceNavigationTiming | undefined)?.type;
-  return !preserve && !alreadyRotated && type !== 'back_forward' &&
+  return isShuffleRefreshPath(window.location.pathname) && !preserve && !alreadyRotated && type !== 'back_forward' &&
     (requested || type === 'reload');
 };
 

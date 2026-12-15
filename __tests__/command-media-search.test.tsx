@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import CommandKClient from '@/cmdk/CommandKClient';
 import type { Media } from '@/media';
 import { searchMediaAction } from '@/media/actions';
@@ -53,9 +53,9 @@ jest.mock('../src/media/MediaStringEntity', () => ({
 jest.mock('../src/components/Modal', () =>
   ({ children }: { children: ReactNode }) => children);
 
-function commandMenu() {
+function commandMenu(recents: ComponentProps<typeof CommandKClient>['recents'] = []) {
   return <CommandKClient
-    recents={[]}
+    recents={recents}
     years={[]}
     cameras={[]}
     lenses={[]}
@@ -136,6 +136,13 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.useRealTimers());
+
+it.each([false,true])('shows the Recents quick shortcut only with available content: %s', available=>{
+  render(commandMenu(available ? [{count:1,lastModified:new Date()}] : []));
+  const recent=screen.queryByRole('option',{name:/recents/i});
+  expect(Boolean(recent)).toBe(available);
+  if(recent){fireEvent.click(recent);expect(mockPush).toHaveBeenCalledWith('/recents');}
+});
 
 it('uses the shared sign-out action from the command palette', async () => {
   mockSignedIn = true;

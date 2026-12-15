@@ -379,7 +379,7 @@ html[data-desktop="true"] [data-app-grid] {
 }
 
 :where(button, input, textarea, select, [role='button'], [role='tab'],
-  [role='combobox'], [role='textbox'], [contenteditable='true']):focus-visible {
+  [role='combobox'], [role='textbox'], [contenteditable='true']):focus-visible:not([cmdk-input]) {
   --control-focus-tint: color-mix(in srgb, currentColor 9%, transparent);
   background-image: linear-gradient(var(--control-focus-tint), var(--control-focus-tint));
 }

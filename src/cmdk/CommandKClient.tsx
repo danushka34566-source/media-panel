@@ -97,7 +97,6 @@ import { labelForFilm } from '@/film';
 import IconFavs from '@/components/icons/IconFavs';
 import { useAppText } from '@/i18n/state/client';
 import LoaderButton from '@/components/primitives/LoaderButton';
-import IconRecents from '@/components/icons/IconRecents';
 import { CgClose, CgFileDocument } from 'react-icons/cg';
 import { FaRegUserCircle } from 'react-icons/fa';
 import IconCheck from '@/components/icons/IconCheck';
@@ -999,7 +998,6 @@ function CommandKContents({
       label: 'Favorites',
       explicitKey: 'favorites',
       keywords: ['favorites liked saved'],
-      accessory: <IconFavs size={18} highlight />,
       path: PATH_FAVORITES,
     });
   }
@@ -1008,7 +1006,6 @@ function CommandKContents({
       label: appText.category.recentPlural,
       explicitKey: 'recents',
       keywords: ['recent uploads'],
-      accessory: <IconRecents size={18} />,
       annotation: formatCount(recentsStatus.count),
       annotationAria: formatCountDescriptive(recentsStatus.count),
       path: PREFIX_RECENTS,
@@ -1210,9 +1207,9 @@ function CommandKContents({
               updateMask();
             }}
             className={clsx(
-              'grow p-0',
+              'h-9 min-h-0 min-w-0 grow p-0 text-[1rem] sm:text-base',
               'focus:ring-0',
-              'border-transparent focus:border-transparent',
+              'border-0 shadow-none focus:border-transparent',
               'bg-transparent rounded-none',
               'placeholder:text-gray-400/80',
               'dark:placeholder:text-gray-700',
