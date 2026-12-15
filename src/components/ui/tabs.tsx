@@ -30,7 +30,7 @@ const tabsListVariants = cva(
       variant: {
         default: 'bg-muted',
         line: 'gap-1 bg-transparent',
-        animated: 'relative isolate bg-muted group-data-horizontal/tabs:h-10',
+        animated: 'relative isolate rounded-xl border border-border bg-background group-data-horizontal/tabs:h-10',
       },
     },
     defaultVariants: {
@@ -55,7 +55,7 @@ function TabsList({
       {variant === 'animated' && (
         <TabsPrimitive.Indicator
           data-slot="tabs-indicator"
-          className="pointer-events-none absolute left-0 top-0 -z-1 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) rounded-md bg-background shadow-sm ring-1 ring-border/50 transition-[translate,width,height] duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-none absolute left-0 top-0 -z-1 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) rounded-lg bg-primary shadow-sm transition-[translate,width,height] duration-200 ease-out motion-reduce:transition-none"
         />
       )}
       {children}
@@ -73,6 +73,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         'data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground',
         'group-data-[variant=animated]/tabs-list:bg-transparent group-data-[variant=animated]/tabs-list:shadow-none motion-reduce:transition-none',
         'group-data-[variant=animated]/tabs-list:flex-auto group-data-[variant=animated]/tabs-list:px-1 group-data-[variant=animated]/tabs-list:text-[0.6875rem] min-[360px]:group-data-[variant=animated]/tabs-list:px-2 min-[360px]:group-data-[variant=animated]/tabs-list:text-xs sm:group-data-[variant=animated]/tabs-list:px-4 sm:group-data-[variant=animated]/tabs-list:text-sm group-data-[variant=animated]/tabs-list:data-active:bg-transparent dark:group-data-[variant=animated]/tabs-list:data-active:border-transparent dark:group-data-[variant=animated]/tabs-list:data-active:bg-transparent',
+        'group-data-[variant=animated]/tabs-list:data-active:text-primary-foreground dark:group-data-[variant=animated]/tabs-list:data-active:text-primary-foreground',
         'after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100',
         className,
       )}

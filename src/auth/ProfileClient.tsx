@@ -629,13 +629,17 @@ export default function ProfileClient({
           showInitialsFallback
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="text-xs text-muted-foreground">Your account</p>
+          <p className="text-xs text-muted-foreground">Your profile</p>
           <h1 className="truncate text-2xl font-medium tracking-tight">
             {user.name}
           </h1>
           <p className="truncate text-sm text-muted-foreground">{user.email}</p>
         </div>
-        <Button variant="outline" onClick={openProfile} aria-label="Edit profile">
+        <Button
+          variant="outline"
+          onClick={openProfile}
+          aria-label="Edit profile"
+        >
           <Pencil data-icon="inline-start" />
           <span className="hidden sm:inline">Edit profile</span>
         </Button>
@@ -677,8 +681,8 @@ export default function ProfileClient({
         >
           <SettingsSection
             id="account"
-            title="Account details"
-            description="Your personal details and the address you use to sign in."
+            title="Personal information"
+            description="Your name and sign-in details."
           >
             <SettingRow
               icon={<UserRound className="size-4" />}
@@ -693,7 +697,11 @@ export default function ProfileClient({
             <SettingRow
               icon={<UserRound className="size-4" />}
               title="Username"
-              description={user.username ? '@' + user.username : 'Not set'}
+              description={
+                user.username
+                  ? '@' + user.username
+                  : 'Add a username to your account.'
+              }
             >
               <Button
                 variant="outline"
@@ -713,7 +721,7 @@ export default function ProfileClient({
                   <span className="break-all">{user.email}</span>
                   <span className="mt-1 block text-xs">
                     {user.googleLinked
-                      ? 'Managed by Google'
+                      ? 'Linked to Google'
                       : user.emailVerified
                         ? 'Verified email'
                         : 'Not verified'}
@@ -738,16 +746,16 @@ export default function ProfileClient({
         >
           <SettingsSection
             id="security"
-            title="Sign-in & security"
-            description="Control how you sign in and protect changes to your account."
+            title="Account security"
+            description="Manage how you sign in and verify account changes."
           >
             <SettingRow
               icon={<ShieldCheck className="size-4" />}
               title="Two-factor authentication"
               description={
                 user.twoFactorEnabled
-                  ? 'An extra verification step is enabled for supported sign-ins.'
-                  : 'Add an extra verification step to supported sign-ins.'
+                  ? 'Extra verification is turned on.'
+                  : 'Add an extra check to protect your account.'
               }
             >
               <Switch
@@ -767,8 +775,8 @@ export default function ProfileClient({
               title="Password"
               description={
                 user.hasPassword
-                  ? 'Use a unique password for this account.'
-                  : 'Add password sign-in to your account.'
+                  ? 'Change the password you use to sign in.'
+                  : 'Set a password for email sign-in.'
               }
             >
               <Button
@@ -786,8 +794,8 @@ export default function ProfileClient({
               title="Passkeys"
               description={
                 data
-                  ? `${data.passkeys.length} of 3 added. Sign in with your device or security key.`
-                  : 'Loading your passkeys...'
+                  ? `${data.passkeys.length} of 3 passkeys added. Sign in with your device.`
+                  : 'Loading passkeys...'
               }
             >
               <Button
@@ -805,8 +813,8 @@ export default function ProfileClient({
               title="Authenticator app"
               description={
                 user.totpEnabled
-                  ? 'Connected. Generate codes in your authenticator app.'
-                  : 'Get verification codes even when you are offline.'
+                  ? 'Use codes from your authenticator app.'
+                  : 'Set up verification codes that work offline.'
               }
             >
               <Button
@@ -841,7 +849,7 @@ export default function ProfileClient({
                   ? user.mobileNumber
                   : data?.smsAvailable
                     ? 'Receive verification codes by text message.'
-                    : 'SMS verification is not enabled on this panel.'
+                    : 'SMS verification is unavailable.'
               }
             >
               <Button
@@ -875,8 +883,8 @@ export default function ProfileClient({
         >
           <SettingsSection
             id="connections"
-            title="Connections"
-            description="Manage connected sign-in providers and linked panels."
+            title="Connected accounts"
+            description="Link a sign-in method or open your panels."
           >
             {(user.googleLinked || googleSignInEnabled) && (
               <>
@@ -885,8 +893,8 @@ export default function ProfileClient({
                   title="Google"
                   description={
                     user.googleLinked
-                      ? 'Connected to your Google account.'
-                      : 'Sign in with the Google account that uses your email.'
+                      ? 'Google sign-in is connected.'
+                      : 'Connect a Google account with the same email.'
                   }
                 >
                   {user.googleLinked ? (
@@ -918,7 +926,7 @@ export default function ProfileClient({
               <SettingRow
                 icon={<Link2 className="size-4" />}
                 title="Linked panels"
-                description="Open the panels available to your account."
+                description="Switch between panels linked to your account."
               >
                 <Button
                   variant="outline"
@@ -933,7 +941,7 @@ export default function ProfileClient({
               !user.googleLinked &&
               !googleSignInEnabled && (
                 <p className="py-5 text-sm text-muted-foreground">
-                  No connected sign-in providers.
+                  No sign-in services are connected yet.
                 </p>
               )
             )}
@@ -945,19 +953,23 @@ export default function ProfileClient({
         >
           <SettingsSection
             id="preferences"
-            title="Browsing preferences"
-            description="Make browsing feel right for you."
+            title="Playback preferences"
+            description="Choose how video previews play while you browse."
           >
             <div className="flex flex-col gap-4 py-4">
               <div>
                 <h3 className="text-sm font-medium">Video previews</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Choose which videos play as you browse.
+                  {videoPreviewMode === 'off'
+                    ? 'Previews stay paused until you open a video.'
+                    : videoPreviewMode === 'smart'
+                      ? 'Previews adapt to how you browse.'
+                      : 'Play previews for all visible videos.'}
                 </p>
               </div>
               <ToggleGroup
                 aria-label="Video previews"
-                variant="outline"
+                variant="contrast"
                 multiple={false}
                 value={[videoPreviewMode]}
                 onValueChange={(values) => {
