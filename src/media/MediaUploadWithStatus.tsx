@@ -93,6 +93,7 @@ export default function MediaUploadWithStatus({
       clientUploads,
     },
     setUploadState,
+    userId,
   } = useAppState();
 
   const appText = useAppText();
@@ -321,6 +322,7 @@ export default function MediaUploadWithStatus({
                 ...currentClientUploads,
                 ...files.map(({ id, file, previewUrl }) => ({
                   id,
+                  ownerId: userId,
                   fileName: file.name,
                   bytes: file.size,
                   batchId,

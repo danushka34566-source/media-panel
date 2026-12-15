@@ -596,6 +596,7 @@ export const driveUploadFromClient = async (
     throw new Error(data.error || 'Unable to create Drive upload URL.');
   }
   const presignedUrl = (await presignResponse.text()).trim();
+  const uploadedUrl = presignResponse.headers.get('x-upload-url') || objectUrlForKey(key);
   let uploadResponse: Response | undefined;
   let uploadError: unknown;
   let didSendFullPayload = false;
@@ -683,7 +684,7 @@ export const driveUploadFromClient = async (
 
   if (uploadResponse?.ok) {
     void startFinalizeUpload();
-    return objectUrlForKey(key);
+    return uploadedUrl;
   }
 
   let finalizeResponse: Response | undefined;
@@ -695,7 +696,7 @@ export const driveUploadFromClient = async (
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
       void startFinalizeUpload();
-      return objectUrlForKey(key);
+      return uploadedUrl;
     }
     throw new Error(await uploadResponse.text() || 'Upload failed.');
   }
@@ -704,7 +705,7 @@ export const driveUploadFromClient = async (
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
       void startFinalizeUpload();
-      return objectUrlForKey(key);
+      return uploadedUrl;
     }
   }
 
@@ -712,7 +713,7 @@ export const driveUploadFromClient = async (
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
       void startFinalizeUpload();
-      return objectUrlForKey(key);
+      return uploadedUrl;
     }
     const data = await finalizeResponse?.json().catch(() => ({} as { error?: string }));
     if (uploadError) {
@@ -720,7 +721,7 @@ export const driveUploadFromClient = async (
     }
     throw new Error(data?.error || 'Unable to finalize Drive upload.');
   }
-  return objectUrlForKey(key);
+  return uploadedUrl;
 };
 
 export const driveList = async (prefix: string, limit = 1000) => {

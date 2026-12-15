@@ -14,6 +14,7 @@ export default function AdminUploadsPage() {
           uniqueAlbums: [],
           uniqueTags: [],
           hideManualActions: true,
+          syncActivity: true,
         }} />
       }
     />

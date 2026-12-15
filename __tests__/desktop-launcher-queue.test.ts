@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 
 type Upload = {
+  local?: boolean;
+  editable?: boolean;
   id: string;
   name: string;
   panel: string;
@@ -92,4 +94,14 @@ it('updates job actions and removes completed rows', async () => {
   expect(empty?.hidden).toBe(false);
   const count = document.querySelector<HTMLElement>('#queue-count');
   expect(count?.hidden).toBe(true);
+});
+
+it('never offers native retry, registration or cancellation for website and remote uploads',async()=>{
+  const {showQueue,queue}=launcherQueue();await Promise.resolve();
+  showQueue([{...paused,local:false},{...uploading,id:'remote',local:false,status:'Awaiting registration'}]);
+  expect(queue.querySelectorAll('button')).toHaveLength(0);
+  showQueue([{...paused,local:false,mediaId:'media1',editable:true,status:'Published'}]);
+  expect(queue.querySelector('[data-action="Edit media"]')).not.toBeNull();
+  expect(queue.querySelector('[data-action="Clear"]')).not.toBeNull();
+  expect(queue.querySelector('[data-action="Cancel"]')).toBeNull();
 });

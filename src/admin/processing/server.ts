@@ -221,6 +221,13 @@ const prepareWorkerRegistrationRead = async () => {
   await clearCompletedWorkerRegistrationStatuses();
 };
 
+// Activity reads must not run queue cleanup or change worker ownership.
+export const ensureUploadActivitySources = async () => {
+  await createWorkerRegistrationStatusTable();
+  await ensureWorkerRegistrationStatusColumns();
+  await createRegisteredUploadFileMapTable();
+};
+
 /**
  * Fetch the registration page and total in one prepared read.
  *

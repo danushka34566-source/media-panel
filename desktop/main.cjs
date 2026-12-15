@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { challenge, opaque, secret, waitForBrowser } = require('./sign-in.cjs');
 const { createQueue } = require('./upload-queue.cjs');
+const { createUploadActivity } = require('./upload-activity.cjs');
 const { panelSwitchRequest, panelSessionState, switchablePanel } = require('./panel-navigation.cjs');
 const { panelPosition, restoredPosition } = require('./panel-state.cjs');
 const { createAppSettings } = require('./app-settings.cjs');
@@ -27,6 +28,7 @@ let directoryRefresh;
 let uploadsVisible = false;
 let directory = [];
 let uploads;
+let uploadActivity;
 let processor;
 let changingProcessor = false;
 let appSettings;
@@ -566,6 +568,7 @@ async function connectUploads() {
   }
   panel.draftDetails = caps.upload.draftDetails === true;
   const attached = uploads.attach({ ...panel });
+  uploadActivity?.confirm(attached);
   if (processor && !uploads.isAttached(processor.connection)) {
     await disableProcessor();
     if (!uploads.isAttached(attached)) throw new Error('The selected panel changed.');
@@ -652,8 +655,28 @@ let editingUpload = false;
 async function editUpload(id, automatic = false) {
   if (editingUpload || appSettings.isLocked()) return;
   if (automatic && !appSettings.snapshot().autoRegister) return;
-  const item = uploads.snapshot().find(job => job.id === id);
+  const item = uploadActivity.snapshot().find(job => job.id === id);
   if (!item) throw new Error('Upload not found.');
+  if (item.local === false) {
+    if (automatic || !item.mediaId || !/^[A-Za-z0-9_-]{1,64}$/.test(item.mediaId)) throw new Error('This upload is not ready to edit.');
+    editingUpload = true;
+    try {
+      if (!activePanel || activePanel.id !== item.panelId || activePanel.origin !== item.origin) await openPanel(item.panelId);
+      const connection = await connectUploads();
+      const view = panelView;
+      if (!view || connection.accountId !== item.accountId || connection.origin !== item.origin) throw new Error('Reopen the upload with its original panel account.');
+      const current = await requestPanel(connection,'/uploads/activity','GET',undefined,8000);
+      if (current.accountId !== item.accountId || !Array.isArray(current.entries) || !current.entries.some(entry => entry.id === item.remoteId && entry.source === item.source && entry.mediaId === item.mediaId)) throw new Error('Refresh upload activity before editing this media.');
+      if (!uploads.isAttached(connection) || appSettings.isLocked() || panelView !== view) throw new Error('The panel connection changed.');
+      await loadPanelPage(view.webContents,new URL(`/admin/media/${item.mediaId}/edit`,connection.origin));
+      if (appSettings.isLocked() || panelView !== view) return;
+      settingsVisible = false;
+      uploadsVisible = false;
+      view.setVisible(true);
+      launcher.webContents.send('launcher:command','return');
+    } finally { editingUpload = false; }
+    return;
+  }
   if (!item.mediaId && !appSettings.snapshot().autoRegister) throw new Error('Enable desktop registration in app settings to edit uploads.');
   if (automatic && (!activePanel || activePanel.id !== item.panelId || activePanel.origin !== item.origin ||
       activePanel.accountId !== item.accountId || settingsVisible)) return;
@@ -951,8 +974,12 @@ async function startLauncher() {
     selectedProcessor: connection => processorEnabled(connection) ? processor.device.id : undefined,
     publish: entries => {
       for (const record of panelContexts.values()) if (!record.view.webContents.isDestroyed()) record.view.webContents.send('panel-uploads:progress', panelUploadProgress(entries,record.panel));
-      if (uploadsVisible && launcher && !launcher.isDestroyed()) launcher.webContents.send('uploads:events', entries);
+      if (uploadsVisible) uploadActivity?.emit();
     },
+  });
+  uploadActivity = createUploadActivity({ queue: uploads, requestPanel,
+    allowed: connection => !appSettings.isLocked() && connection.subject === persisted?.subject && directory.some(entry => entry.id === connection.id && entry.origin === connection.origin && hasUploadRole(entry)),
+    publish: entries => { if (uploadsVisible && launcher && !launcher.isDestroyed()) launcher.webContents.send('uploads:events', entries); },
   });
   await uploads.restore();
   warmStartupConnection();
@@ -990,24 +1017,36 @@ async function startLauncher() {
     panelView?.setVisible(visible === true);
   });
   trustedHandler('uploads:list', () => {
+    void (async () => {
+      if (activePanel) await connectUploads().catch(() => undefined);
+      await uploadActivity.refresh();
+    })().catch(() => undefined);
     void uploads.refreshProcessing().catch(() => undefined);
-    return uploads.snapshot();
+    return uploadActivity.snapshot();
   });
   trustedHandler('uploads:options', async () => ({
     ...await requestPanel(await connectUploads(), '/albums'), processorEnabled: processorEnabled(), desktopRegistration: appSettings.snapshot().autoRegister,
   }));
-  trustedHandler('uploads:add', pickUploads);
-  trustedHandler('uploads:retry', id => uploads.retry(id));
-  trustedHandler('uploads:register', id => {
+  trustedHandler('uploads:add', async options => { await pickUploads(options); return uploadActivity.snapshot(); });
+  trustedHandler('uploads:retry', async id => { await uploads.retry(id); return uploadActivity.snapshot(); });
+  trustedHandler('uploads:register', async id => {
     if (!appSettings.snapshot().autoRegister) throw new Error('Enable registration in app settings first.');
-    return uploads.registerNow(id);
+    await uploads.registerNow(id);
+    return uploadActivity.snapshot();
   });
   trustedHandler('uploads:edit', id => editUpload(id));
   panelUploadHandler('panel-uploads:progress', record => panelUploadProgress(uploads.snapshot(),record.panel));
   panelUploadHandler('panel-uploads:browser-state', updateBrowserUploadState);
   panelUploadHandler('panel-uploads:open', record => { if (record.view === panelView) sendLauncherCommand('uploads'); });
   panelUploadHandler('panel-state:save', savePanelPosition);
-  trustedHandler('uploads:remove', id => uploads.remove(id));
+  trustedHandler('uploads:remove', async id => {
+    const item = uploadActivity.snapshot().find(job => job.id === id);
+    if (!item) throw new Error('Upload not found.');
+    if (item.local !== false) await uploads.remove(id);
+    else if (!item.mediaId) throw new Error('Manage this upload on its original device.');
+    await uploadActivity.dismiss(item);
+    return uploadActivity.snapshot();
+  });
   trustedHandler('processor:set', enabled => updateAppPreferences({ processorEnabled: enabled === true }));
   launcher.on('resize', layout);
   for (const event of ['enter-full-screen','leave-full-screen','maximize','unmaximize']) launcher.on(event, layout);
@@ -1032,6 +1071,12 @@ async function startLauncher() {
     }
   }, 60_000);
   refreshTimer.unref();
+  const activityTimer = setInterval(() => {
+    if (!persisted || appSettings.isLocked()) return;
+    void uploadActivity.report().catch(() => undefined);
+    if (uploadsVisible && launcher.isVisible() && !launcher.isMinimized()) void uploadActivity.refresh().catch(() => undefined);
+  },4000);
+  activityTimer.unref();
   const idleTimer = setInterval(() => {
     const idle = appSettings.snapshot().idleMinutes;
     if (idle && powerMonitor.getSystemIdleTime() >= idle * 60) lockApp();
@@ -1040,6 +1085,7 @@ async function startLauncher() {
   powerMonitor.on('lock-screen', lockApp);
   powerMonitor.on('suspend', lockApp);
   launcher.once('closed', () => {
+    clearInterval(activityTimer);
     clearInterval(refreshTimer);
     clearInterval(idleTimer);
     powerMonitor.off('lock-screen', lockApp);

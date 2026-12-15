@@ -109,6 +109,8 @@ const schema = () => jobsReady ??= withPostgresTransaction(async client => {
   `);
 }).catch(error => { jobsReady = undefined; throw error; });
 
+export const ensureUploadJobs = schema;
+
 function extensionFor(input: Input) {
   return input.type === 'video' ? videoExtensions[input.source.mime]
     : input.source.mime === 'image/jpeg' ? 'jpg' : 'png';

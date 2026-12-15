@@ -15,6 +15,7 @@ import {
   isAutoAddProcessingUrl,
 } from './upload/auto-add';
 import { processUploadToMedia } from './upload/process';
+import UploadActivityList from './UploadActivityList';
 
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const deriveTitleFromFileName = (fileName?: string) =>
@@ -109,6 +110,7 @@ export default function AdminUploadsClient({
   autoAdd = false,
   hideManualActions = false,
   showPersistedUploads = false,
+  syncActivity = false,
 }: {
   urls: UrlAddStatus[]
   uniqueTags: Tags
@@ -116,6 +118,7 @@ export default function AdminUploadsClient({
   autoAdd?: boolean
   hideManualActions?: boolean
   showPersistedUploads?: boolean
+  syncActivity?: boolean
 }) {
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
@@ -492,9 +495,10 @@ export default function AdminUploadsClient({
           isDeleting,
           setIsDeleting,
         }} />
-        : <div className="text-sm text-dim">
+        : !syncActivity && <div className="text-sm text-dim">
           No uploads waiting.
         </div>}
+      {syncActivity && <UploadActivityList enabled localIds={visibleUploadStatuses.flatMap(item => item.clientUploadId ? [item.clientUploadId] : [])} />}
     </div>
   );
 }

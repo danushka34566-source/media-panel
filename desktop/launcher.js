@@ -112,9 +112,9 @@ function queueRow(job) {
   const actions = element('div', 'queue-actions');
   actions.append(element('span', 'badge', queueStatus(job)));
   if (job.editable) actions.append(queueButton(job, job.mediaId ? 'Edit media' : 'Edit details', async id => { await api.editUpload(id); return api.uploads(); }));
-  if (job.status === 'Paused') actions.append(queueButton(job, 'Retry', api.retryUpload, true));
-  if (job.status === 'Awaiting registration') actions.append(queueButton(job, 'Register', api.registerUpload, true));
-  if (['Queued', 'Paused', 'Awaiting registration', 'Published', 'Sent to video processor'].includes(job.status)) {
+  if (job.local !== false && job.status === 'Paused') actions.append(queueButton(job, 'Retry', api.retryUpload, true));
+  if (job.local !== false && job.status === 'Awaiting registration') actions.append(queueButton(job, 'Register', api.registerUpload, true));
+  if ((job.local !== false && ['Queued', 'Paused', 'Awaiting registration', 'Published', 'Sent to video processor'].includes(job.status)) || (job.local === false && job.mediaId)) {
     actions.append(queueButton(job, job.mediaId ? 'Clear' : 'Cancel', api.removeUpload));
   }
   row.append(fileIcon, file, actions);
@@ -126,7 +126,7 @@ function updateQueueRow(job) {
   const old = previous?.job;
   if (!old || old.name !== job.name || old.panel !== job.panel ||
       old.status !== job.status || old.error !== job.error ||
-      old.editable !== job.editable || old.processorStatus !== job.processorStatus || Boolean(old.mediaId) !== Boolean(job.mediaId)) {
+      old.local !== job.local || old.editable !== job.editable || old.processorStatus !== job.processorStatus || old.mediaId !== job.mediaId) {
     const row = queueRow(job);
     previous?.row.replaceWith(row);
     queueRows.set(job.id, { job, row });

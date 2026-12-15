@@ -7,6 +7,7 @@ import {
   HAS_CLOUDFLARE_R2_STORAGE,
 } from '@/app/config';
 import { driveCreatePresignedUpload, driveFinalizeUpload } from '@/platforms/storage/drive-gateway';
+import { baseUrlForStorage } from '@/platforms/storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   cloudflareR2Client,
@@ -51,11 +52,14 @@ export async function GET(
 
   try {
     const signedUrl = await createSignedUrlForKey(key);
+    const objectKey = CURRENT_STORAGE === 'drive' ? key.split('/').map(encodeURIComponent).join('/') : key;
+    const objectBase = baseUrlForStorage(CURRENT_STORAGE);
     return new NextResponse(signedUrl, {
       status: 200,
       headers: {
         'content-type': 'text/plain; charset=utf-8',
         'cache-control': 'no-store',
+        ...(objectBase && { 'x-upload-url': `${objectBase}/${objectKey}` }),
       },
     });
   } catch (error) {

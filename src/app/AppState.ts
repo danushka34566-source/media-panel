@@ -53,6 +53,7 @@ export type AppStateContextType = {
   retryAuthCheck?: () => void
   needsLoginVerification?: boolean
   userEmail?: string
+  userId?: string
   userEmailEager?: string
   favoritesPreloadEmail?: string
   userName?: string

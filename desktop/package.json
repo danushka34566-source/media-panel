@@ -1,7 +1,7 @@
 {
     "name": "nileframe-desktop",
     "productName": "Nileframe",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "private": true,
     "description": "Windows launcher for connected Media Panel installations",
     "author": {

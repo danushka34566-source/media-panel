@@ -429,6 +429,7 @@ export default function AppStateProvider({
         needsLoginVerification,
         userEmail,
         userEmailEager,
+        userId: userRole ? auth?.user?.id : undefined,
         userName,
         userProfileImageUrl,
         setUserEmail,

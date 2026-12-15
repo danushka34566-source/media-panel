@@ -272,7 +272,7 @@ export const uploadFromClientViaPresignedUrl = async (
     throw new Error(errorBody || 'Upload failed. Check storage credentials or CORS configuration.');
   }
 
-  return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
+  return presignResponse.headers.get('x-upload-url') || `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
 };
 
 export const uploadFileFromClient = async (

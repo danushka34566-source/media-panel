@@ -395,7 +395,7 @@ function createQueue({ app, safeStorage, currentSubject, publish, requestPanel, 
     if (changed) await save();
   }
 
-  return { restore, snapshot, editor, consumeAutoEdit, attach, isAttached, enqueue, retry, registerNow, remove, detach, reconcile, refreshProcessing };
+  return { restore, snapshot, editor, consumeAutoEdit, attach, isAttached, connections: () => [...connections.values()].filter(isAttached), enqueue, retry, registerNow, remove, detach, reconcile, refreshProcessing };
 }
 
 module.exports = { createQueue };

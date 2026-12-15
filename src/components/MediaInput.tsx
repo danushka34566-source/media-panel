@@ -14,10 +14,10 @@ import ProgressButton from './primitives/ProgressButton';
 import { useAppState } from '@/app/AppState';
 import { useAppText } from '@/i18n/state/client';
 
-const createClientUploadId = (index: number, fileName: string) =>
+const createClientUploadId = (index: number) =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
-    : `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}-${fileName}`;
+    : `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`;
 
 const MAX_CONCURRENT_BLOB_PREPARATION = 3;
 
@@ -146,7 +146,7 @@ export default function MediaInput({
               const { files } = e.currentTarget;
               if (files && files.length > 0) {
                 const selectedFiles = Array.from(files).map((file, index) => {
-                  const id = createClientUploadId(index, file.name);
+                  const id = createClientUploadId(index);
                   return {
                     id,
                     file,

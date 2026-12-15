@@ -6,12 +6,14 @@ import { useAppState } from '@/app/AppState';
 import { Button } from '@/components/ui/button';
 import type { DesktopUploadState } from '@/access/uploads/desktop';
 import { aggregateUploadProgress, type ProgressItem } from './upload-progress';
+import { useReportUploadActivity } from '@/access/uploads/use-upload-activity';
 
 export default function UploadProgress() {
+  useReportUploadActivity();
   const { uploadState, setUploadState, canUpload } = useAppState();
   const router = useRouter();
   const [native, setNative] = useState<DesktopUploadState>();
-  const [now, setNow] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     window.nileframeNavigateEditor = path => {
       if (!/^\/admin\/(uploads\/[0-9a-f-]{36}(?:\?autoEdit=1)?|media\/[A-Za-z0-9_-]{1,64}\/edit)$/.test(path)) return false;
@@ -43,7 +45,7 @@ export default function UploadProgress() {
     active: ['Queued','Preparing','Transferring','Registering'].includes(item.status),
     attention: ['Paused','Awaiting registration'].includes(item.status),
   }));
-  const state = aggregateUploadProgress([...browser,...desktop], now || Date.now());
+  const state = aggregateUploadProgress([...browser,...desktop], now);
   useEffect(() => {
     if (!state.visible) return;
     const interval = setInterval(() => setNow(Date.now()), 1000);
