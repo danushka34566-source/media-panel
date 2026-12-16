@@ -17,8 +17,7 @@ export const generateAppTextState = (i18n: I18N) => {
         i18n.category.cameraShare.replace('{{camera}}', camera),
       taggedPhrase: (tag: string) =>
         i18n.category.taggedPhrase.replace('{{tag}}', tag),
-      recipeShare: (recipe: string) =>
-        i18n.category.recipeShare.replace('{{recipe}}', recipe),
+
       filmShare: (film: string) =>
         i18n.category.filmShare.replace('{{film}}', film),
       focalLengthTitle: (focal: string) =>

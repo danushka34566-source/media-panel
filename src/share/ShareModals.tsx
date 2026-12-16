@@ -6,7 +6,7 @@ import CameraShareModal from '@/camera/CameraShareModal';
 import FilmShareModal from '@/film/FilmShareModal';
 import FocalLengthShareModal from '@/focal/FocalLengthShareModal';
 import { useAppState } from '@/app/AppState';
-import RecipeShareModal from '@/recipe/RecipeShareModal';
+
 import LensShareModal from '@/lens/LensShareModal';
 import YearShareModal from '@/year/YearShareModal';
 import RecentsShareModal from '@/recents/RecentsShareModal';
@@ -26,7 +26,7 @@ export default function ShareModals() {
     lens,
     album,
     tag,
-    recipe,
+
     film,
     focal,
   } = shareModalProps;
@@ -40,7 +40,7 @@ export default function ShareModals() {
       lens,
       album,
       tag,
-      recipe,
+
       film,
       focal,
     }} />;
@@ -60,8 +60,6 @@ export default function ShareModals() {
       return <TagShareModal {...{ tag, ...attributes }} />;
     } else if (film) {
       return <FilmShareModal {...{ film, ...attributes }} />;
-    } else if (recipe) {
-      return <RecipeShareModal {...{ recipe, ...attributes }} />;
     } else if (focal !== undefined) {
       return <FocalLengthShareModal {...{ focal, ...attributes }} />;
     }

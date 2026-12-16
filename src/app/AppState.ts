@@ -13,7 +13,7 @@ import { ShareModalProps } from '@/share';
 import { InsightsIndicatorStatus } from '@/admin/insights';
 import { INITIAL_UPLOAD_STATE, UploadState } from '@/admin/upload';
 import { AdminData } from '@/admin/actions';
-import { RecipeProps } from '@/recipe';
+
 import { SWRKey } from '@/swr';
 import type { VideoPreviewMode } from '@/auth/users';
 import type { UserRole } from '@/auth/users';
@@ -44,8 +44,8 @@ export type AppStateContextType = {
   setIsCommandKOpen?: Dispatch<SetStateAction<boolean>>
   shareModalProps?: ShareModalProps
   setShareModalProps?: Dispatch<SetStateAction<ShareModalProps | undefined>>
-  recipeModalProps?: RecipeProps
-  setRecipeModalProps?: Dispatch<SetStateAction<RecipeProps | undefined>>
+
+
   confirmDialog?: (options: string | ConfirmDialogOptions) => Promise<boolean>
   // AUTH
   isAccountIdentityPending?: boolean
@@ -90,22 +90,20 @@ export type AppStateContextType = {
   resetUploadState?: () => void
   // DEBUG
   areAdminDebugToolsEnabled?: boolean
-  isGridHighDensity?: boolean
-  setIsGridHighDensity?: Dispatch<SetStateAction<boolean>>
   isWideGrid?: boolean
   setIsWideGrid?: Dispatch<SetStateAction<boolean>>
   areZoomControlsShown?: boolean
   setAreZoomControlsShown?: Dispatch<SetStateAction<boolean>>
-  areMediaMatted?: boolean
-  setAreMediaMatted?: Dispatch<SetStateAction<boolean>>
+
+
   shouldDebugImageFallbacks?: boolean
   setShouldDebugImageFallbacks?: Dispatch<SetStateAction<boolean>>
   shouldShowBaselineGrid?: boolean
   setShouldShowBaselineGrid?: Dispatch<SetStateAction<boolean>>
   shouldDebugInsights?: boolean
   setShouldDebugInsights?: Dispatch<SetStateAction<boolean>>
-  shouldDebugRecipeOverlays?: boolean
-  setShouldDebugRecipeOverlays?: Dispatch<SetStateAction<boolean>>
+
+
 } & Partial<AdminData>
 
 export const AppStateContext = createContext<AppStateContextType>({
@@ -115,8 +113,8 @@ export const AppStateContext = createContext<AppStateContextType>({
 export const useAppState = () => use(AppStateContext);
 
 export type AppMediaState = Pick<AppStateContextType,
-  'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' | 'isGridHighDensity' |
-  'isWideGrid' | 'areZoomControlsShown' | 'areMediaMatted' | 'shouldDebugRecipeOverlays' |
+  'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' |
+  'isWideGrid' | 'areZoomControlsShown'  |
   'isUserSignedIn' | 'userEmail' | 'favoritesPreloadEmail' | 'setNextMediaAnimation' |
   'setShouldRespondToKeyboardCommands' | 'setShareModalProps'>;
 

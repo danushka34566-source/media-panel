@@ -14,7 +14,7 @@ import ProgressButton from '@/components/primitives/ProgressButton';
 import ErrorNote from '@/components/ErrorNote';
 import {
   getMediaBatchUpdateStatusText,
-  isMediaOnlyMissingColorData,
+
 } from '@/media/update';
 import IconBroom from '@/components/icons/IconBroom';
 import { useAppText } from '@/i18n/state/client';
@@ -24,10 +24,10 @@ const SYNC_BATCH_SIZE_MAX = 3;
 
 export default function AdminMediaUpdateClient({
   photos,
-  hasAiTextGeneration,
+
 }: {
   photos: Media[]
-  hasAiTextGeneration: boolean
+
 }) {
   // Use refs for non-reactive while loop state
   const photoIdsToSync = useRef(photos.map(photo => photo.id));
@@ -92,9 +92,7 @@ export default function AdminMediaUpdateClient({
             setMediaIdsSyncing(photoIds);
             await syncMediaItemsAction(photoIds.map(id => ({
               photoId: id,
-              onlySyncColorData: isMediaOnlyMissingColorData(
-                photos.find(photo => photo.id === id),
-              ),
+
             })))
               .then(() => {
                 photoIdsToSync.current = photoIdsToSync.current.filter(
@@ -159,7 +157,7 @@ export default function AdminMediaUpdateClient({
           <AdminMediaTable
             photos={photos}
             photoIdsSyncing={photoIdsSyncing}
-            hasAiTextGeneration={hasAiTextGeneration}
+
             canEdit={false}
             canDelete={false}
             dateType="updatedAt"

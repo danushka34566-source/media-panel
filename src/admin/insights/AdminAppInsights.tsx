@@ -6,7 +6,7 @@ import {
   getUniqueFocalLengths,
   getUniqueLenses,
   getUniquePerformersWithMeta,
-  getUniqueRecipes,
+
   getUniqueStudiosWithMeta,
   getUniqueTags,
   getUniqueYears,
@@ -37,7 +37,7 @@ export default async function AdminAppInsights() {
     studios,
     performers,
     tags,
-    recipes,
+
     films,
     focalLengths,
     years,
@@ -57,7 +57,6 @@ export default async function AdminAppInsights() {
     getUniqueStudiosWithMeta(),
     getUniquePerformersWithMeta(),
     getUniqueTags(),
-    getUniqueRecipes(),
     getUniqueFilms(),
     getUniqueFocalLengths(),
     getUniqueYears(),
@@ -89,7 +88,7 @@ export default async function AdminAppInsights() {
         studiosCount: studios.length,
         performersCount: performers.length,
         tagsCount: tags.length,
-        recipesCount: recipes.length,
+
         filmsCount: films.length,
         focalLengthsCount: focalLengths.length,
         yearsCount: years.length,

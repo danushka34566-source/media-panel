@@ -2,7 +2,6 @@ import MediaCategoryPage from '../app/category/[category]/[photoId]/page';
 import MediaCameraPage from '../app/shot-on/[make]/[model]/[photoId]/page';
 import MediaLensPage from '../app/lens/[make]/[model]/[photoId]/page';
 import MediaFilmPage from '../app/film/[film]/[photoId]/page';
-import MediaRecipePage from '../app/recipe/[recipe]/[photoId]/page';
 import { getMediaDetailPrimary, getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { getCollectionDetailPrimary } from '@/media/collection-media-detail';
 import { getStringEntityDetailPrimary, getStringEntityMediaNearIdCached } from '@/media/stringEntityPage';
@@ -130,8 +129,7 @@ it('keeps public media out of the private detail and hidden media out of public 
 
 it.each([
   [{ film: 'sample' }, () => MediaFilmPage({ params: Promise.resolve({ photoId: 'selected', film: 'sample' }) })],
-  [{ recipe: 'sample' }, () => MediaRecipePage({ params: Promise.resolve({ photoId: 'selected', recipe: 'sample' }) })],
-] as const)('keeps the full neighboring records for the recipe overlay in %j', async (category, openPage) => {
+] as const)('keeps the full neighboring records for the film collection in %j', async (category, openPage) => {
   jest.mocked(getMediaDetailPrimary).mockResolvedValueOnce(photo);
   jest.mocked(getMediaNearIdCached).mockResolvedValueOnce(validMedia);
   loadMetadata.mockResolvedValueOnce({ count: 25, dateRange: undefined });

@@ -44,10 +44,7 @@ export default function useCategoryCounts(needsCount: boolean) {
     return tagCounts[tag];
   }, [categoriesWithCounts]);
 
-  const getRecipeCount = useCallback((recipe: string) => {
-    const recipeCounts = categoriesWithCounts?.recipes ?? {};
-    return recipeCounts[recipe];
-  }, [categoriesWithCounts]);
+
 
   const getFilmCount = useCallback((film: string) => {
     const filmCounts = categoriesWithCounts?.films ?? {};
@@ -66,7 +63,7 @@ export default function useCategoryCounts(needsCount: boolean) {
     getLensCount,
     getAlbumCount,
     getTagCount,
-    getRecipeCount,
+
     getFilmCount,
     getFocalLengthCount,
   };

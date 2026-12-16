@@ -22,7 +22,7 @@ import { memo, useCallback, useEffect, useRef, useState, type RefObject } from '
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
-import MediaColors from './color/MediaColors';
+
 import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
@@ -317,7 +317,7 @@ function MediaMedium({
   className,
   onVisible,
   onNavigateStart,
-  debugColor,
+
   enableVideoPreview,
   initiallyLoadPreviewImage = false,
   deferOffscreenMedia = false,
@@ -350,7 +350,7 @@ function MediaMedium({
   className?: string
   onVisible?: () => void
   onNavigateStart?: () => void
-  debugColor?: boolean
+
   initiallyLoadPreviewImage?: boolean
   deferOffscreenMedia?: boolean
   observeMediaPreload?: boolean
@@ -478,16 +478,7 @@ function MediaMedium({
             )}>
               <Spinner size={20} color="text" />
             </div>}
-          {debugColor && photo.colorData &&
-            <div className={clsx(
-              'absolute inset-2 z-10',
-              'opacity-0 group-hover:opacity-100 transition-opacity',
-            )}>
-              <MediaColors
-                className="justify-end"
-                colorData={photo.colorData}
-              />
-            </div>}
+
           {shouldRenderMedia && (isVideo
             ? <VideoCard
               photo={photo}
@@ -512,27 +503,27 @@ function MediaMedium({
               }}
             />
             : <ImageMedium
-                key={photo.url}
-                src={photo.url}
-                sizes={imageSizes}
-                aspectRatio={photo.aspectRatio}
-                blurDataURL={photo.blurData}
-                blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-                revealBeforeHydration
-                placeholderOnly={!canRequestPoster}
-                cancelOnUnmount
-                recoverVisibleImage={(isVisible || visibleInQueue) && !pauseBackgroundPosters}
-                onImageUnavailable={onPosterError}
-                className="flex object-cover w-full h-full"
-                classNameImage="object-cover w-full h-full"
-                alt={altTextForMedia(photo)}
-                priority={priority}
-                loading={visibleInQueue || eagerPreviewImage ? 'eager' : 'lazy'}
-                fetchPriority={fetchPriority}
-                onImageReady={onPosterSettled}
-                onError={onPosterError}
-                showLoadingIndicator
-              />)}
+              key={photo.url}
+              src={photo.url}
+              sizes={imageSizes}
+              aspectRatio={photo.aspectRatio}
+              blurDataURL={photo.blurData}
+              blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+              revealBeforeHydration
+              placeholderOnly={!canRequestPoster}
+              cancelOnUnmount
+              recoverVisibleImage={(isVisible || visibleInQueue) && !pauseBackgroundPosters}
+              onImageUnavailable={onPosterError}
+              className="flex object-cover w-full h-full"
+              classNameImage="object-cover w-full h-full"
+              alt={altTextForMedia(photo)}
+              priority={priority}
+              loading={visibleInQueue || eagerPreviewImage ? 'eager' : 'lazy'}
+              fetchPriority={fetchPriority}
+              onImageReady={onPosterSettled}
+              onError={onPosterError}
+              showLoadingIndicator
+            />)}
         </div>}
     </LinkWithStatus>
   );

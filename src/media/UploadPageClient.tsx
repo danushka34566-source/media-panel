@@ -9,9 +9,9 @@ import {
 import MediaForm from './form/MediaForm';
 import { Tags } from '@/tag';
 import useMediaFormParent from './form/useMediaFormParent';
-import AiButton from './ai/AiButton';
+
 import { useMemo } from 'react';
-import { Recipes } from '@/recipe';
+
 import { Films } from '@/film';
 import { Albums } from '@/album';
 
@@ -21,35 +21,32 @@ export default function UploadPageClient({
   albums,
   uniqueTags,
   uniqueCategories,
-  uniqueRecipes,
+
   uniqueFilms,
-  hasAiTextGeneration,
-  imageThumbnailBase64,
-  shouldStripGpsData,
+
+
+
 }: {
   blobId?: string
   formDataFromExif: Partial<MediaFormData>
   albums: Albums
   uniqueTags: Tags
   uniqueCategories: { category: string, count: number, lastModified: Date }[]
-  uniqueRecipes: Recipes
+
   uniqueFilms: Films
-  hasAiTextGeneration?: boolean
-  imageThumbnailBase64?: string
-  shouldStripGpsData?: boolean
+
+
+
 }) {
   const {
     pending,
     setIsPending,
     updatedTitle,
     setUpdatedTitle,
-    shouldConfirmAiTextGeneration,
-    setShouldConfirmAiTextGeneration,
-    aiContent,
-  } = useMediaFormParent({
-    photoForm: formDataFromExif,
-    imageThumbnailBase64,
-  });
+
+
+
+  } = useMediaFormParent();
 
   const initialMediaForm = useMemo(() => ({
     ...formDataFromExif,
@@ -65,12 +62,7 @@ export default function UploadPageClient({
         ? updatedTitle
         : blobId}
       breadcrumbEllipsis
-      accessory={hasAiTextGeneration &&
-        <AiButton {...{
-          aiContent,
-          shouldConfirm: shouldConfirmAiTextGeneration,
-          tooltip: 'Generate AI text for all fields',
-        }} />}
+
       isLoading={pending}
     >
       <MediaForm
@@ -78,13 +70,13 @@ export default function UploadPageClient({
         albums={albums}
         uniqueTags={uniqueTags}
         uniqueCategories={uniqueCategories}
-        uniqueRecipes={uniqueRecipes}
+
         uniqueFilms={uniqueFilms}
-        aiContent={hasAiTextGeneration ? aiContent : undefined}
-        shouldStripGpsData={shouldStripGpsData}
+
+
         onTitleChange={setUpdatedTitle}
         onFormStatusChange={setIsPending}
-        onFormDataChange={setShouldConfirmAiTextGeneration}
+
       />
     </AdminChildPage>
   );

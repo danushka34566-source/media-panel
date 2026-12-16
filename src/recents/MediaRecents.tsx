@@ -1,4 +1,5 @@
 'use client';
+import { useGroups } from '@/groups/GroupProvider';
 
 import { PREFIX_RECENTS } from '@/app/path';
 import EntityLink, { EntityLinkExternalProps } from
@@ -10,10 +11,11 @@ import useCategoryCounts from '@/category/useCategoryCounts';
 export default function MediaRecents(props: EntityLinkExternalProps) {
   const appText = useAppText();
   const { recentsCount } = useCategoryCounts(props.hoverCount == null);
+  const { label } = useGroups();
   return (
     <EntityLink
       {...props}
-      label={appText.category.recentPlural}
+      label={label('recents', appText.category.recentPlural)}
       path={PREFIX_RECENTS}
       hoverQueryOptions={{ recent: true }}
       icon={<IconRecents size={16} />}

@@ -4,7 +4,7 @@ export type AdminBatchSetType =
   | 'studio'
   | 'performer'
   | 'contentType'
-  | 'recipe'
+
   | 'film'
   | 'camera'
   | 'lens'

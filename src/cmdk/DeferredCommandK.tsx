@@ -17,13 +17,14 @@ const EMPTY_COMMAND_K_DATA: CommandKData = {
   lenses: [],
   albums: [],
   tags: [],
-  recipes: [],
+
   films: [],
   focalLengths: [],
   categories: [],
   studios: [],
   performers: [],
   contentTypes: [],
+  extraGroups: [],
   footer: '',
 };
 const COMMAND_METADATA_WARMUP_DELAY_MS = 1200;

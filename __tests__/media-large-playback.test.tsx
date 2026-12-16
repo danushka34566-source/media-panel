@@ -1,15 +1,13 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
-import useRecipeOverlay from '@/recipe/useRecipeOverlay';
 import { getRecentGridPoster, rememberGridPoster } from '@/media/recent-grid-posters';
 import { useDetailPreviewSuspended } from '@/media/detail-video-playback';
 import { VideoPlaybackManager } from '@/utility/VideoPlaybackManager';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
-let mockAreMediaMatted = false;
 const mockRouter = { prefetch: jest.fn(), push: jest.fn() };
 
 jest.mock('next/navigation', () => ({
@@ -27,7 +25,7 @@ jest.mock('../src/app/AppState', () => ({
   }),
   useAppMediaState: () => ({
     videoPreviewMode: mockVideoPreviewMode,
-    areMediaMatted: mockAreMediaMatted,
+
   }),
 }));
 jest.mock('../src/admin/AdminMediaMenu', () =>
@@ -63,39 +61,7 @@ const photo = {
   performers: [],
 } as unknown as Media;
 
-it('only listens for outside clicks while the Full card recipe overlay is open', () => {
-  const add = jest.spyOn(document, 'addEventListener');
-  const remove = jest.spyOn(document, 'removeEventListener');
-  const overlay = document.createElement('div');
-  const measure = jest.spyOn(overlay, 'getBoundingClientRect');
-  const trigger = document.createElement('button');
-  document.body.append(overlay, trigger);
-  const ref = { current: overlay };
-  const refTriggers = [{ current: trigger }];
-  const view = renderHook(() => useRecipeOverlay({ ref, refTriggers }));
-  try {
-    expect(add.mock.calls.filter(([event]) => event === 'mousedown')).toHaveLength(0);
-    expect(measure).not.toHaveBeenCalled();
-    act(() => view.result.current.showRecipeOverlay());
-    expect(measure).toHaveBeenCalledTimes(1);
-    const [listener] = add.mock.calls.filter(([event]) => event === 'mousedown');
-    expect(listener).toBeDefined();
 
-    fireEvent.mouseDown(trigger);
-    fireEvent.mouseDown(overlay);
-    expect(view.result.current.isShowingRecipeOverlay).toBe(true);
-    fireEvent.mouseDown(document.body);
-    expect(view.result.current.isShowingRecipeOverlay).toBe(false);
-    expect(remove).toHaveBeenCalledWith(...listener);
-    expect(measure).toHaveBeenCalledTimes(1);
-  } finally {
-    view.unmount();
-    overlay.remove();
-    trigger.remove();
-    add.mockRestore();
-    remove.mockRestore();
-  }
-});
 
 it('keeps the full player subtree out of unrelated AppState renders', () => {
   const readAspect = jest.fn(() => photo.aspectRatio);
@@ -109,13 +75,9 @@ it('keeps the full player subtree out of unrelated AppState renders', () => {
     view.rerender(card());
     expect(readAspect).not.toHaveBeenCalled();
 
-    mockAreMediaMatted = true;
-    view.rerender(card());
-    expect(readAspect).toHaveBeenCalled();
   } finally {
     view.unmount();
     mockIsCommandKOpen = false;
-    mockAreMediaMatted = false;
   }
 });
 

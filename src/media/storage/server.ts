@@ -5,11 +5,10 @@ import {
   moveFile,
   putFile,
   sanitizeStorageFileNameBase,
-  deleteFilesWithPrefix,
   getCurrentStorageUrlsForPrefix,
   generateMediaStorageId,
 } from '@/platforms/storage';
-import { removeGpsData, resizeImageToBytes } from '../server';
+import { resizeImageToBytes } from '../server';
 import {
   getOptimizedMediaFileMeta,
 } from '.';
@@ -189,7 +188,7 @@ type VideoMetadata = {
 type ConvertUploadToMediaArgs = {
   uploadUrl: string
   fileBytes?: ArrayBuffer
-  shouldStripGpsData?: boolean
+
   shouldDeleteOrigin?: boolean
   mediaType?: MediaType
   originalFileName?: string
@@ -328,7 +327,7 @@ const buildMediaBaseWithId = (sourceBase?: string) => {
 const convertUploadToMediaInternal = async ({
   uploadUrl,
   fileBytes: providedFileBytes,
-  shouldStripGpsData,
+
   shouldDeleteOrigin = true,
   mediaType: explicitMediaType,
   originalFileName,
@@ -488,12 +487,12 @@ const convertUploadToMediaInternal = async ({
         const staleFiles =
           await getCurrentStorageUrlsForPrefix(prefix).catch(() => []);
         const filesToDelete = staleFiles.filter(item => {
-            const { fileNameBase } = getFileNamePartsFromStorageUrl(item.url);
-            return (
-              fileNameBase === prefix ||
+          const { fileNameBase } = getFileNamePartsFromStorageUrl(item.url);
+          return (
+            fileNameBase === prefix ||
               fileNameBase.startsWith(`${prefix}-`)
-            );
-          });
+          );
+        });
         await mapWithConcurrency(
           filesToDelete,
           4,
@@ -615,30 +614,16 @@ const convertUploadToMediaInternal = async ({
     };
   }
 
-  let destinationUrl: string;
-  if (shouldStripGpsData) {
-    const fileWithoutGps = await removeGpsData(fileBytes as ArrayBuffer);
-    destinationUrl = await withRetry(
-      () => putFile(fileWithoutGps, fileName),
-      { label: `store stripped photo ${fileName}` },
-    );
-    if (shouldDeleteOrigin || shouldRenameUniqueStorageObject) {
-      await withRetry(
-        () => deleteFile(uploadUrl),
-        { label: `cleanup original upload ${fileName}`, attempts: 2 },
-      ).catch(() => undefined);
-    }
-  } else {
-    if (overwriteTarget?.url && overwriteTarget.url !== uploadUrl) {
-      await deleteFile(overwriteTarget.url).catch(() => undefined);
-    }
-    destinationUrl = isUploadAlreadyAtDestination
-      ? uploadUrl
-      : await withRetry(
-        transferUploadToDestination,
-        { label: `transfer photo upload ${fileName}` },
-      );
+  if (overwriteTarget?.url && overwriteTarget.url !== uploadUrl) {
+    await deleteFile(overwriteTarget.url).catch(() => undefined);
   }
+  // Keep original bytes; preview generation writes separate storage objects.
+  const destinationUrl = isUploadAlreadyAtDestination
+    ? uploadUrl
+    : await withRetry(
+      transferUploadToDestination,
+      { label: `transfer photo upload ${fileName}` },
+    );
   assertUniqueDestination(destinationUrl);
   await renameExistingSidecars();
   const url = await storeOptimizedMedia(destinationUrl, fileBytes as ArrayBuffer);
@@ -648,8 +633,6 @@ const convertUploadToMediaInternal = async ({
     mediaType,
     transcodeStatus: 'ready',
   };
-
-
 };
 
 export const convertUploadToMedia = async (

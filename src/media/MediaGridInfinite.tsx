@@ -39,7 +39,7 @@ export default function MediaGridInfinite({
   initialShuffleAfterId,
   sortBy,
   shuffleSeed,
-  sortWithPriority,
+
   excludeFromFeeds,
   query,
   ...categories
@@ -50,7 +50,7 @@ export default function MediaGridInfinite({
   initialShuffleAfterId?: string
   sortBy?: SortBy
   shuffleSeed?: string
-  sortWithPriority?: boolean
+
   excludeFromFeeds?: boolean
   query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos' | 'photoLayoutGroups'>) {
@@ -78,7 +78,7 @@ export default function MediaGridInfinite({
       startImmediately
       sortBy={sortBy}
       shuffleSeed={shuffleSeed}
-      sortWithPriority={sortWithPriority}
+
       excludeFromFeeds={excludeFromFeeds}
       query={query}
       // Mobile users can cross several rows in one swipe. Start the next

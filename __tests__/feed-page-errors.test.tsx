@@ -51,13 +51,13 @@ jest.mock('../src/i18n/state/server', () => ({ getAppText: jest.fn() }));
 jest.mock('../src/media/sort/preference', () => ({
   getEffectiveMediaSortOptions: jest.fn(async () => ({
     sortBy: 'takenAt',
-    sortWithPriority: false,
+
   })),
 }));
 jest.mock('../src/media/sort/path', () => ({
   getSortOptionsFromParams: async () => ({
     sortBy: 'takenAt',
-    sortWithPriority: false,
+
   }),
 }));
 
@@ -104,7 +104,7 @@ it.each([
   [FullPage, getMediaPageCached],
 ] as const)('renders the account’s chosen order directly on a bare feed', async (route, read) => {
   jest.mocked(getEffectiveMediaSortOptions).mockResolvedValueOnce({
-    sortBy: 'createdAtAsc', sortWithPriority: false,
+    sortBy: 'createdAtAsc',
   });
   jest.mocked(read).mockResolvedValueOnce({ photos: [{ id: 'first' } as Media], hasMore: true });
   const view = await route(serverProps);

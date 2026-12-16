@@ -1,6 +1,9 @@
 import { GET } from '../app/api/media/grid-page/route';
 import { type NextRequest } from 'next/server';
 import { getGridMetadataPageCached, getMediaPageCached } from '@/media/cache';
+import { getGroupCatalog } from '@/groups/server';
+
+jest.mock('../src/groups/server', () => ({ getGroupCatalog: jest.fn() }));
 
 jest.mock('next/server', () => ({
   NextResponse: { json: (body: unknown, init: ResponseInit) => new Response(JSON.stringify(body), init) },
@@ -49,4 +52,26 @@ it.each([
   expect(response.headers.get('Content-Encoding')).toBeNull();
   expect(response.headers.get('Vary')).toBe('Accept-Encoding');
   expect(await response.json()).toEqual(page);
+});
+
+it('uses the saved custom-group scope for subsequent grid pages', async () => {
+  jest.mocked(getGroupCatalog).mockResolvedValueOnce({ revision: 1, groups: [{ id: 'custom-project', slug: 'projects',
+    label: 'Projects', source: 'custom', scope: 'photo', enabled: true, removed: false }] });
+  const req = request('grid', 48);
+  const options = JSON.parse(req.nextUrl.searchParams.get('page')!);
+  options.group = { id: 'custom-project', value: 'Travel', scope: 'both' };
+  req.nextUrl.searchParams.set('page', JSON.stringify(options));
+  expect((await GET(req)).status).toBe(200);
+  expect(getGridMetadataPageCached).toHaveBeenLastCalledWith(expect.objectContaining({
+    group: { id: 'custom-project', value: 'Travel', scope: 'photo' }, hidden: 'exclude',
+  }));
+});
+
+it('stops loading a group that has been disabled or removed', async () => {
+  jest.mocked(getGroupCatalog).mockResolvedValueOnce({ revision: 2, groups: [] });
+  const req = request('grid', 48);
+  const options = JSON.parse(req.nextUrl.searchParams.get('page')!);
+  options.group = { id: 'custom-project', value: 'Travel' };
+  req.nextUrl.searchParams.set('page', JSON.stringify(options));
+  expect((await GET(req)).status).toBe(404);
 });

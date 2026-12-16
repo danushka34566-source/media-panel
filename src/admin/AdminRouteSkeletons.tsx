@@ -103,9 +103,7 @@ export function AdminPerformersSkeleton() {
   return <TablePageSkeleton rows={10} />;
 }
 
-export function AdminRecipesSkeleton() {
-  return <TablePageSkeleton rows={8} />;
-}
+
 
 export function AdminStudiosSkeleton() {
   return <TablePageSkeleton rows={8} />;
@@ -305,19 +303,7 @@ export function AdminLibraryValueEditSkeleton() {
   </div>} />;
 }
 
-export function AdminRecipeEditSkeleton() {
-  return <AppGrid contentMain={<div className="space-y-5" aria-busy="true">
-    <div className="space-y-4">
-      <Skeleton className="h-10 w-full rounded-md" />
-      <Skeleton className="h-28 w-full rounded-md" />
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-        {Array.from({ length: 6 }, (_, index) =>
-          <Skeleton key={index} className="aspect-video w-full rounded-[3px]" />,
-        )}
-      </div>
-    </div>
-  </div>} />;
-}
+
 
 export function AdminMediaEditSkeleton() {
   return <AppGrid contentMain={<div className="space-y-5" aria-busy="true">

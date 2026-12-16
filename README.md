@@ -1,5 +1,8 @@
 # Media Panel
 
+See [Groups and processing configuration](docs/groups-configuration.md) for
+managing built-in/custom groups and the service setup dialogs.
+
 ### A private home for your photos and videos
 
 Media Panel is a self-hosted media library for people who want their own
@@ -435,16 +438,6 @@ unbounded number of database connections.
 
 Google's callback URL is `https://YOUR_DOMAIN/api/auth/callback/google`.
 
-### Optional services and AI
-
-| Variable | Purpose |
-| --- | --- |
-| `KV_URL`, `UPSTASH_REDIS_REST_URL` | Redis/rate-limit backends. |
-| `EXIF_KV_REST_API_URL`, `EXIF_KV_REST_API_TOKEN` | Optional EXIF KV compatibility. |
-| `OPENAI_SECRET_KEY`, `OPENAI_BASE_URL` | Optional AI provider. |
-| `AI_TEXT_AUTO_GENERATED_FIELDS` | AI fields, e.g. `title,tags,semantic`. |
-| `GOOGLE_PLACES_API_KEY` | Optional location lookup. |
-
 ### Media, sorting, display, and diagnostics
 
 In **Admin → Configuration → Performance**, use the four **Static
@@ -469,7 +462,7 @@ Legacy aliases remain supported for existing deployments:
 `NEXT_PUBLIC_SITE_DOMAIN`,
 `NEXT_PUBLIC_SITE_DESCRIPTION`, `NEXT_PUBLIC_SITE_TITLE`,
 `NEXT_PUBLIC_SITE_ABOUT`, `NEXT_PUBLIC_STATICALLY_OPTIMIZE_PAGES`,
-`NEXT_PUBLIC_STATICALLY_OPTIMIZE_OG_IMAGES`, `NEXT_PUBLIC_PRO_MODE`, and
+`NEXT_PUBLIC_STATICALLY_OPTIMIZE_OG_IMAGES`, and
 `NEXT_PUBLIC_HIDE_SOCIAL`.
 
 ## Admin panel configuration map
@@ -482,13 +475,12 @@ The configuration page is grouped by the setting's ownership:
 | Processing | Orchestrator connection, processor connection, queue limits, retries, leases, and recovery. |
 | Authentication | Site access, OAuth, email verification, and role behavior. |
 | Content | Media metadata, upload behavior, and content defaults. |
-| External Services | Optional location, Redis, email, and other integrations. |
-| AI Text | AI provider and automatic metadata generation. |
 | Performance | Static page and social-image generation switches stored in the database. |
+| Groups | Built-in/custom group names, order, visibility, scope, and value management. |
 | Categories | Public category visibility and category behavior. |
-| Sorting | Default and priority/color sort behavior. |
-| Display / Grid / Design | EXIF, grid density, themes, matting, and visual preferences. |
-| Settings | Privacy, downloads, feeds, and other site settings. |
+| Sorting | Default sort order and the sort control. |
+| Display / Grid / Design | EXIF, grid homepage, theme, and visual preferences. |
+| Settings | Downloads, feeds, and social settings. |
 | Scripts & Analytics | Optional page scripts and analytics settings. |
 | Internal | Debug-only controls; keep disabled in production. |
 

@@ -8,7 +8,7 @@ import {
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
   PATH_ADMIN_PROCESSING,
-  PATH_ADMIN_RECIPES,
+
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
 } from '@/app/path';
@@ -20,7 +20,7 @@ import { ComponentProps, useMemo } from 'react';
 import useIsKeyBeingPressed from '@/utility/useIsKeyBeingPressed';
 import IconMedia from '@/components/icons/IconMedia';
 import IconFolder from '@/components/icons/IconFolder';
-import IconRecipe from '@/components/icons/IconRecipe';
+
 import IconTag from '@/components/icons/IconTag';
 import { IoMdCheckboxOutline } from 'react-icons/io';
 import IconBroom from '@/components/icons/IconBroom';
@@ -48,7 +48,7 @@ export default function AdminAppMenu({
     albumsCount,
     categoriesCount,
     tagsCount,
-    recipesCount,
+
     canManageConfiguration,
   } = useAppState();
 
@@ -152,15 +152,6 @@ export default function AdminAppMenu({
       href: PATH_ADMIN_TAGS,
     });
     items.push({
-      label: appText.admin.manageRecipes,
-      annotation: recipesCount === undefined ? undefined : `${recipesCount}`,
-      icon: <IconRecipe
-        size={17}
-        className="translate-x-[-0.5px]"
-      />,
-      href: PATH_ADMIN_RECIPES,
-    });
-    items.push({
       label: isSelectingMedia
         ? appText.admin.selectMediaExit
         : appText.admin.selectMedia,
@@ -180,8 +171,8 @@ export default function AdminAppMenu({
     if (showAppInsightsLink || canManageConfiguration) {
       items.push({
         label: showAppInsightsLink
-        ? appText.admin.appInsights
-        : appText.admin.appConfig,
+          ? appText.admin.appInsights
+          : appText.admin.appConfig,
         icon: <AdminAppInfoIcon
           size="small"
           className="translate-x-[-0.5px]"
@@ -200,7 +191,6 @@ export default function AdminAppMenu({
     startSelectingMedia,
     stopSelectingMedia,
     photosCountNeedSync,
-    recipesCount,
     showAppInsightsLink,
     canManageConfiguration,
     albumsCount,

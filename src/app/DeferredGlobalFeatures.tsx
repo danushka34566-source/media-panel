@@ -8,14 +8,14 @@ import useOnPathChange from '@/utility/useOnPathChange';
 
 const GlobalMediaUpload = dynamic(() => import('@/media/GlobalMediaUpload'));
 const ShareModals = dynamic(() => import('@/share/ShareModals'));
-const RecipeModal = dynamic(() => import('@/recipe/RecipeModal'));
+
 
 export default function DeferredGlobalFeatures({
   onLastUpload,
 }: {
   onLastUpload: () => Promise<void>
 }) {
-  const { shareModalProps, setShareModalProps, recipeModalProps } = useAppState();
+  const { shareModalProps, setShareModalProps } = useAppState();
   const [isReady, setIsReady] = useState(false);
   // Clear a share request even when navigation happens before its code loads.
   useOnPathChange(useCallback(() => setShareModalProps?.(undefined), [setShareModalProps]));
@@ -47,6 +47,6 @@ export default function DeferredGlobalFeatures({
     <DeferredCommandK />
     {isReady && <GlobalMediaUpload shouldResize={false} onLastUpload={onLastUpload} />}
     {shareModalProps && <ShareModals />}
-    {recipeModalProps && <RecipeModal />}
+
   </>;
 }

@@ -16,7 +16,7 @@ export async function GET() {
     headers,
   ] = await Promise.all([
     getMediaCached({
-      sortWithPriority: true,
+
       limit: MAX_MEDIA_TO_SHOW_TEMPLATE,
     }).catch(() => []),
     getIBMPlexMono(),

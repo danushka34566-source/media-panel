@@ -25,9 +25,9 @@ export const TEXT: I18N = {
     taggedMedia: 'ট্যাগকৃত ছবি',
     taggedPhrase: '{{tag}} ট্যাগ দেওয়া ছবি',
     taggedFavs: 'পছন্দের ছবি',
-    recipe: 'রেসিপি',
-    recipePlural: 'রেসিপিসমূহ',
-    recipeShare: '{{recipe}} রেসিপি ছবিগুলো',
+
+
+
     film: 'ফিল্ম',
     filmPlural: 'ফিল্মসমূহ',
     filmShare: '{{film}} দিয়ে তোলা ছবিগুলো',
@@ -87,8 +87,8 @@ export const TEXT: I18N = {
   tooltip: {
     '35mm': '৩৫মিমি সমতুল্য',
     zoom: 'জুম ইন',
-    recipeInfo: 'রেসিপি তথ্য',
-    recipeCopy: 'রেসিপি কপি করুন',
+
+
     download: 'মূল ফাইল ডাউনলোড করুন',
     shareMedia: 'ছবি শেয়ার করুন',
     shareCopy: 'লিংক কপি করুন',
@@ -138,7 +138,7 @@ export const TEXT: I18N = {
     manageLenses: 'লেন্স ব্যবস্থাপনা করুন',
     manageAlbums: 'অ্যালবাম ব্যবস্থাপনা করুন',
     manageTags: 'ট্যাগ ব্যবস্থাপনা করুন',
-    manageRecipes: 'রেসিপি ব্যবস্থাপনা করুন',
+
     selectMedia: 'ছবি নির্বাচন করুন ...',
     selectMediaExit: 'নির্বাচন বন্ধ করুন',
     appInsights: 'অ্যাপ ইনসাইট',

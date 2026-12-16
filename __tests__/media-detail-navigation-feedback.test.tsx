@@ -27,7 +27,6 @@ it('restores navigation controls when a detail transition leaves the current pag
   jest.useFakeTimers();
   const view = render(<MediaPrevNextActions
     navigation={{ previous: { id: 'prev', href: '/prev' }, next: { id: 'next', href: '/next' } }}
-    hasAiTextGeneration={false}
   />);
   try {
     act(() => announceDetailNavigationStart('next'));

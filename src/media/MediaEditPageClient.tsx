@@ -9,11 +9,11 @@ import {
 } from './form';
 import MediaForm from './form/MediaForm';
 import { Tags } from '@/tag';
-import AiButton from './ai/AiButton';
+
 import useMediaFormParent from './form/useMediaFormParent';
 import ExifCaptureButton from '@/admin/ExifCaptureButton';
 import { useCallback, useEffect, useState } from 'react';
-import { Recipes } from '@/recipe';
+
 import { Films } from '@/film';
 import { StorageListResponse } from '@/platforms/storage';
 import { Albums } from '@/album';
@@ -30,10 +30,10 @@ export default function MediaEditPageClient({
   uniqueStudios,
   uniquePerformers,
   uniqueContentTypes,
-  uniqueRecipes,
+
   uniqueFilms,
-  hasAiTextGeneration,
-  imageThumbnailBase64,
+
+
   returnTo,
 }: {
   photo: Media
@@ -44,10 +44,10 @@ export default function MediaEditPageClient({
   uniqueStudios: string[]
   uniquePerformers: string[]
   uniqueContentTypes: string[]
-  uniqueRecipes: Recipes
+
   uniqueFilms: Films
-  hasAiTextGeneration: boolean
-  imageThumbnailBase64: string
+
+
   returnTo?: string
 }) {
   const photoForm = convertMediaToFormData(photo);
@@ -65,13 +65,10 @@ export default function MediaEditPageClient({
     setIsPending,
     updatedTitle,
     setUpdatedTitle,
-    shouldConfirmAiTextGeneration,
-    setShouldConfirmAiTextGeneration,
-    aiContent,
-  } = useMediaFormParent({
-    photoForm,
-    imageThumbnailBase64,
-  });
+
+
+
+  } = useMediaFormParent();
 
   const [updatedExifData, setUpdatedExifData] =
     useState<Partial<MediaFormData>>();
@@ -97,12 +94,7 @@ export default function MediaEditPageClient({
       breadcrumbEllipsis
       accessory={
         <div className="flex gap-2">
-          {hasAiTextGeneration &&
-            <AiButton {...{
-              aiContent,
-              shouldConfirm: shouldConfirmAiTextGeneration,
-              tooltip: 'Generate AI text for all fields',
-            }} />}
+
           {!isVideo &&
             <ExifCaptureButton
               photoUrl={photo.url}
@@ -124,12 +116,12 @@ export default function MediaEditPageClient({
         uniqueStudios={uniqueStudios}
         uniquePerformers={uniquePerformers}
         uniqueContentTypes={uniqueContentTypes}
-        uniqueRecipes={uniqueRecipes}
+
         uniqueFilms={uniqueFilms}
-        aiContent={hasAiTextGeneration ? aiContent : undefined}
+
         onTitleChange={setUpdatedTitle}
         onFormStatusChange={setIsPending}
-        onFormDataChange={setShouldConfirmAiTextGeneration}
+
       />
     </AdminChildPage>
   );

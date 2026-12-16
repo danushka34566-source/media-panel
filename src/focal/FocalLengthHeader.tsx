@@ -2,7 +2,6 @@ import { Media, MediaDateRangePostgres } from '@/media';
 import { descriptionForFocalLengthMedia } from '.';
 import MediaHeader from '@/media/MediaHeader';
 import MediaFocalLength from './MediaFocalLength';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function FocalLengthHeader({
@@ -41,7 +40,7 @@ export default async function FocalLengthHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton
     />
   );

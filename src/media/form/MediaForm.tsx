@@ -1,5 +1,9 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 'use client';
+
+import { useGroups } from '@/groups/GroupProvider';
+import CustomGroupFields from '@/groups/CustomGroupFields';
+/* eslint-disable react-hooks/set-state-in-effect */
+
 
 import {
   ComponentProps,
@@ -43,17 +47,17 @@ import { toastSuccess, toastWarning } from '@/toast';
 import { getDimensionsFromSize } from '@/utility/size';
 import ImageWithFallback from '@/components/image/ImageWithFallback';
 import { Tags, convertTagsForForm } from '@/tag';
-import { AiContent } from '../ai/useAiImageQueries';
-import AiButton from '../ai/AiButton';
-import Spinner from '@/components/Spinner';
+
+
+
 import usePreventNavigation from '@/utility/usePreventNavigation';
 import { useAppState } from '@/app/AppState';
 import UpdateBlurDataButton from '../UpdateBlurDataButton';
 import { BLUR_ENABLED, IS_PREVIEW } from '@/app/config';
 import ErrorNote from '@/components/ErrorNote';
-import { convertRecipesForForm, Recipes } from '@/recipe';
+
 import deepEqual from 'fast-deep-equal/es6/react';
-import ApplyRecipeTitleGloballyCheckbox from './ApplyRecipesGloballyCheckbox';
+
 import { convertFilmsForForm, Films } from '@/film';
 import { isMakeFujifilm } from '@/platforms/fujifilm';
 import MediaFilmIcon from '@/film/MediaFilmIcon';
@@ -62,8 +66,8 @@ import { useAppText } from '@/i18n/state/client';
 import IconAddUpload from '@/components/icons/IconAddUpload';
 import { didVisibilityChange } from '../visibility';
 import FieldsetVisibility from '../visibility/FieldsetVisibility';
-import MediaColors from '../color/MediaColors';
-import { generateColorDataFromString } from '../color/client';
+
+
 import { capitalize, parameterize } from '@/utility/string';
 import AnchorSections from '@/components/AnchorSections';
 import useIsVisible from '@/utility/useIsVisible';
@@ -218,10 +222,10 @@ export default function MediaForm({
   uniqueStudios = [],
   uniquePerformers = [],
   uniqueContentTypes = [],
-  uniqueRecipes,
+
   uniqueFilms,
-  aiContent,
-  shouldStripGpsData,
+
+
   onTitleChange,
   onFormDataChange,
   onFormStatusChange,
@@ -246,10 +250,10 @@ export default function MediaForm({
   uniqueStudios?: string[]
   uniquePerformers?: string[]
   uniqueContentTypes?: string[]
-  uniqueRecipes?: Recipes
+
   uniqueFilms?: Films
-  aiContent?: AiContent
-  shouldStripGpsData?: boolean
+
+
   onTitleChange?: (updatedTitle: string) => void
   onFormDataChange?: (formData: Partial<MediaFormData>) => void,
   onFormStatusChange?: (pending: boolean) => void
@@ -287,6 +291,7 @@ export default function MediaForm({
     useAppState();
 
   const appText = useAppText();
+  const { label: groupLabel } = useGroups();
   const [categoryOptions, setCategoryOptions] = useState<string[]>(
     uniqueCategories.map(({ category }) => category),
   );
@@ -463,8 +468,7 @@ export default function MediaForm({
 
   const canFormBeSubmitted =
     (Boolean(uploadDraft) || type === 'create' || formHasChanged) &&
-    isFormValid(formData) &&
-    !aiContent?.isLoading;
+    isFormValid(formData);
 
   const isVideoForm = (formData.mediaType || initialMediaForm.mediaType) === 'video';
   const isEditMode = formMode === 'edit';
@@ -541,29 +545,13 @@ export default function MediaForm({
     }
   }, [updatedBlurData]);
 
-  useEffect(() =>
-    setFormData(data => aiContent?.title
-      ? { ...data, title: aiContent?.title }
-      : data),
-  [aiContent?.title]);
 
-  useEffect(() =>
-    setFormData(data => aiContent?.caption
-      ? { ...data, caption: aiContent?.caption }
-      : data),
-  [aiContent?.caption]);
 
-  useEffect(() =>
-    setFormData(data => aiContent?.tags
-      ? { ...data, tags: aiContent?.tags }
-      : data),
-  [aiContent?.tags]);
 
-  useEffect(() =>
-    setFormData(data => aiContent?.semanticDescription
-      ? { ...data, semanticDescription: aiContent?.semanticDescription }
-      : data),
-  [aiContent?.semanticDescription]);
+
+
+
+
 
   useEffect(() => {
     onFormDataChange?.(formData);
@@ -582,129 +570,71 @@ export default function MediaForm({
     });
   }, [activeSection]);
 
-  const isFieldGeneratingAi = (key: keyof MediaFormData) => {
-    switch (key) {
-      case 'title':
-        return aiContent?.isLoadingTitle;
-      case 'caption':
-        return aiContent?.isLoadingCaption;
-      case 'tags':
-        return aiContent?.isLoadingTags;
-      case 'semanticDescription':
-        return aiContent?.isLoadingSemantic;
-      default:
-        return false;
-    }
-  };
 
-  const accessoryForField = (key: keyof MediaFormData) => {
-    if (aiContent) {
-      switch (key) {
-        case 'title':
-          return <AiButton
-            tabIndex={-1}
-            aiContent={aiContent}
-            requestFields={['title']}
-            shouldConfirm={Boolean(formData.title)}
-            className="h-full"
-          />;
-        case 'caption':
-          return <AiButton
-            tabIndex={-1}
-            aiContent={aiContent}
-            requestFields={['caption']}
-            shouldConfirm={Boolean(formData.caption)}
-            className="h-full"
-          />;
-        case 'tags':
-          return <AiButton
-            tabIndex={-1}
-            aiContent={aiContent}
-            requestFields={['tags']}
-            shouldConfirm={Boolean(formData.tags)}
-            className="h-full"
-          />;
-        case 'semanticDescription':
-          return <AiButton
-            tabIndex={-1}
-            aiContent={aiContent}
-            requestFields={['semantic']}
-            shouldConfirm={Boolean(formData.semanticDescription)}
-          />;
-        case 'blurData':
-          return shouldDebugImageFallbacks && type === 'edit' && formData.url
-            ? <UpdateBlurDataButton
-              photoUrl={getOptimizedMediaUrlForManipulation(
-                formData.url,
-                IS_PREVIEW,
-              )}
-              onUpdatedBlurData={blurData =>
-                setFormData(data => ({ ...data, blurData }))}
-            />
-            : null;
-      }
-    }
-  };
+
+  const accessoryForField = (key: keyof MediaFormData) => key === 'blurData' && shouldDebugImageFallbacks && type === 'edit' && formData.url
+    ? <UpdateBlurDataButton photoUrl={getOptimizedMediaUrlForManipulation(formData.url, IS_PREVIEW)}
+      onUpdatedBlurData={blurData => setFormData(data => ({ ...data, blurData }))} /> : null;
 
   const renderStorageFilesPanel = () => photoStorageUrls
     ? <SmallDisclosure label="Optimized and linked file set">
-            <div className="space-y-1">
-              {photoStorageUrls
-                .map(({ url, size }) => {
-                  const { fileName } = getFileNamePartsFromStorageUrl(url);
-                  const mainFileName = getFileNamePartsFromStorageUrl(String((initialMediaForm as any).url || '')).fileName;
-                  const canDeleteFile = canDelete &&
+      <div className="space-y-1">
+        {photoStorageUrls
+          .map(({ url, size }) => {
+            const { fileName } = getFileNamePartsFromStorageUrl(url);
+            const mainFileName = getFileNamePartsFromStorageUrl(String((initialMediaForm as any).url || '')).fileName;
+            const canDeleteFile = canDelete &&
                     Boolean(mainFileName && mainFileName !== fileName);
-                  const FileIcon = /-subtitles\.json$/i.test(fileName)
-                    ? TbJson
-                    : /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName)
-                      ? TbFileText
-                      : /\.(jpe?g|png|webp|avif)$/i.test(fileName)
-                        ? TbPhoto
-                        : TbFile;
-                  return (
-                    <div key={url} className="flex items-start w-full gap-3 py-1">
-                      <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <FileIcon className="text-medium shrink-0" />
-                        <Link
-                          href={url}
-                          target="_blank"
-                          className="hover:underline break-all whitespace-normal min-w-0 flex-1"
-                        >
-                          {fileName}
-                        </Link>
-                      </div>
-                      <span className="w-16 text-right text-dim shrink-0 self-start">{size}</span>
-                      {canDeleteFile && (
-                        <div className="shrink-0 self-start">
-                          <button
-                            type="button"
-                            className="text-error underline decoration-dotted"
-                            onClick={async () => {
-                              const didConfirm = await confirmDialog?.({
-                                description: 'Delete this file from storage?',
-                                confirmLabel: 'Delete',
-                                tone: 'danger',
-                              });
-                              if (!didConfirm) { return; }
-                              const fd = new FormData();
-                              fd.set('photoId', String((initialMediaForm as any).id));
-                              fd.set('assetFileName', fileName);
-                              deleteStorageAssetAction(fd).then(async () => {
-                                await onStorageFilesChanged?.();
-                                router.refresh();
-                              });
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          </SmallDisclosure>
+            const FileIcon = /-subtitles\.json$/i.test(fileName)
+              ? TbJson
+              : /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName)
+                ? TbFileText
+                : /\.(jpe?g|png|webp|avif)$/i.test(fileName)
+                  ? TbPhoto
+                  : TbFile;
+            return (
+              <div key={url} className="flex items-start w-full gap-3 py-1">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <FileIcon className="text-medium shrink-0" />
+                  <Link
+                    href={url}
+                    target="_blank"
+                    className="hover:underline break-all whitespace-normal min-w-0 flex-1"
+                  >
+                    {fileName}
+                  </Link>
+                </div>
+                <span className="w-16 text-right text-dim shrink-0 self-start">{size}</span>
+                {canDeleteFile && (
+                  <div className="shrink-0 self-start">
+                    <button
+                      type="button"
+                      className="text-error underline decoration-dotted"
+                      onClick={async () => {
+                        const didConfirm = await confirmDialog?.({
+                          description: 'Delete this file from storage?',
+                          confirmLabel: 'Delete',
+                          tone: 'danger',
+                        });
+                        if (!didConfirm) { return; }
+                        const fd = new FormData();
+                        fd.set('photoId', String((initialMediaForm as any).id));
+                        fd.set('assetFileName', fileName);
+                        deleteStorageAssetAction(fd).then(async () => {
+                          await onStorageFilesChanged?.();
+                          router.refresh();
+                        });
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+      </div>
+    </SmallDisclosure>
     : type === 'edit'
       ? <div className="text-sm text-dim">Loading linked files...</div>
       : undefined;
@@ -742,14 +672,7 @@ export default function MediaForm({
     }
   };
 
-  const onMatchResults = useCallback((didFindMatchingMedia: boolean) => {
-    setFormData(data => ({
-      ...data,
-      applyRecipeTitleGlobally: didFindMatchingMedia
-        ? 'true'
-        : 'false',
-    }));
-  }, [setFormData]);
+
 
   const studioTagOptions = useMemo(() =>
     studioOptions.map(studio => ({ value: studio })),
@@ -772,10 +695,7 @@ export default function MediaForm({
       studioTagOptions,
       performerTagOptions,
       contentTypeTagOptions,
-      convertRecipesForForm(uniqueRecipes),
       convertFilmsForForm(uniqueFilms, isMakeFujifilm(formData.make)),
-      aiContent !== undefined,
-      shouldStripGpsData,
     ), [
     uniqueTags,
     categoryTagOptions,
@@ -783,11 +703,10 @@ export default function MediaForm({
     performerTagOptions,
     contentTypeTagOptions,
     appText,
-    uniqueRecipes,
     uniqueFilms,
     formData.make,
-    aiContent,
-    shouldStripGpsData,
+
+
   ]);
 
   const orderedSections = useMemo(() => {
@@ -964,29 +883,7 @@ export default function MediaForm({
                 'opacity-100 translate-y-0 transition-all duration-300',
               ))}
             </div>
-            <div className={clsx(
-              'absolute top-2 left-2 transition-opacity duration-500',
-              aiContent?.isLoading ? 'opacity-100' : 'opacity-0',
-            )}>
-              <div className={clsx(
-                'leading-none text-xs font-medium uppercase tracking-wide',
-                'px-1.5 py-1 rounded-[4px]',
-                'inline-flex items-center gap-2',
-                'bg-white/70 dark:bg-black/60 backdrop-blur-md',
-                'border border-gray-900/10 dark:border-gray-700/70',
-                'select-none',
-              )}>
-                <Spinner
-                  color="text"
-                  size={9}
-                  className={clsx(
-                    'text-extra-dim',
-                    'translate-x-[1px] translate-y-[0.5px]',
-                  )}
-                />
-                {isVideoForm ? 'Analyzing media' : 'Analyzing image'}
-              </div>
-            </div>
+
           </div>}
           <div className={clsx(
             'min-w-0 flex-1 space-y-2',
@@ -1017,481 +914,461 @@ export default function MediaForm({
               {uploadDraft
                 ? 'Details save to this upload and carry into its media editor.'
                 : isVideoForm
-                ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
-                : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
+                  ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
+                  : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
             </div>
           </div>
         </div>
       </>}
-        {formActionErrorMessage &&
+      {formActionErrorMessage &&
         <ErrorNote>{formActionErrorMessage}</ErrorNote>}
-        {!compactEdit && <div className={clsx(
-          'sticky top-3 z-30 mx-auto w-full bg-main/92 backdrop-blur-xl',
-          'border border-gray-200 dark:border-gray-700',
-          'rounded-[1.4rem] px-3 py-2 shadow-md',
-          'overflow-x-auto',
-          'mb-3 transition-all duration-300',
-        )}>
-          <div className="flex gap-2 min-w-max">
-            {visibleSections.map(({ section }) => (
-              <button
-                key={section}
-                type="button"
-                ref={element => {
-                  navItemRefs.current[getSectionDomId(section, isVideoForm)] =
-                    element;
-                }}
-                onClick={() =>
-                  scrollToSection(getSectionDomId(section, isVideoForm))}
-                className={clsx(
-                  'cursor-pointer whitespace-nowrap uppercase tracking-[0.16em]',
-                  'px-3 py-2 rounded-xl transition-all duration-250 text-[0.72rem]',
-                  activeSection === getSectionDomId(section, isVideoForm)
-                    ? clsx(
-                      'bg-black text-white dark:bg-white dark:text-black font-semibold',
-                      'shadow-sm scale-[1.01]',
-                    )
-                    : 'text-dim hover:text-main hover:bg-gray-100 dark:hover:bg-gray-900',
-                )}
-              >
-                {getSectionLabel(section, isVideoForm)}
-              </button>
-            ))}
-          </div>
-        </div>}
-        <form
-          action={async data => {
-            try {
-              if (uploadDraft) { await uploadDraft.onSave(); return; }
-              await (type === 'create'
-                ? createMediaAction
-                : inlineEdit
-                  ? updateMediaInlineAction
-                  : updateMediaAction
-              )(data);
-              if (inlineEdit) { onUpdated?.(); }
-            } catch (e: any) {
-              if (e.message !== 'NEXT_REDIRECT') {
-                setFormActionErrorMessage(e.message);
-              }
-            }
-          }}
-          onSubmit={() => {
-            setFormActionErrorMessage('');
-            (document.activeElement as HTMLElement)?.blur?.();
-            invalidateSwr?.();
-          }}
-          onKeyDownCapture={event => {
-            if (shouldPreventImplicitFormSubmit(event)) {
-              event.preventDefault();
-            }
-          }}
-        >
-          {hiddenFields.map(([key, { staticValue }]) => (
-            <input
-              key={key}
-              type="hidden"
-              name={key}
-              value={staticValue ?? formData[key] ?? ''}
-            />
+      {!compactEdit && <div className={clsx(
+        'sticky top-3 z-30 mx-auto w-full bg-main/92 backdrop-blur-xl',
+        'border border-gray-200 dark:border-gray-700',
+        'rounded-[1.4rem] px-3 py-2 shadow-md',
+        'overflow-x-auto',
+        'mb-3 transition-all duration-300',
+      )}>
+        <div className="flex gap-2 min-w-max">
+          {visibleSections.map(({ section }) => (
+            <button
+              key={section}
+              type="button"
+              ref={element => {
+                navItemRefs.current[getSectionDomId(section, isVideoForm)] =
+                  element;
+              }}
+              onClick={() =>
+                scrollToSection(getSectionDomId(section, isVideoForm))}
+              className={clsx(
+                'cursor-pointer whitespace-nowrap uppercase tracking-[0.16em]',
+                'px-3 py-2 rounded-xl transition-all duration-250 text-[0.72rem]',
+                activeSection === getSectionDomId(section, isVideoForm)
+                  ? clsx(
+                    'bg-black text-white dark:bg-white dark:text-black font-semibold',
+                    'shadow-sm scale-[1.01]',
+                  )
+                  : 'text-dim hover:text-main hover:bg-gray-100 dark:hover:bg-gray-900',
+              )}
+            >
+              {getSectionLabel(section, isVideoForm)}
+            </button>
           ))}
+        </div>
+      </div>}
+      <form
+        action={async data => {
+          try {
+            if (uploadDraft) { await uploadDraft.onSave(); return; }
+            await (type === 'create'
+              ? createMediaAction
+              : inlineEdit
+                ? updateMediaInlineAction
+                : updateMediaAction
+            )(data);
+            if (inlineEdit) { onUpdated?.(); }
+          } catch (e: any) {
+            if (e.message !== 'NEXT_REDIRECT') {
+              setFormActionErrorMessage(e.message);
+            }
+          }
+        }}
+        onSubmit={() => {
+          setFormActionErrorMessage('');
+          (document.activeElement as HTMLElement)?.blur?.();
+          invalidateSwr?.();
+        }}
+        onKeyDownCapture={event => {
+          if (shouldPreventImplicitFormSubmit(event)) {
+            event.preventDefault();
+          }
+        }}
+      >
+        {hiddenFields.map(([key, { staticValue }]) => (
           <input
+            key={key}
             type="hidden"
-            name="uploadOriginalFileName"
-            value={formData.uploadOriginalFileName ?? ''}
+            name={key}
+            value={staticValue ?? formData[key] ?? ''}
           />
-          {type === 'edit' &&
+        ))}
+        <input
+          type="hidden"
+          name="uploadOriginalFileName"
+          value={formData.uploadOriginalFileName ?? ''}
+        />
+        {type === 'edit' &&
             <input
               type="hidden"
               name="favorite"
               value={formData.favorite ?? 'false'}
             />}
-          {/* Fields */}
-          <AnchorSections
-            className={compactEdit ? 'space-y-5' : 'mt-6 space-y-8'}
-            classNameSection="scroll-mt-28"
-            onSectionChange={section => {
-              setActiveSection(section);
-            }}
-            sections={visibleSections
-              .map(({ section, fields }) => ({
-                id: getSectionDomId(section, isVideoForm),
-                content: <div className={clsx(
-                  'relative focus-within:z-50',
-                  'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
-                  'bg-white/90 dark:bg-black/35 backdrop-blur-sm',
-                  'px-4 sm:px-5 py-5',
-                  'space-y-5 shadow-sm',
-                  'transition-transform duration-300 motion-safe:hover:translate-y-[-1px]',
-                )}>
-                  <div className="space-y-1">
-                    <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
-                      {getSectionLabel(section, isVideoForm)}
-                    </div>
-                    <div className="text-sm text-dim">
-                      {getSectionDescription(section, isVideoForm)}
-                    </div>
+        {/* Fields */}
+        <AnchorSections
+          className={compactEdit ? 'space-y-5' : 'mt-6 space-y-8'}
+          classNameSection="scroll-mt-28"
+          onSectionChange={section => {
+            setActiveSection(section);
+          }}
+          sections={visibleSections
+            .map(({ section, fields }) => ({
+              id: getSectionDomId(section, isVideoForm),
+              content: <div className={clsx(
+                'relative focus-within:z-50',
+                'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
+                'bg-white/90 dark:bg-black/35 backdrop-blur-sm',
+                'px-4 sm:px-5 py-5',
+                'space-y-5 shadow-sm',
+                'transition-transform duration-300 motion-safe:hover:translate-y-[-1px]',
+              )}>
+                <div className="space-y-1">
+                  <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
+                    {getSectionLabel(section, isVideoForm)}
                   </div>
-                  {section === 'storage' && isVideoForm && isEditMode &&
+                  <div className="text-sm text-dim">
+                    {getSectionDescription(section, isVideoForm)}
+                  </div>
+                </div>
+                {section === 'storage' && isVideoForm && isEditMode &&
                     renderStorageFilesPanel()}
-                  <div className="space-y-5">
-                    {fields.map(([key, {
-                      label,
-                      note,
-                      noteShort,
-                      required,
-                      selectOptions,
-                      selectOptionsDefaultLabel,
-                      tagOptions,
-                      tagOptionsLimit,
-                      tagOptionsLimitValidationMessage,
-                      tagOptionsShouldParameterize,
-                      readOnly,
-                      hideModificationStatus,
-                      validate,
-                      validateStringMaxLength,
-                      spellCheck,
-                      capitalize,
-                      hideIfEmpty,
-                      shouldHide,
-                      loadingMessage,
-                      type,
-                      staticValue,
-                    }]) => {
-                      if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
+                <div className="space-y-5">
+                  {fields.map(([key, {
+                    label,
+                    note,
+                    noteShort,
+                    required,
+                    selectOptions,
+                    selectOptionsDefaultLabel,
+                    tagOptions,
+                    tagOptionsLimit,
+                    tagOptionsLimitValidationMessage,
+                    tagOptionsShouldParameterize,
+                    readOnly,
+                    hideModificationStatus,
+                    validate,
+                    validateStringMaxLength,
+                    spellCheck,
+                    capitalize,
+                    hideIfEmpty,
+                    shouldHide,
+                    loadingMessage,
+                    type,
+                    staticValue,
+                  }]) => {
+                    if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
                       // eslint-disable-next-line max-len
-                        const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
-                          id: key,
-                          label: label + (
-                            key === 'blurData' && shouldDebugImageFallbacks
-                              ? ` (${(formData[key] ?? '').length} chars.)`
-                              : ''
-                          ),
-                          note,
-                          noteShort,
-                          error: formErrors[key],
-                          value: key === 'aspectRatio'
-                            ? formatAspectRatioForDisplay(
-                              staticValue ?? formData[key] ?? '',
-                            )
-                            : staticValue ?? formData[key] ?? '',
-                          isModified: (
-                            !hideModificationStatus &&
+                      const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
+                        id: key,
+                        label: groupLabel(({ tags: 'tags', categories: 'categories', studio: 'studios', performers: 'performers', contentType: 'content-types', albums: 'albums', film: 'films' } as Record<string, string>)[key], label) + (
+                          key === 'blurData' && shouldDebugImageFallbacks
+                            ? ` (${(formData[key] ?? '').length} chars.)`
+                            : ''
+                        ),
+                        note,
+                        noteShort,
+                        error: formErrors[key],
+                        value: key === 'aspectRatio'
+                          ? formatAspectRatioForDisplay(
+                            staticValue ?? formData[key] ?? '',
+                          )
+                          : staticValue ?? formData[key] ?? '',
+                        isModified: (
+                          !hideModificationStatus &&
                           changedFormKeys.includes(key)
-                          ),
-                          onChange: value => {
-                            const formUpdated = { ...formData, [key]: value };
-                            setFormData(formUpdated);
-                            if (validate) {
-                              setFormErrors({
-                                ...formErrors, [key]:
+                        ),
+                        onChange: value => {
+                          const formUpdated = { ...formData, [key]: value };
+                          setFormData(formUpdated);
+                          if (validate) {
+                            setFormErrors({
+                              ...formErrors, [key]:
                               validate(value),
-                              });
-                            } else if (validateStringMaxLength !== undefined) {
-                              setFormErrors({
-                                ...formErrors,
-                                [key]: value.length > validateStringMaxLength
-                                  ? `${validateStringMaxLength} characters or less`
-                                  : undefined,
-                              });
-                            }
-                            if (key === 'title') {
-                              onTitleChange?.(value.trim());
-                            }
-                          },
-                          selectOptions,
-                          selectOptionsDefaultLabel: selectOptionsDefaultLabel,
-                          tagOptions,
-                          tagOptionsLimit,
-                          tagOptionsLimitValidationMessage,
-                          tagOptionsShouldParameterize,
-                          required,
-                          readOnly,
-                          spellCheck,
-                          capitalize,
-                          placeholder: loadingMessage && !formData[key]
-                            ? loadingMessage
-                            : undefined,
-                          loading: (
-                            (loadingMessage && !formData[key] ? true : false) ||
-                          isFieldGeneratingAi(key)
-                          ),
-                          type,
-                          accessory: accessoryForField(key),
-                          footer: footerForField(key),
-                        };
-                        switch (key) {
-                          case 'film':
-                            return <FieldsetWithStatus
-                              key={key}
-                              {...fieldProps}
-                              tagOptionsDefaultIcon={<span
-                                className="w-4 overflow-hidden"
-                              >
-                                <MediaFilmIcon />
-                              </span>}
-                            />;
-                          case 'applyRecipeTitleGlobally':
-                            return <ApplyRecipeTitleGloballyCheckbox
-                              key={key}
-                              {...fieldProps}
-                              photoId={initialMediaForm.id}
-                              recipeTitle={formData.recipeTitle}
-                              hasRecipeTitleChanged={
-                                changedFormKeys.includes('recipeTitle')}
-                              recipeData={formData.recipeData}
-                              film={formData.film}
-                              onMatchResults={onMatchResults}
-                            />;
-                          case 'colorData':
-                            return <FieldsetWithStatus
-                              key={key}
-                              {...fieldProps}
-                              noteComplex={<MediaColors
-                                classNameDot="size-[13px]!"
-                                // eslint-disable-next-line max-len
-                                colorData={generateColorDataFromString(formData.colorData)}
-                              />}
-                            />;
-                          case 'tags':
-                            return <FieldsetWithStatus
-                              key={key}
-                              {...fieldProps}
-                              className="relative z-2"
-                            />;
-                          case 'albums':
-                            return <FieldsetAlbum
-                              key={key}
-                              {...fieldProps}
-                              albumOptions={albums}
-                              value={albumTitles}
-                              onChange={value => setAlbumTitles(value)}
-                              isModified={areAlbumTitlesModified}
-                              className={clsx(
-                                fieldProps.className,
-                                'relative z-1',
-                              )}
-                            />;
-                          case 'subtitles':
-                            return formMode === 'edit'
-                              ? photoStorageUrls
-                                ? (
-                                  <div
-                                    key={key}
-                                    className={clsx(
-                                      'space-y-4 rounded-[1.4rem]',
-                                      'border border-gray-200 dark:border-gray-800',
-                                      'bg-gray-50/80 dark:bg-gray-950/30',
-                                      'p-4 sm:p-5 shadow-sm',
-                                    )}
-                                  >
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                      <div className="text-sm font-medium uppercase tracking-[0.16em]">
-                                        Subtitle Manager
-                                      </div>
-                                      <div className="text-sm text-dim">
-                                        Upload tracks, pick a language, and rename or remove existing files here.
-                                      </div>
+                            });
+                          } else if (validateStringMaxLength !== undefined) {
+                            setFormErrors({
+                              ...formErrors,
+                              [key]: value.length > validateStringMaxLength
+                                ? `${validateStringMaxLength} characters or less`
+                                : undefined,
+                            });
+                          }
+                          if (key === 'title') {
+                            onTitleChange?.(value.trim());
+                          }
+                        },
+                        selectOptions,
+                        selectOptionsDefaultLabel: selectOptionsDefaultLabel,
+                        tagOptions,
+                        tagOptionsLimit,
+                        tagOptionsLimitValidationMessage,
+                        tagOptionsShouldParameterize,
+                        required,
+                        readOnly,
+                        spellCheck,
+                        capitalize,
+                        placeholder: loadingMessage && !formData[key]
+                          ? loadingMessage
+                          : undefined,
+                        loading: (
+                          (loadingMessage && !formData[key] ? true : false) ||
+                          false
+                        ),
+                        type,
+                        accessory: accessoryForField(key),
+                        footer: footerForField(key),
+                      };
+                      switch (key) {
+                        case 'film':
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                            tagOptionsDefaultIcon={<span
+                              className="w-4 overflow-hidden"
+                            >
+                              <MediaFilmIcon />
+                            </span>}
+                          />;
+
+
+                        case 'tags':
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                            className="relative z-2"
+                          />;
+                        case 'albums':
+                          return <FieldsetAlbum
+                            key={key}
+                            {...fieldProps}
+                            albumOptions={albums}
+                            value={albumTitles}
+                            onChange={value => setAlbumTitles(value)}
+                            isModified={areAlbumTitlesModified}
+                            className={clsx(
+                              fieldProps.className,
+                              'relative z-1',
+                            )}
+                          />;
+                        case 'subtitles':
+                          return formMode === 'edit'
+                            ? photoStorageUrls
+                              ? (
+                                <div
+                                  key={key}
+                                  className={clsx(
+                                    'space-y-4 rounded-[1.4rem]',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-gray-50/80 dark:bg-gray-950/30',
+                                    'p-4 sm:p-5 shadow-sm',
+                                  )}
+                                >
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                      Subtitle Manager
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-dim">
-                                      <span>{subtitleTrackItems.length} tracks</span>
-                                      <span className="text-gray-300 dark:text-gray-700">/</span>
-                                      <span>{subtitleLangOptions.length} language options</span>
+                                    <div className="text-sm text-dim">
+                                      Upload tracks, pick a language, and rename or remove existing files here.
                                     </div>
-                                    <div className="space-y-3">
-                                      <div className="text-sm font-medium">
-                                        Add Track
-                                      </div>
-                                      <input
-                                        type="hidden"
-                                        name="photoId"
-                                        value={String((initialMediaForm as any).id)}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-dim">
+                                    <span>{subtitleTrackItems.length} tracks</span>
+                                    <span className="text-gray-300 dark:text-gray-700">/</span>
+                                    <span>{subtitleLangOptions.length} language options</span>
+                                  </div>
+                                  <div className="space-y-3">
+                                    <div className="text-sm font-medium">
+                                      Add Track
+                                    </div>
+                                    <input
+                                      type="hidden"
+                                      name="photoId"
+                                      value={String((initialMediaForm as any).id)}
+                                    />
+                                    <input
+                                      type="file"
+                                      name="subtitleFiles"
+                                      multiple
+                                      accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
+                                      className="block"
+                                    />
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                      <FieldsetWithStatus
+                                        id="subtitleLang"
+                                        label="language"
+                                        value={subtitleUploadLang}
+                                        onChange={value => setSubtitleUploadLang(value)}
+                                        tagOptions={subtitleLangOptions.map(code => ({
+                                          value: code,
+                                          label: code,
+                                        }))}
+                                        tagOptionsLimit={1}
+                                        tagOptionsAllowNewValues
+                                        placeholder="e.g. en"
+                                        className="min-w-0 flex-1"
                                       />
-                                      <input
-                                        type="file"
-                                        name="subtitleFiles"
-                                        multiple
-                                        accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
-                                        className="block"
+                                      <FieldsetWithStatus
+                                        id="subtitleLabel"
+                                        label="display name"
+                                        value={subtitleUploadLabel}
+                                        onChange={setSubtitleUploadLabel}
+                                        placeholder="e.g. English Full"
+                                        className="min-w-0 flex-1"
                                       />
-                                      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                        <FieldsetWithStatus
-                                          id="subtitleLang"
-                                          label="language"
-                                          value={subtitleUploadLang}
-                                          onChange={value => setSubtitleUploadLang(value)}
-                                          tagOptions={subtitleLangOptions.map(code => ({
-                                            value: code,
-                                            label: code,
-                                          }))}
-                                          tagOptionsLimit={1}
-                                          tagOptionsAllowNewValues
-                                          placeholder="e.g. en"
-                                          className="min-w-0 flex-1"
-                                        />
-                                        <FieldsetWithStatus
-                                          id="subtitleLabel"
-                                          label="display name"
-                                          value={subtitleUploadLabel}
-                                          onChange={setSubtitleUploadLabel}
-                                          placeholder="e.g. English Full"
-                                          className="min-w-0 flex-1"
-                                        />
-                                        <button
-                                          type="submit"
-                                          className="button self-start sm:self-auto"
-                                          formAction={async (data) => {
-                                            await addSubtitlesAction(data);
-                                            await onStorageFilesChanged?.();
-                                          }}
-                                          formEncType="multipart/form-data"
-                                        >
-                                          Upload Track
-                                        </button>
-                                      </div>
+                                      <button
+                                        type="submit"
+                                        className="button self-start sm:self-auto"
+                                        formAction={async (data) => {
+                                          await addSubtitlesAction(data);
+                                          await onStorageFilesChanged?.();
+                                        }}
+                                        formEncType="multipart/form-data"
+                                      >
+                                        Upload Track
+                                      </button>
                                     </div>
-                                    <div className="space-y-3">
-                                      <div className="text-sm font-medium">
-                                        Current Tracks
-                                      </div>
-                                      {subtitleTrackItems.map(({ url, fileName, lang, label }) => (
-                                        <div
-                                          key={url}
-                                          className={clsx(
-                                            'space-y-3 rounded-xl border border-gray-200 dark:border-gray-800',
-                                            'px-4 py-3',
-                                          )}
-                                        >
-                                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                            <Link
-                                              href={url}
-                                              target="_blank"
-                                              className="min-w-0 break-all underline"
-                                            >
-                                              {fileName}
-                                            </Link>
-                                            <span className="text-xs uppercase tracking-[0.16em] text-dim">
-                                              {lang}
-                                            </span>
-                                          </div>
-                                          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                            <FieldsetWithStatus
-                                              label="language"
-                                              value={subtitleRenameValues[fileName] ?? lang}
-                                              onChange={(value) => setSubtitleRenameValues(v => ({
-                                                ...v,
-                                                [fileName]: value,
-                                              }))}
-                                              tagOptions={subtitleLangOptions.map(code => ({
-                                                value: code,
-                                                label: code,
-                                              }))}
-                                              tagOptionsLimit={1}
-                                              tagOptionsAllowNewValues
-                                              placeholder="rename language"
-                                              className="w-full sm:max-w-[14rem]"
-                                            />
-                                            <FieldsetWithStatus
-                                              label="display name"
-                                              value={subtitleLabelValues[fileName] ?? label}
-                                              onChange={(value) => setSubtitleLabelValues(v => ({
-                                                ...v,
-                                                [fileName]: value,
-                                              }))}
-                                              placeholder="e.g. English Full"
-                                              className="w-full sm:max-w-[18rem]"
-                                            />
-                                            <div className="flex flex-wrap gap-2">
-                                              <button
-                                                type="button"
-                                                className="button button-secondary"
-                                                onClick={async () => {
-                                                  const next =
-                                                    (subtitleRenameValues[fileName] ?? lang)
-                                                      .trim();
-                                                  const nextLabel =
-                                                    (subtitleLabelValues[fileName] ?? label)
-                                                      .trim();
-                                                  if (!next || !nextLabel ||
+                                  </div>
+                                  <div className="space-y-3">
+                                    <div className="text-sm font-medium">
+                                      Current Tracks
+                                    </div>
+                                    {subtitleTrackItems.map(({ url, fileName, lang, label }) => (
+                                      <div
+                                        key={url}
+                                        className={clsx(
+                                          'space-y-3 rounded-xl border border-gray-200 dark:border-gray-800',
+                                          'px-4 py-3',
+                                        )}
+                                      >
+                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                          <Link
+                                            href={url}
+                                            target="_blank"
+                                            className="min-w-0 break-all underline"
+                                          >
+                                            {fileName}
+                                          </Link>
+                                          <span className="text-xs uppercase tracking-[0.16em] text-dim">
+                                            {lang}
+                                          </span>
+                                        </div>
+                                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                          <FieldsetWithStatus
+                                            label="language"
+                                            value={subtitleRenameValues[fileName] ?? lang}
+                                            onChange={(value) => setSubtitleRenameValues(v => ({
+                                              ...v,
+                                              [fileName]: value,
+                                            }))}
+                                            tagOptions={subtitleLangOptions.map(code => ({
+                                              value: code,
+                                              label: code,
+                                            }))}
+                                            tagOptionsLimit={1}
+                                            tagOptionsAllowNewValues
+                                            placeholder="rename language"
+                                            className="w-full sm:max-w-[14rem]"
+                                          />
+                                          <FieldsetWithStatus
+                                            label="display name"
+                                            value={subtitleLabelValues[fileName] ?? label}
+                                            onChange={(value) => setSubtitleLabelValues(v => ({
+                                              ...v,
+                                              [fileName]: value,
+                                            }))}
+                                            placeholder="e.g. English Full"
+                                            className="w-full sm:max-w-[18rem]"
+                                          />
+                                          <div className="flex flex-wrap gap-2">
+                                            <button
+                                              type="button"
+                                              className="button button-secondary"
+                                              onClick={async () => {
+                                                const next =
+                                                  (subtitleRenameValues[fileName] ?? lang)
+                                                    .trim();
+                                                const nextLabel =
+                                                  (subtitleLabelValues[fileName] ?? label)
+                                                    .trim();
+                                                if (!next || !nextLabel ||
                                                     (next === lang && nextLabel === label)) {
-                                                    return;
-                                                  }
-                                                  if (!/^[a-zA-Z0-9_-]{1,48}$/.test(next)) {
-                                                    alert('Invalid language code.');
-                                                    return;
-                                                  }
-                                                  if (nextLabel.length > 120) {
-                                                    alert('Display name is too long.');
-                                                    return;
-                                                  }
-                                                  const didConfirm =
-                                                    await confirmDialog?.({
-                                                      description:
+                                                  return;
+                                                }
+                                                if (!/^[a-zA-Z0-9_-]{1,48}$/.test(next)) {
+                                                  alert('Invalid language code.');
+                                                  return;
+                                                }
+                                                if (nextLabel.length > 120) {
+                                                  alert('Display name is too long.');
+                                                  return;
+                                                }
+                                                const didConfirm =
+                                                  await confirmDialog?.({
+                                                    description:
                                                         `Save '${nextLabel}' (${next})?`,
-                                                      confirmLabel: 'Save',
-                                                    });
-                                                  if (!didConfirm) {
-                                                    return;
+                                                    confirmLabel: 'Save',
+                                                  });
+                                                if (!didConfirm) {
+                                                  return;
+                                                }
+                                                const fd = new FormData();
+                                                fd.set('photoId', String((initialMediaForm as any).id));
+                                                fd.set('subtitleFileName', fileName);
+                                                fd.set('subtitleNewLang', next);
+                                                fd.set('subtitleNewLabel', nextLabel);
+                                                updateSubtitleTrackAction(fd).then(async () => {
+                                                  if (!subtitleLangOptions.includes(next)) {
+                                                    setSubtitleLangOptions(opts =>
+                                                      Array.from(new Set([
+                                                        ...opts,
+                                                        next,
+                                                      ])));
                                                   }
-                                                  const fd = new FormData();
-                                                  fd.set('photoId', String((initialMediaForm as any).id));
-                                                  fd.set('subtitleFileName', fileName);
-                                                  fd.set('subtitleNewLang', next);
-                                                  fd.set('subtitleNewLabel', nextLabel);
-                                                  updateSubtitleTrackAction(fd).then(async () => {
-                                                    if (!subtitleLangOptions.includes(next)) {
-                                                      setSubtitleLangOptions(opts =>
-                                                        Array.from(new Set([
-                                                          ...opts,
-                                                          next,
-                                                        ])));
-                                                    }
-                                                    setSubtitleRenameValues(v => ({
-                                                      ...v,
-                                                      [fileName]: next,
-                                                    }));
-                                                    setSubtitleLabelValues(v => ({
-                                                      ...v,
-                                                      [fileName]: nextLabel,
-                                                    }));
+                                                  setSubtitleRenameValues(v => ({
+                                                    ...v,
+                                                    [fileName]: next,
+                                                  }));
+                                                  setSubtitleLabelValues(v => ({
+                                                    ...v,
+                                                    [fileName]: nextLabel,
+                                                  }));
+                                                  await onStorageFilesChanged?.();
+                                                  router.refresh();
+                                                });
+                                              }}
+                                            >
+                                              Save Rename
+                                            </button>
+                                            {canDelete && <button
+                                              type="button"
+                                              className="button text-error"
+                                              onClick={async () => {
+                                                const didConfirm =
+                                                  await confirmDialog?.({
+                                                    description:
+                                                        'Delete this subtitle from storage?',
+                                                    confirmLabel: 'Delete',
+                                                    tone: 'danger',
+                                                  });
+                                                if (!didConfirm) {
+                                                  return;
+                                                }
+                                                const fd = new FormData();
+                                                fd.set('photoId', String((initialMediaForm as any).id));
+                                                fd.set('subtitleFileName', fileName);
+                                                deleteSubtitleAction(fd)
+                                                  .then(async () => {
                                                     await onStorageFilesChanged?.();
                                                     router.refresh();
                                                   });
-                                                }}
-                                              >
-                                                Save Rename
-                                              </button>
-                                               {canDelete && <button
-                                                 type="button"
-                                                 className="button text-error"
-                                                onClick={async () => {
-                                                  const didConfirm =
-                                                    await confirmDialog?.({
-                                                      description:
-                                                        'Delete this subtitle from storage?',
-                                                      confirmLabel: 'Delete',
-                                                      tone: 'danger',
-                                                    });
-                                                  if (!didConfirm) {
-                                                    return;
-                                                  }
-                                                  const fd = new FormData();
-                                                  fd.set('photoId', String((initialMediaForm as any).id));
-                                                  fd.set('subtitleFileName', fileName);
-                                                  deleteSubtitleAction(fd)
-                                                    .then(async () => {
-                                                      await onStorageFilesChanged?.();
-                                                      router.refresh();
-                                                    });
-                                                }}
-                                              >
-                                                Delete Track
-                                               </button>}
-                                            </div>
+                                              }}
+                                            >
+                                              Delete Track
+                                            </button>}
                                           </div>
                                         </div>
-                                      ))}
-                                      {subtitleTrackItems.length === 0 &&
+                                      </div>
+                                    ))}
+                                    {subtitleTrackItems.length === 0 &&
                                         <div className={clsx(
                                           'rounded-2xl border border-dashed',
                                           'border-gray-300 dark:border-gray-700',
@@ -1499,90 +1376,92 @@ export default function MediaForm({
                                         )}>
                                           No subtitle tracks uploaded yet.
                                         </div>}
-                                    </div>
                                   </div>
-                                )
-                                : (
-                                  <div
-                                    key={key}
-                                    className={clsx(
-                                      'space-y-3 rounded-[1.4rem]',
-                                      'border border-gray-200 dark:border-gray-800',
-                                      'bg-gray-50/80 dark:bg-gray-950/30',
-                                      'p-4 sm:p-5 shadow-sm',
-                                    )}
-                                  >
-                                    <div className="text-sm font-medium uppercase tracking-[0.16em]">
-                                      Subtitle Manager
-                                    </div>
-                                    <div className="text-sm text-dim">
-                                      Loading subtitle files and language controls...
-                                    </div>
+                                </div>
+                              )
+                              : (
+                                <div
+                                  key={key}
+                                  className={clsx(
+                                    'space-y-3 rounded-[1.4rem]',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-gray-50/80 dark:bg-gray-950/30',
+                                    'p-4 sm:p-5 shadow-sm',
+                                  )}
+                                >
+                                  <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                    Subtitle Manager
                                   </div>
-                                )
-                              : null;
-                          case 'visibility':
-                            return <FieldsetVisibility
-                              key={key}
-                              {...fieldProps}
-                              formData={formData}
-                              setFormData={setFormData}
-                              isModified={didVisibilityChange(
-                                initialMediaForm,
-                                formData,
-                              )}
-                            />;
-                          case 'favorite':
-                            return <FieldsetFavs
-                              key={key}
-                              {...fieldProps}
-                            />;
-                          default:
-                            return <FieldsetWithStatus
-                              key={key}
-                              {...fieldProps}
-                            />;
-                        }
+                                  <div className="text-sm text-dim">
+                                    Loading subtitle files and language controls...
+                                  </div>
+                                </div>
+                              )
+                            : null;
+                        case 'visibility':
+                          return <FieldsetVisibility
+                            key={key}
+                            {...fieldProps}
+                            formData={formData}
+                            setFormData={setFormData}
+                            isModified={didVisibilityChange(
+                              initialMediaForm,
+                              formData,
+                            )}
+                          />;
+                        case 'favorite':
+                          return <FieldsetFavs
+                            key={key}
+                            {...fieldProps}
+                          />;
+                        default:
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                          />;
                       }
-                    })}
-                  </div>
-                </div>,
-              }))}
-          />
-          {/* Actions */}
-          <div className={clsx(
-            'flex gap-3 sticky bottom-0',
-            compactEdit ? 'pb-1 mt-6' : 'pb-4 md:pb-8 mt-16',
-            'relative z-20',
-          )}>
-            {inlineEdit
-              ? <button type="button" className="button" onClick={onCancel}>
-                  Cancel
-                </button>
-              : <Link
-                className="button"
-                href={type === 'edit' ? PATH_ADMIN_PHOTOS : PATH_ADMIN_UPLOADS}
-              >
-                Cancel
-              </Link>}
-            <SubmitButtonWithStatus
-              icon={type === 'create' && <IconAddUpload />}
-              disabled={!canFormBeSubmitted}
-              onFormStatusChange={onFormStatusChange}
-              hideText="never"
-              primary
+                    }
+                  })}
+                  {section === 'text' && <CustomGroupFields value={formData.customGroups} mediaType={formData.mediaType || 'photo'}
+                    onChange={value => setFormData(data => ({ ...data, customGroups: value }))} />}
+                </div>
+              </div>,
+            }))}
+        />
+        {/* Actions */}
+        <div className={clsx(
+          'flex gap-3 sticky bottom-0',
+          compactEdit ? 'pb-1 mt-6' : 'pb-4 md:pb-8 mt-16',
+          'relative z-20',
+        )}>
+          {inlineEdit
+            ? <button type="button" className="button" onClick={onCancel}>
+              Cancel
+            </button>
+            : <Link
+              className="button"
+              href={type === 'edit' ? PATH_ADMIN_PHOTOS : PATH_ADMIN_UPLOADS}
             >
-              {uploadDraft ? 'Save details' : type === 'create' ? 'Add' : 'Update'}
-            </SubmitButtonWithStatus>
-            <div className={clsx(
-              'absolute -top-16 -left-2 right-0 bottom-0 -z-10',
-              'pointer-events-none',
-              'bg-linear-to-t',
-              'from-white/95 from-60%',
-              'dark:from-black/95 dark:from-50%',
-            )} />
-          </div>
-        </form>
+              Cancel
+            </Link>}
+          <SubmitButtonWithStatus
+            icon={type === 'create' && <IconAddUpload />}
+            disabled={!canFormBeSubmitted}
+            onFormStatusChange={onFormStatusChange}
+            hideText="never"
+            primary
+          >
+            {uploadDraft ? 'Save details' : type === 'create' ? 'Add' : 'Update'}
+          </SubmitButtonWithStatus>
+          <div className={clsx(
+            'absolute -top-16 -left-2 right-0 bottom-0 -z-10',
+            'pointer-events-none',
+            'bg-linear-to-t',
+            'from-white/95 from-60%',
+            'dark:from-black/95 dark:from-50%',
+          )} />
+        </div>
+      </form>
     </div>
   );
 };

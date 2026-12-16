@@ -4,7 +4,7 @@ import {
   countMediaProcessingCached,
   getMediaMostRecentUpdateCached,
   getUniquePerformersCached,
-  getUniqueRecipesCached,
+
   getUniqueStudiosCached,
   getUniqueTagsCached,
   getUniqueVideoContentTypesCached,
@@ -16,7 +16,7 @@ import {
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PROCESSING,
   PATH_ADMIN_PERFORMERS,
-  PATH_ADMIN_RECIPES,
+
   PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_USERS,
@@ -50,7 +50,7 @@ const getAdminNavDataCached = unstable_cache(async () => {
     countPerformers,
     countContentTypes,
     countTags,
-    countRecipes,
+
     countUsers,
     countRegistering,
     countVideoProcessing,
@@ -70,8 +70,7 @@ const getAdminNavDataCached = unstable_cache(async () => {
       .catch(() => undefined),
     getUniqueTagsCached().then(tags => tags.length)
       .catch(() => undefined),
-    getUniqueRecipesCached().then(recipes => recipes.length)
-      .catch(() => undefined),
+
     getUsersCountCached(),
     getUnregisteredStorageUploadsCountCached().catch(() => undefined),
     countMediaProcessingCached().catch(() => undefined),
@@ -86,7 +85,7 @@ const getAdminNavDataCached = unstable_cache(async () => {
     countPerformers,
     countContentTypes,
     countTags,
-    countRecipes,
+
     countUsers,
     countRegistering,
     countVideoProcessing,
@@ -103,7 +102,7 @@ export default async function AdminNav() {
     countPerformers,
     countContentTypes,
     countTags,
-    countRecipes,
+
     countUsers,
     countRegistering,
     countVideoProcessing,
@@ -166,12 +165,7 @@ export default async function AdminNav() {
     count: countTags,
   }); }
 
-  // Recipes
-  if (countRecipes !== 0) { items.push({
-    label: appText.category.recipePlural,
-    href: PATH_ADMIN_RECIPES,
-    count: countRecipes,
-  }); }
+
 
   items.push({
     label: 'Users',

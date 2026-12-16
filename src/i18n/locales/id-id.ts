@@ -25,9 +25,9 @@ export const TEXT: I18N = {
     taggedMedia: 'Foto yang Ditandai',
     taggedPhrase: 'Foto dengan tag {{tag}}',
     taggedFavs: 'Foto Favorit',
-    recipe: 'Resep Editing',
-    recipePlural: 'Resep Editing',
-    recipeShare: 'Foto dengan resep {{recipe}}',
+
+
+
     film: 'Film',
     filmPlural: 'Film',
     filmShare: 'Foto yang diambil dengan film {{film}}',
@@ -87,8 +87,8 @@ export const TEXT: I18N = {
   tooltip: {
     '35mm': 'Setara 35mm',
     zoom: 'Perbesar',
-    recipeInfo: 'Informasi Resep',
-    recipeCopy: 'Salin Teks Resep',
+
+
     download: 'Unduh File Asli',
     shareMedia: 'Bagikan Foto',
     shareCopy: 'Salin Tautan',
@@ -138,7 +138,7 @@ export const TEXT: I18N = {
     manageLenses: 'Kelola Lensa',
     manageAlbums: 'Kelola Album',
     manageTags: 'Kelola Tag',
-    manageRecipes: 'Kelola Resep',
+
     selectMedia: 'Pilih Foto ...',
     selectMediaExit: 'Berhenti Memilih',
     appInsights: 'Wawasan Aplikasi',

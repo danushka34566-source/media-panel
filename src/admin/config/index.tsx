@@ -1,8 +1,8 @@
 import IconSort from '@/components/icons/IconSort';
-import { BiData, BiGlobe, BiHide, BiLockAlt, BiPencil } from 'react-icons/bi';
+import { BiData, BiHide, BiLockAlt, BiPencil } from 'react-icons/bi';
 import { CgDebug } from 'react-icons/cg';
 import { FaRegFolderClosed } from 'react-icons/fa6';
-import { HiOutlineCog, HiSparkles } from 'react-icons/hi';
+import { HiOutlineCog } from 'react-icons/hi';
 import { IoMdGrid } from 'react-icons/io';
 import { PiPaintBrushHousehold } from 'react-icons/pi';
 import { RiSpeedMiniLine } from 'react-icons/ri';
@@ -33,20 +33,11 @@ const ADMIN_CONFIG_SECTIONS = [{
   required: true,
   icon: <BiPencil size={16} />,
 }, {
-  title: 'External Services',
-  required: false,
-  icon: <BiGlobe size={16} className="translate-y-[1px]" />,
-}, {
-  title: 'AI Text',
-  titleShort: 'AI',
-  required: false,
-  icon: <HiSparkles size={14} />,
-}, {
   title: 'Performance',
   required: false,
   icon: <RiSpeedMiniLine size={19} className="translate-y-[1px]" />,
 }, {
-  title: 'Categories',
+  title: 'Groups',
   required: false,
   icon: <FaRegFolderClosed size={15} />,
 }, {

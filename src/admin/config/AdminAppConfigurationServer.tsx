@@ -1,3 +1,4 @@
+import { getGroupCatalog } from '@/groups/server';
 import AdminAppConfigurationClient from './AdminAppConfigurationClient';
 import { APP_CONFIGURATION } from '@/app/config';
 import { testConnectionsAction } from '@/admin/actions';
@@ -16,12 +17,14 @@ export default async function AdminAppConfigurationServer({
   simplifiedView?: boolean
 }) {
   const [
+    groupCatalog,
     connectionErrors,
     processingSettings,
     processingConnectionSettings,
     siteAccessSettings,
     applicationSettings,
   ] = await Promise.all([
+    getGroupCatalog().catch(() => undefined),
     testConnectionsAction().catch(() => undefined),
     getProcessingSettings().catch(() => undefined),
     getProcessingConnectionSettingsResolution().catch(() => undefined),
@@ -37,11 +40,12 @@ export default async function AdminAppConfigurationServer({
         : APP_CONFIGURATION.isStaticallyOptimized,
       connectionErrors,
       secret,
+      groupCatalog,
       processingSettings,
       processingConnectionSettings: processingConnectionSettings && {
         // Show the saved URL and the effective presence of each masked key.
         orchestratorBaseUrl:
-          processingConnectionSettings.stored.orchestratorBaseUrl,
+          processingConnectionSettings.stored.orchestratorBaseUrl ?? processingConnectionSettings.effective.orchestratorBaseUrl,
         hasOrchestratorSecret: Boolean(
           processingConnectionSettings.effective.orchestratorSharedSecret,
         ),

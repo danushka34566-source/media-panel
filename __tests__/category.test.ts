@@ -12,7 +12,6 @@ describe('set', () => {
       'cameras,recipes,tags,films,focal-lengths,lenses',
     )).toStrictEqual([
       'cameras',
-      'recipes',
       'tags',
       'films',
       'focal-lengths',
@@ -23,7 +22,6 @@ describe('set', () => {
       'cameras, recipes, tags, films',
     )).toStrictEqual([
       'cameras',
-      'recipes',
       'tags',
       'films',
     ]);

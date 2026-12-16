@@ -1,3 +1,5 @@
+import { GroupProvider } from '@/groups/GroupProvider';
+import { getGroupCatalogSafe } from '@/groups/server';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
 import { clsx } from 'clsx/lite';
@@ -20,7 +22,7 @@ import Nav from '@/app/Nav';
 import Footer from '@/app/Footer';
 import SwrConfigClient from '@/swr/SwrConfigClient';
 import { revalidatePath } from 'next/cache';
-import ThemeColors from '@/app/ThemeColors';
+
 import AppTextProvider from '@/i18n/state/AppTextProvider';
 import SharedHoverProvider from '@/components/shared-hover/SharedHoverProvider';
 import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
@@ -35,8 +37,8 @@ import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
 import InlineDocumentScript from '@/components/InlineDocumentScript';
 
 import '../tailwind.css';
-import { Geist, IBM_Plex_Mono } from "next/font/google";
-import { cn } from "@/lib/utils";
+import { Geist, IBM_Plex_Mono } from 'next/font/google';
+import { cn } from '@/lib/utils';
 
 // Most browsing pages use IBM Plex Mono. Load Geist when a visible element
 // uses it so the root preload does not compete with the shared stylesheet.
@@ -112,68 +114,71 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
+  const groupCatalog = await getGroupCatalogSafe();
   return (
     <html
       lang={HTML_LANG}
       // Suppress hydration errors due to next-themes behavior
       suppressHydrationWarning
-      className={cn("font-sans", geist.variable, plexMono.variable)}
+      className={cn('font-sans', geist.variable, plexMono.variable)}
     >
       <body className={clsx(
         // Center on large screens
         '3xl:flex flex-col items-center',
       )}>
         <InlineDocumentScript id="shuffle-reload-bootstrap" html={SHUFFLE_RELOAD_BEFORE_PAINT} />
-        <AppStateProvider
-          areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}
-        >
-          <AppTextProvider>
-            <SelectMediaProvider>
-              <ThemeColors />
-              <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
-                <SwrConfigClient>
-                  <FavoriteSaveRecovery />
-                  <SharedHoverProvider>
-                    <DeferredGlobalFeatures
-                      onLastUpload={async () => {
-                        'use server';
-                        revalidatePath('/admin', 'layout');
-                      }}
-                    />
-                    <IdleSessionLogout />
-                    <div data-site-layout className={clsx(
-                      'mx-3 mb-3',
-                      'lg:mx-6 lg:mb-6',
-                    )}>
-                      <Nav />
-                      <DeferredAdminBatchEditPanel />
-                      <main>
-                        <div
-                          data-page-content
-                          className={clsx(
-                            'min-h-[16rem] sm:min-h-[30rem]',
-                            'mb-12',
-                            'space-y-5',
-                          )}
-                        >
-                          {children}
-                        </div>
-                      </main>
-                      <Footer />
-                    </div>
-                  </SharedHoverProvider>
-                </SwrConfigClient>
-                {process.env.VERCEL === '1' && <>
-                  <Analytics debug={false} />
-                  <SpeedInsights debug={false} />
-                </>}
-                <MediaEscapeHandler />
-                <PageResumeRecovery />
-                <ToasterWithThemes />
-              </ThemeProvider>
-            </SelectMediaProvider>
-          </AppTextProvider>
-        </AppStateProvider>
+        <GroupProvider catalog={groupCatalog}>
+          <AppStateProvider
+            areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}
+          >
+            <AppTextProvider>
+              <SelectMediaProvider>
+
+                <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
+                  <SwrConfigClient>
+                    <FavoriteSaveRecovery />
+                    <SharedHoverProvider>
+                      <DeferredGlobalFeatures
+                        onLastUpload={async () => {
+                          'use server';
+                          revalidatePath('/admin', 'layout');
+                        }}
+                      />
+                      <IdleSessionLogout />
+                      <div data-site-layout className={clsx(
+                        'mx-3 mb-3',
+                        'lg:mx-6 lg:mb-6',
+                      )}>
+                        <Nav />
+                        <DeferredAdminBatchEditPanel />
+                        <main>
+                          <div
+                            data-page-content
+                            className={clsx(
+                              'min-h-[16rem] sm:min-h-[30rem]',
+                              'mb-12',
+                              'space-y-5',
+                            )}
+                          >
+                            {children}
+                          </div>
+                        </main>
+                        <Footer />
+                      </div>
+                    </SharedHoverProvider>
+                  </SwrConfigClient>
+                  {process.env.VERCEL === '1' && <>
+                    <Analytics debug={false} />
+                    <SpeedInsights debug={false} />
+                  </>}
+                  <MediaEscapeHandler />
+                  <PageResumeRecovery />
+                  <ToasterWithThemes />
+                </ThemeProvider>
+              </SelectMediaProvider>
+            </AppTextProvider>
+          </AppStateProvider>
+        </GroupProvider>
         {PAGE_SCRIPT_URLS.map(url => <Script key={url} src={url} />)}
       </body>
     </html>

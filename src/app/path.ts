@@ -34,7 +34,7 @@ export const PATH_FULL_INFERRED = GRID_HOMEPAGE_ENABLED
 // Sort
 export const PARAM_SORT_TYPE_TAKEN_AT     = 'taken-at';
 export const PARAM_SORT_TYPE_UPLOADED_AT  = 'uploaded-at';
-export const PARAM_SORT_TYPE_COLOR        = 'chromatic';
+
 export const PARAM_SORT_TYPE_SHUFFLE      = 'shuffle';
 export const PARAM_SORT_ORDER_DESCENDING  = 'descending';
 export const PARAM_SORT_ORDER_ASCENDING   = 'ascending';
@@ -55,14 +55,14 @@ export const PREFIX_CATEGORY            = '/category';
 export const PREFIX_STUDIO              = '/studio';
 export const PREFIX_PERFORMER           = '/performer';
 export const PREFIX_CONTENT_TYPE        = '/content-type';
-export const PREFIX_RECIPE              = '/recipe';
+
 export const PREFIX_FILM                = '/film';
 export const PREFIX_FOCAL_LENGTH        = '/focal';
 export const PREFIX_YEAR                = '/year';
 export const PREFIX_RECENTS             = '/recents';
 
 // Dynamic paths
-const PATH_MEDIA_ROOT_DYNAMIC           = `/[photoId]`;
+const PATH_MEDIA_ROOT_DYNAMIC           = '/[photoId]';
 const PATH_CAMERA_DYNAMIC               = `${PREFIX_CAMERA}/[make]/[model]`;
 const PATH_LENS_DYNAMIC                 = `${PREFIX_LENS}/[make]/[model]`;
 const PATH_ALBUM_DYNAMIC                = `${PREFIX_ALBUM}/[album]`;
@@ -73,7 +73,7 @@ const PATH_PERFORMER_DYNAMIC            = `${PREFIX_PERFORMER}/[performer]`;
 const PATH_CONTENT_TYPE_DYNAMIC         = `${PREFIX_CONTENT_TYPE}/[contentType]`;
 const PATH_FILM_DYNAMIC                 = `${PREFIX_FILM}/[film]`;
 const PATH_FOCAL_LENGTH_DYNAMIC         = `${PREFIX_FOCAL_LENGTH}/[focal]`;
-const PATH_RECIPE_DYNAMIC               = `${PREFIX_RECIPE}/[recipe]`;
+
 const PATH_YEAR_DYNAMIC                 = `${PREFIX_YEAR}/[year]`;
 const PATH_RECENTS_DYNAMIC              = `${PREFIX_RECENTS}/[photoId]`;
 
@@ -92,7 +92,7 @@ export const PATH_ADMIN_STUDIOS         = `${PATH_ADMIN}/studios`;
 export const PATH_ADMIN_PERFORMERS      = `${PATH_ADMIN}/performers`;
 export const PATH_ADMIN_CONTENT_TYPES   = `${PATH_ADMIN}/content-types`;
 export const PATH_ADMIN_TAGS            = `${PATH_ADMIN}/tags`;
-export const PATH_ADMIN_RECIPES         = `${PATH_ADMIN}/recipes`;
+
 export const PATH_ADMIN_CONFIGURATION   = `${PATH_ADMIN}/configuration`;
 export const PATH_ADMIN_INSIGHTS        = `${PATH_ADMIN}/insights`;
 export const PATH_ADMIN_STATS           = `${PATH_ADMIN}/stats`;
@@ -131,7 +131,6 @@ export const PATHS_ADMIN = [
   PATH_ADMIN_PERFORMERS,
   PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_TAGS,
-  PATH_ADMIN_RECIPES,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_STATS,
   PATH_ADMIN_CONFIGURATION,
@@ -156,14 +155,13 @@ export const PATHS_TO_CACHE = [
   PATH_CONTENT_TYPE_DYNAMIC,
   PATH_FILM_DYNAMIC,
   PATH_FOCAL_LENGTH_DYNAMIC,
-  PATH_RECIPE_DYNAMIC,
   PATH_YEAR_DYNAMIC,
   PATH_RECENTS_DYNAMIC,
   ...PATHS_ADMIN,
 ];
 
 type MediaPathParams  = { photo: MediaOrMediaId } & MediaSetCategory & {
-  showRecipe?: boolean
+
   sortBy?: import('@/media/sort').SortBy
   shuffleSeed?: string
   query?: string
@@ -219,12 +217,12 @@ export const pathForAdminPerformerEdit = (performer: string) =>
 export const pathForAdminContentTypeEdit = (contentType: string) =>
   `${PATH_ADMIN_CONTENT_TYPES}/${encodeURIComponent(contentType)}/${EDIT}`;
 
-export const pathForAdminRecipeEdit = (recipe: string) =>
-  `${PATH_ADMIN_RECIPES}/${recipe}/${EDIT}`;
+
 
 type MediaOrMediaId = Media | string;
 
 const getMediaPathPrefix = ({
+  group,
   recent,
   year,
   camera,
@@ -237,12 +235,14 @@ const getMediaPathPrefix = ({
   contentType,
   film,
   focal,
-  recipe,
+
 }: MediaSetCategory) => {
   // Default to root (no trailing slash) to avoid generating //{id}
   let prefix = '';
 
-  if (recent) {
+  if (group) {
+    prefix = `/group/${encodeURIComponent(group.slug ?? group.id)}/${encodeURIComponent(group.value)}`;
+  } else if (recent) {
     prefix = PREFIX_RECENTS;
   } else if (year) {
     prefix = pathForYear(year);
@@ -262,8 +262,6 @@ const getMediaPathPrefix = ({
     prefix = pathForPerformer(performer);
   } else if (contentType) {
     prefix = pathForContentType(contentType);
-  } else if (recipe) {
-    prefix = pathForRecipe(recipe);
   } else if (film) {
     prefix = pathForFilm(film);
   } else if (focal) {
@@ -351,8 +349,7 @@ export const pathForSearch = (query: string) => {
 export const getMediaSearchQuery = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
 
-export const pathForRecipe = (recipe: string) =>
-  `${PREFIX_RECIPE}/${recipe}`;
+
 
 export const pathForFilm = (film: string) =>
   `${PREFIX_FILM}/${film}`;
@@ -391,8 +388,7 @@ export const pathForPerformerImage = (performer: string) =>
 export const pathForContentTypeImage = (contentType: string) =>
   pathForImage(pathForContentType(contentType));
 
-export const pathForRecipeImage = (recipe: string) =>
-  pathForImage(pathForRecipe(recipe));
+
 
 export const pathForFilmImage = (film: string) =>
   pathForImage(pathForFilm(film));
@@ -455,8 +451,7 @@ export const absolutePathForPerformer = (performer: string, share?: boolean) =>
 export const absolutePathForContentType = (contentType: string, share?: boolean) =>
   `${getBaseUrl(share)}${pathForContentType(contentType)}`;
 
-export const absolutePathForRecipe = (recipe: string, share?: boolean) =>
-  `${getBaseUrl(share)}${pathForRecipe(recipe)}`;
+
 
 export const absolutePathForFilm = (film: string, share?: boolean) =>
   `${getBaseUrl(share)}${pathForFilm(film)}`;
@@ -497,8 +492,7 @@ export const absolutePathForPerformerImage = (performer: string) =>
 export const absolutePathForContentTypeImage = (contentType: string) =>
   `${absolutePathForContentType(contentType)}/${IMAGE}`;
 
-export const absolutePathForRecipeImage = (recipe: string) =>
-  `${absolutePathForRecipe(recipe)}/${IMAGE}`;
+
 
 export const absolutePathForFilmImage = (film: string) =>
   `${absolutePathForFilm(film)}/${IMAGE}`;
@@ -514,12 +508,12 @@ export const absolutePathForRecentsImage = () =>
 
 const stringCollectionKeys = new Map<string, keyof Pick<MediaSetCategory,
   'year' | 'album' | 'tag' | 'category' | 'studio' | 'performer' |
-  'contentType' | 'recipe' | 'film'
+  'contentType' | 'film'
 >>([
   [PREFIX_YEAR, 'year'], [PREFIX_ALBUM, 'album'], [PREFIX_TAG, 'tag'],
   [PREFIX_CATEGORY, 'category'], [PREFIX_STUDIO, 'studio'],
   [PREFIX_PERFORMER, 'performer'], [PREFIX_CONTENT_TYPE, 'contentType'],
-  [PREFIX_RECIPE, 'recipe'], [PREFIX_FILM, 'film'],
+  [PREFIX_FILM, 'film'],
 ]);
 
 const reservedRootPaths = new Set([
@@ -528,7 +522,7 @@ const reservedRootPaths = new Set([
   PATH_OG, PATH_SEARCH, PATH_SITEMAP, PATH_RSS_XML, PATH_FEED_JSON,
   '/sign-up', '/verify-email', '/password-reset', '/home-image', '/film-demo',
   '/template-image', '/template-image-tight', '/template-url', '/favicon.ico',
-  '/terms', '/privacy',
+  '/terms', '/privacy', '/group',
   ...stringCollectionKeys.keys(), PREFIX_CAMERA, PREFIX_LENS,
   PREFIX_FOCAL_LENGTH, PREFIX_RECENTS,
 ]);
@@ -586,13 +580,9 @@ export const isPathTag = (pathname = '') =>
 export const isPathTagMedia = (pathname = '') =>
   new RegExp(`^${PREFIX_TAG}/[^/]+/[^/]+/?$`).test(pathname);
 
-// recipe/[recipe]
-export const isPathRecipe = (pathname = '') =>
-  new RegExp(`^${PREFIX_RECIPE}/[^/]+/?$`).test(pathname);
 
-// recipe/[recipe]/[photoId]
-export const isPathRecipeMedia = (pathname = '') =>
-  new RegExp(`^${PREFIX_RECIPE}/[^/]+/[^/]+/?$`).test(pathname);
+
+
 
 // film/[film]
 export const isPathFilm = (pathname = '') =>
@@ -688,6 +678,11 @@ export const getPathComponents = (
   const prefix = `/${section}`;
   if (parts.some(part => !part)) { return {}; }
 
+  if (prefix === '/group' && (parts.length === 2 || parts.length === 3)) {
+    const [slug, value, photoId] = parts;
+    if (photoId === IMAGE) { return {}; }
+    return { group: { id: slug, slug, value }, photoId };
+  }
   if (prefix === PREFIX_RECENTS && parts.length <= 1) {
     if (parts[0] === IMAGE) { return {}; }
     return { recent: true, photoId: parts[0] };
@@ -702,10 +697,8 @@ export const getPathComponents = (
   }
   if (parts.length !== 1 && parts.length !== 2) { return {}; }
   const [value, photoId] = parts;
-  if (photoId === IMAGE && [
-    PREFIX_FOCAL_LENGTH, PREFIX_YEAR, PREFIX_FILM, PREFIX_RECIPE,
-    PREFIX_ALBUM, PREFIX_TAG,
-  ].includes(prefix)) { return {}; }
+  if (photoId === IMAGE) { return {}; }
+
   if (prefix === PREFIX_FOCAL_LENGTH) {
     const focal = value.match(/^(\d+)mm$/);
     return focal ? { focal: Number(focal[1]), photoId } : {};

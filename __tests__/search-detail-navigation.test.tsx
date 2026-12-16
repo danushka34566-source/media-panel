@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import MediaPage, { generateMetadata } from '../app/[photoId]/page';
 import SearchPage from '../app/search/page';
 import { pathForMedia } from '@/app/path';
-import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
+
 import { formattedDateRangeForMedia, type Media } from '@/media';
 import { getMediaNearIdCached } from '@/media/cache';
 import { getMedia, getMediaMeta } from '@/media/query';
@@ -41,7 +41,7 @@ jest.mock('../src/media/cache', () => ({
 }));
 jest.mock('../src/media/sort/preference', () => ({
   getEffectiveMediaSortOptions: async () => ({
-    sortBy: 'createdAtAsc', sortWithPriority: true,
+    sortBy: 'createdAtAsc',
   }),
 }));
 
@@ -83,7 +83,7 @@ jest.mock('../src/tag/PrivateHeader', () => () => null);
 jest.mock('../src/camera/CameraHeader', () => () => null);
 jest.mock('../src/film/FilmHeader', () => () => null);
 jest.mock('../src/focal/FocalLengthHeader', () => () => null);
-jest.mock('../src/recipe/RecipeHeader', () => () => null);
+
 jest.mock('../src/lens/LensHeader', () => () => null);
 jest.mock('../src/year/YearHeader', () => () => null);
 jest.mock('../src/recents/RecentsHeader', () => () => null);
@@ -240,7 +240,7 @@ it('renders the detail before neighbours and adds navigation without replacing i
     expect(options).toMatchObject({
       excludeFromFeeds: true,
       sortBy,
-      sortWithPriority: USER_DEFAULT_SORT_OPTIONS.sortWithPriority,
+
       query,
     });
   }

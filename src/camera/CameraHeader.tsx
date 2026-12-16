@@ -3,7 +3,6 @@ import MediaHeader from '@/media/MediaHeader';
 import { Camera, cameraFromMedia } from '.';
 import MediaCamera from './MediaCamera';
 import { descriptionForCameraMedia } from './meta';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function CameraHeader({
@@ -45,7 +44,7 @@ export default async function CameraHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton
     />
   );

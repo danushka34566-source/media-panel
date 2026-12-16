@@ -50,16 +50,16 @@ jest.mock('../src/components/LinkWithStatus', () => ({
     onPointerLeave?: PointerEventHandler<HTMLAnchorElement>
   }) => <a href="#video" ref={ref} data-track-status={trackLoadingStatus}
     onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onClick={event => {
-    event.preventDefault();
-    onNavigate?.();
-  }}>{children({ isLoading: false })}</a>,
+      event.preventDefault();
+      onNavigate?.();
+    }}>{children({ isLoading: false })}</a>,
 }));
 const mockPreload = jest.fn((_options: Parameters<typeof useMediaPreload>[0]) =>
   ({ shouldLoad: true, isInRange: true, isVisible: false }));
 jest.mock('../src/media/useMediaPreload', () => (options: Parameters<typeof useMediaPreload>[0]) =>
   mockPreload(options));
 jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
-jest.mock('../src/media/color/MediaColors', () => () => null);
+
 
 it('abandons a related-card hover prefetch when detail navigation starts', () => {
   jest.useFakeTimers();

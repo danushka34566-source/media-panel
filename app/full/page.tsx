@@ -12,14 +12,14 @@ import { redirect } from 'next/navigation';
 
 export const maxDuration = 60;
 
-const getFeedMediaCached = cache((sortBy: SortBy, sortWithPriority: boolean) =>
-  getMediaPageCached(getFeedQueryOptions({ isGrid: false, sortBy, sortWithPriority })));
+const getFeedMediaCached = cache((sortBy: SortBy) =>
+  getMediaPageCached(getFeedQueryOptions({ isGrid: false, sortBy })));
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { sortBy, sortWithPriority } = await getEffectiveMediaSortOptionsCached();
+  const { sortBy } = await getEffectiveMediaSortOptionsCached();
   if (sortBy === 'shuffle') { return generateOgImageMetaForMedia([]); }
-  const { photos } = await getFeedMediaCached(sortBy, sortWithPriority)
+  const { photos } = await getFeedMediaCached(sortBy)
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);
 }
@@ -31,7 +31,7 @@ export default async function FullPage({ searchParams }: PageProps<'/full'>) {
   }
   const { photos, hasMore } = await getFeedMediaCached(
     sortOptions.sortBy,
-    sortOptions.sortWithPriority,
+
   );
 
   return (

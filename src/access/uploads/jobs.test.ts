@@ -25,6 +25,7 @@ jest.mock('@/platforms/postgres', () => ({
     return run;
   },
 }));
+jest.mock('@/groups/server', () => ({ getGroupCatalog: async () => ({ groups: [{ id: 'custom-project', source: 'custom', enabled: true, removed: false, scope: 'both' }] }) }));
 jest.mock('@/app/config', () => ({ get UNIQUE_MEDIA_NAMES() { return mockUniqueNames; } }));
 jest.mock('@/utility/nanoid', () => ({ generateMediaNanoid: () => randomUUID().replaceAll('-','').slice(0,12) }));
 jest.mock('@/platforms/storage', () => ({
@@ -39,9 +40,9 @@ jest.mock('./storage', () => ({
 }));
 jest.mock('@/media/query', () => ({
   insertMediaWithSql: async (media: Record<string, unknown>) => {
-    await mockQuery(`INSERT INTO media(id,url,media_type,title,tags,hidden,caption,semantic_description,categories,studio,performers,content_type,exclude_from_feeds,poster_url,preview_url,transcode_status)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-    ['id','url','mediaType','title','tags','hidden','caption','semanticDescription','categories','studio','performers','contentType','excludeFromFeeds','posterUrl','previewUrl','transcodeStatus'].map(key => media[key] ?? null));
+    await mockQuery(`INSERT INTO media(id,url,media_type,title,tags,hidden,caption,semantic_description,categories,studio,performers,content_type,exclude_from_feeds,poster_url,preview_url,transcode_status,custom_groups)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+    ['id','url','mediaType','title','tags','hidden','caption','semanticDescription','categories','studio','performers','contentType','excludeFromFeeds','posterUrl','previewUrl','transcodeStatus','customGroups'].map(key => key === 'customGroups' ? JSON.stringify(media[key] ?? {}) : media[key] ?? null));
     return media.id;
   },
 }));
@@ -61,7 +62,7 @@ beforeAll(async () => {
     CREATE TABLE nileframe_connector_settings(id boolean PRIMARY KEY,sync_enabled boolean);
     CREATE TABLE media(id text PRIMARY KEY,url varchar(255),media_type text,title text,tags text[],hidden boolean,
       caption text,semantic_description text,categories text[],studio text,performers text[],content_type text[],
-      exclude_from_feeds boolean,poster_url text,preview_url text,transcode_status text,updated_at timestamptz DEFAULT now());
+      exclude_from_feeds boolean,poster_url text,preview_url text,transcode_status text,custom_groups jsonb DEFAULT '{}'::jsonb,updated_at timestamptz DEFAULT now());
     CREATE TABLE albums(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),title text,slug text UNIQUE);
     CREATE TABLE album_media(album_id uuid REFERENCES albums(id),media_id text REFERENCES media(id),PRIMARY KEY(album_id,media_id));
   `);
@@ -93,7 +94,7 @@ it('keeps mutable details separate from the resumable request and registers the 
 it('retains edits on either side of registration without overwriting processor state', async () => {
   const file = input(); await createJob(owner,file); await completeJob(owner,file.id,{source:[]});
   await Promise.all([registerJob(owner,file.id),updateJobDetails(owner,file.id,{revision:0,details:details('After registration')})]);
-  await mockQuery("UPDATE media SET transcode_status='ready',poster_url='https://storage.test/generated.jpg',preview_url='https://storage.test/generated.mp4'");
+  await mockQuery('UPDATE media SET transcode_status=\'ready\',poster_url=\'https://storage.test/generated.jpg\',preview_url=\'https://storage.test/generated.mp4\'');
   await updateJobDetails(owner,file.id,{revision:1,details:details('Second edit')});
   expect((await mockQuery('SELECT title,transcode_status,url,poster_url,preview_url FROM media')).rows[0]).toMatchObject({title:'Second edit',transcode_status:'ready',poster_url:'https://storage.test/generated.jpg',preview_url:'https://storage.test/generated.mp4'});
 });
@@ -138,7 +139,7 @@ it('uses a unique suffix when configured, without changing it on resume', async 
 it('registers long storage URLs without truncating their filenames on older schemas',async()=>{
   const file=input();await createJob(owner,file);await completeJob(owner,file.id,{source:[]});
   const url='https://storage.test/desktop/'+file.id+'/'+('a'.repeat(240))+'.mp4';
-  await mockQuery("UPDATE nileframe_desktop_uploads SET object_url=$2 WHERE id=$1",[file.id,url]);
+  await mockQuery('UPDATE nileframe_desktop_uploads SET object_url=$2 WHERE id=$1',[file.id,url]);
   const {mediaId}=await registerJob(owner,file.id);
   expect((await mockQuery('SELECT url FROM media WHERE id=$1',[mediaId])).rows[0]).toEqual({url});
 });
@@ -148,12 +149,29 @@ it('enforces ownership, revocation, connector state, cancelled jobs and transfer
   await expect(readJob(other,file.id)).rejects.toMatchObject({status:404});
   await expect(updateJobDetails(other,file.id,{revision:0,details:details()})).rejects.toMatchObject({status:404});
   await expect(createJob(owner,{...file,source:{...file.source,size:7}})).rejects.toMatchObject({code:'upload_mismatch'});
-  await mockQuery("UPDATE auth_users SET role='user' WHERE id=$1",[owner]);
+  await mockQuery('UPDATE auth_users SET role=\'user\' WHERE id=$1',[owner]);
   await expect(updateJobDetails(owner,file.id,{revision:0,details:details()})).rejects.toMatchObject({status:403});
-  await mockQuery("UPDATE auth_users SET role='admin' WHERE id=$1",[owner]);
+  await mockQuery('UPDATE auth_users SET role=\'admin\' WHERE id=$1',[owner]);
   await mockQuery('UPDATE nileframe_connector_settings SET sync_enabled=false');
   await expect(updateJobDetails(owner,file.id,{revision:0,details:details()})).rejects.toMatchObject({status:403});
   await mockQuery('UPDATE nileframe_connector_settings SET sync_enabled=true');
   await cancelJob(owner,file.id);
   await expect(updateJobDetails(owner,file.id,{revision:0,details:details()})).rejects.toMatchObject({code:'upload_closed'});
+});
+
+it('persists custom groups from the uploading draft through registration and later edits', async () => {
+  const file = input(); await createJob(owner, file);
+  const first = { ...details(), customGroups: JSON.stringify({ 'custom-project': ['Travel'] }) };
+  await updateJobDetails(owner, file.id, { revision: 0, details: first });
+  await completeJob(owner, file.id, { source: [] });
+  const { mediaId } = await registerJob(owner, file.id);
+  expect((await mockQuery('SELECT custom_groups FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ custom_groups: { 'custom-project': ['Travel'] } });
+  await updateJobDetails(owner, file.id, { revision: 1, details: { ...first, customGroups: JSON.stringify({ 'custom-project': ['Work'] }) } });
+  expect((await mockQuery('SELECT custom_groups FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ custom_groups: { 'custom-project': ['Work'] } });
+  await mockQuery('UPDATE media SET custom_groups=$2 WHERE id=$1', [mediaId, JSON.stringify({ 'custom-project': ['Updated elsewhere'] })]);
+  await updateJobDetails(owner, file.id, { revision: 2, details: { ...first, title: 'Only the title changed', customGroups: JSON.stringify({ 'custom-project': ['Work'] }) } });
+  expect((await mockQuery('SELECT custom_groups FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ custom_groups: { 'custom-project': ['Updated elsewhere'] } });
 });

@@ -1,3 +1,4 @@
+import { useGroups } from '@/groups/GroupProvider';
 import MediaCamera from '@/camera/MediaCamera';
 import { MediaSetCategories } from '@/category';
 import MaskedScroll from '@/components/MaskedScroll';
@@ -5,12 +6,14 @@ import MediaAlbum from '@/album/MediaAlbum';
 import MediaTag from '@/tag/MediaTag';
 import PersonalFavoritesLink from './PersonalFavoritesLink';
 import clsx from 'clsx/lite';
-import { CATEGORY_VISIBILITY } from '@/app/config';
+
 import MediaRecents from '@/recents/MediaRecents';
+import MediaYear from '@/year/MediaYear';
+import { Folder } from 'lucide-react';
 import MediaFilm from '@/film/MediaFilm';
 import MediaFocalLength from '@/focal/MediaFocalLength';
 import MediaLens from '@/lens/MediaLens';
-import MediaRecipe from '@/recipe/MediaRecipe';
+
 import LoaderButton from '@/components/primitives/LoaderButton';
 import { useAppState } from '@/app/AppState';
 import { ComponentProps, useMemo } from 'react';
@@ -32,6 +35,7 @@ export default function TopMediaEntities({
   className?: string
 }) {
   const { setIsCommandKOpen } = useAppState();
+  const { groups } = useGroups();
 
   const { utility } = useAppText();
 
@@ -41,7 +45,7 @@ export default function TopMediaEntities({
     tags,
     camera,
     lens,
-    recipe,
+
     film,
     focal,
   } = useMemo(() => getTopEntities(categories), [categories]);
@@ -57,61 +61,24 @@ export default function TopMediaEntities({
       )}
       fadeSize={50}
     >
-      <PersonalFavoritesLink {...ENTITY_LINK_PROPS} />
-      {hasRecents &&
-        <MediaRecents
-          key="recents"
-          {...ENTITY_LINK_PROPS}
-        />}
-      {albums.map(({ album }) =>
-        <MediaAlbum
-          key={album.id}
-          album={album}
-          {...ENTITY_LINK_PROPS}
-        />,
-      )}
-      {tags.map(({ tag }) =>
-        <MediaTag
-          key={tag}
-          tag={tag}
-          {...ENTITY_LINK_PROPS}
-        />,
-      )}
-      {CATEGORY_VISIBILITY
-        .map(category => {
-          switch (category) {
-            case 'cameras': return camera &&
-              <MediaCamera
-                key="cameras"
-                camera={camera}
-                {...ENTITY_LINK_PROPS}
-              />;
-            case 'lenses': return lens &&
-              <MediaLens
-                key="lenses"
-                lens={lens}
-                {...ENTITY_LINK_PROPS}
-              />;
-            case 'recipes': return recipe &&
-              <MediaRecipe
-                key="recipes"
-                recipe={recipe}
-                {...ENTITY_LINK_PROPS}
-              />;
-            case 'films': return film &&
-              <MediaFilm
-                key="films"
-                film={film}
-                {...ENTITY_LINK_PROPS}
-              />;
-            case 'focal-lengths': return focal &&
-              <MediaFocalLength
-                key="focal-lengths"
-                focal={focal}
-                {...ENTITY_LINK_PROPS}
-              />;
-          }
-        })}
+      {groups.map(group => {
+        switch (group.id) {
+          case 'favourites': return <PersonalFavoritesLink key={group.id} {...ENTITY_LINK_PROPS} />;
+          case 'recents': return hasRecents && <MediaRecents key={group.id} {...ENTITY_LINK_PROPS} />;
+          case 'years': return categories.years.slice(0, 3).map(({ year }) =>
+            <MediaYear key={year} year={year} {...ENTITY_LINK_PROPS} />);
+          case 'albums': return albums.map(({ album }) => <MediaAlbum key={album.id} album={album} {...ENTITY_LINK_PROPS} />);
+          case 'tags': return tags.map(({ tag }) => <MediaTag key={tag} tag={tag} {...ENTITY_LINK_PROPS} />);
+          case 'cameras': return camera && <MediaCamera key={group.id} camera={camera} {...ENTITY_LINK_PROPS} />;
+          case 'lenses': return lens && <MediaLens key={group.id} lens={lens} {...ENTITY_LINK_PROPS} />;
+          case 'films': return film && <MediaFilm key={group.id} film={film} {...ENTITY_LINK_PROPS} />;
+          case 'focal-lengths': return focal && <MediaFocalLength key={group.id} focal={focal} {...ENTITY_LINK_PROPS} />;
+          default: return categories.extraGroups?.find(set => set.id === group.id)?.items.slice(0, 3)
+            .map(item => <EntityLink key={item.value} {...ENTITY_LINK_PROPS} icon={<Folder size={14} />}
+              label={item.value} path={item.path} hoverType="none" hoverCount={item.count}
+              title={group.label + ': ' + item.value} />);
+        }
+      })}
       <LoaderButton
         icon={<BiExpandVertical
           className="text-medium translate-y-[0.75px] text-[0.9rem]"

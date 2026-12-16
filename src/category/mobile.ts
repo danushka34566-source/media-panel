@@ -1,15 +1,6 @@
 import { getTopNonFavTags, tagsHaveFavs } from '@/tag';
 import { MediaSetCategories } from '@/category';
-import {
-  SHOW_ALBUMS,
-  SHOW_CAMERAS,
-  SHOW_FILMS,
-  SHOW_FOCAL_LENGTHS,
-  SHOW_LENSES,
-  SHOW_RECENTS,
-  SHOW_RECIPES,
-  SHOW_TAGS,
-} from '@/app/config';
+
 
 const MAX_ALBUM_TAG_COUNT = 3;
 const MINIMUM_TOP_ENTITIES = 3;
@@ -18,21 +9,21 @@ export const getTopEntities = ({
   tags,
   recents,
   albums,
-  recipes,
+
   films,
   focalLengths,
   cameras,
   lenses,
 }: MediaSetCategories) => ({
   hasFavs: tagsHaveFavs(tags),
-  hasRecents: SHOW_RECENTS && recents.length > 0,
-  albums: SHOW_ALBUMS ? albums.slice(0, MAX_ALBUM_TAG_COUNT) : [],
-  tags: SHOW_TAGS ? getTopNonFavTags(tags).slice(0, MAX_ALBUM_TAG_COUNT) : [],
-  recipe: SHOW_RECIPES ? recipes[0]?.recipe : undefined,
-  film: SHOW_FILMS ? films[0]?.film : undefined,
-  focal: SHOW_FOCAL_LENGTHS ? focalLengths[0]?.focal : undefined,
-  camera: SHOW_CAMERAS ? cameras[0]?.camera : undefined,
-  lens: SHOW_LENSES ? lenses[0]?.lens : undefined,
+  hasRecents: recents.length > 0,
+  albums: albums.slice(0, MAX_ALBUM_TAG_COUNT),
+  tags: getTopNonFavTags(tags).slice(0, MAX_ALBUM_TAG_COUNT),
+
+  film: films[0]?.film,
+  focal: focalLengths[0]?.focal,
+  camera: cameras[0]?.camera,
+  lens: lenses[0]?.lens,
 });
 
 export const hasEnoughTopEntities = (categories: MediaSetCategories) => {

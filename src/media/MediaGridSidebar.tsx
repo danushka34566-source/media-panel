@@ -1,5 +1,10 @@
 'use client';
 
+import { useGroups } from '@/groups/GroupProvider';
+import EntityLink from '@/components/entity/EntityLink';
+import { Folder } from 'lucide-react';
+
+
 import MediaCamera from '@/camera/MediaCamera';
 import HeaderList from '@/components/HeaderList';
 import MediaTag from '@/tag/MediaTag';
@@ -20,9 +25,9 @@ import {
   HIDE_TAGS_WITH_ONE_MEDIA,
 } from '@/app/config';
 import { clsx } from 'clsx/lite';
-import MediaRecipe from '@/recipe/MediaRecipe';
+
 import IconCamera from '@/components/icons/IconCamera';
-import IconRecipe from '@/components/icons/IconRecipe';
+
 import IconTag from '@/components/icons/IconTag';
 import IconFilm from '@/components/icons/IconFilm';
 import IconLens from '@/components/icons/IconLens';
@@ -30,6 +35,7 @@ import MediaLens from '@/lens/MediaLens';
 import IconFocalLength from '@/components/icons/IconFocalLength';
 import {
   getCategoriesWithItemsCount,
+  CATEGORY_KEYS,
   MediaSetCategories,
 } from '@/category';
 import MediaFocalLength from '@/focal/MediaFocalLength';
@@ -83,16 +89,19 @@ export default function MediaGridSidebar({
     albums,
     tags,
     films,
-    recipes,
+
     focalLengths,
+    extraGroups = [],
   } = categories;
 
   const yearRows = useMemo(() => chunkArray(years, 3), [years]);
 
+  const { groups, label } = useGroups();
+  const categoryKeys = groups.map(group => group.id).filter(key => CATEGORY_KEYS.includes(key as typeof CATEGORY_VISIBILITY[number])) as typeof CATEGORY_VISIBILITY;
   const categoriesCount = getCategoriesWithItemsCount(
-    CATEGORY_VISIBILITY,
+    categoryKeys,
     categories,
-  );
+  ) + extraGroups.filter(set => set.items.length > 0 && groups.some(group => group.id === set.id)).length;
 
   const appText = useAppText();
 
@@ -104,7 +113,7 @@ export default function MediaGridSidebar({
 
   const maxItemsPerCategory = height
     ? Math.max(
-      Math.floor(height / categoriesCount / APPROXIMATE_ITEM_HEIGHT),
+      Math.floor(height / Math.max(categoriesCount, 1) / APPROXIMATE_ITEM_HEIGHT),
       // Always show at least 2 items
       2,
     )
@@ -133,7 +142,7 @@ export default function MediaGridSidebar({
   const yearsContent = years.length > 0
     ? <HeaderList
       key="years"
-      title={appText.category.yearPlural}
+      title={label('years', appText.category.yearPlural)}
       icon={<IconYear
         size={13}
         className="translate-x-[0.5px]"
@@ -160,7 +169,7 @@ export default function MediaGridSidebar({
   const camerasContent = cameras.length > 0
     ? <HeaderList
       key="cameras"
-      title={appText.category.cameraPlural}
+      title={label('cameras', appText.category.cameraPlural)}
       icon={<IconCamera
         size={14}
         className="translate-x-[1px]"
@@ -183,7 +192,7 @@ export default function MediaGridSidebar({
   const lensesContent = lenses.length > 0
     ? <HeaderList
       key="lenses"
-      title={appText.category.lensPlural}
+      title={label('lenses', appText.category.lensPlural)}
       icon={<IconLens size={15} />}
       maxItems={maxItemsPerCategory}
       items={lenses
@@ -203,7 +212,7 @@ export default function MediaGridSidebar({
   const albumsContent = albums.length > 0
     ? <HeaderList
       key="albums"
-      title={appText.category.albumPlural}
+      title={label('albums', appText.category.albumPlural)}
       icon={<IconAlbum
         size={13.5}
         className="translate-x-[1.5px]"
@@ -228,7 +237,7 @@ export default function MediaGridSidebar({
   const tagsContent = tags.length > 0
     ? <HeaderList
       key="tags"
-      title={appText.category.tagPlural}
+      title={label('tags', appText.category.tagPlural)}
       icon={<IconTag
         size={13.5}
         className="translate-x-[1.5px] translate-y-[1px]"
@@ -269,33 +278,12 @@ export default function MediaGridSidebar({
     />
     : null;
 
-  const recipesContent = recipes.length > 0
-    ? <HeaderList
-      key="recipes"
-      title={appText.category.recipePlural}
-      icon={<IconRecipe
-        size={16}
-        className="translate-x-[-1px]"
-      />}
-      maxItems={maxItemsPerCategory}
-      items={recipes
-        .map(({ recipe, count }) =>
-          <MediaRecipe
-            key={recipe}
-            recipe={recipe}
-            type="text-only"
-            hoverCount={count}
-            prefetch={false}
-            contrast="low"
-            badged
-          />)}
-    />
-    : null;
+
 
   const filmsContent = films.length > 0
     ? <HeaderList
       key="films"
-      title={appText.category.filmPlural}
+      title={label('films', appText.category.filmPlural)}
       icon={<IconFilm size={15} />}
       maxItems={maxItemsPerCategory}
       items={films
@@ -313,7 +301,7 @@ export default function MediaGridSidebar({
   const focalLengthsContent = focalLengths.length > 0
     ? <HeaderList
       key="focal-lengths"
-      title={appText.category.focalLengthPlural}
+      title={label('focal-lengths', appText.category.focalLengthPlural)}
       icon={<IconFocalLength size={13} />}
       maxItems={maxItemsPerCategory}
       items={focalLengths.map(({ focal, count }) =>
@@ -343,7 +331,8 @@ export default function MediaGridSidebar({
           }}
         />]}
       />}
-      {CATEGORY_VISIBILITY.map(category => {
+      {groups.map(group => {
+        const category = group.id;
         switch (category) {
           case 'recents': return recentsContent;
           case 'years': return yearsContent;
@@ -351,9 +340,15 @@ export default function MediaGridSidebar({
           case 'lenses': return lensesContent;
           case 'albums': return albumsContent;
           case 'tags': return tagsContent;
-          case 'recipes': return recipesContent;
+
           case 'films': return filmsContent;
           case 'focal-lengths': return focalLengthsContent;
+          default: {
+            const data = extraGroups.find(set => set.id === group.id);
+            return data?.items.length ? <HeaderList key={group.id} title={group.label} icon={<Folder size={14} />} maxItems={maxItemsPerCategory}
+              items={data.items.map(item => <EntityLink key={item.value} label={item.value} path={item.path}
+                icon={<Folder size={14} />} type="text-only" contrast="low" hoverCount={item.count} hoverType="none" prefetch={false} badged />)} /> : null;
+          }
         }
       })}
       <Suspense fallback={null}>

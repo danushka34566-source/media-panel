@@ -1,4 +1,5 @@
 'use client';
+import { useGroups } from '@/groups/GroupProvider';
 
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import IconFavs from '@/components/icons/IconFavs';
@@ -10,6 +11,7 @@ import { PATH_FAVORITES } from '@/app/path';
 export default function PersonalFavoritesLink(
   props: EntityLinkExternalProps,
 ) {
+  const { label } = useGroups();
   const {
     data: favoriteIds,
     isUserSignedIn,
@@ -20,7 +22,7 @@ export default function PersonalFavoritesLink(
   return (
     <EntityLink
       {...props}
-      label="Favorites"
+      label={label('favourites', 'Favorites')}
       path={PATH_FAVORITES}
       icon={<IconFavs size={13} highlight />}
       hoverCount={favoriteIds.length}

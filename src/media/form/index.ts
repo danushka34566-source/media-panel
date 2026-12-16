@@ -16,23 +16,21 @@ import {
 } from '@/utility/date';
 import { roundToNumber } from '@/utility/number';
 import { parseAspectRatio } from '@/utility/size';
-import { convertStringToArray, parameterize } from '@/utility/string';
+import { convertStringToArray } from '@/utility/string';
 import { generateMediaNanoid } from '@/utility/nanoid';
 import { TAG_FAVS, getValidationMessageForTags } from '@/tag';
-import { MAKE_FUJIFILM } from '@/platforms/fujifilm';
-import { FujifilmRecipe } from '@/platforms/fujifilm/recipe';
+import { GROUP_VALUES_ERROR, parseGroupAssignments } from '@/groups';
+
+
 import { ReactNode } from 'react';
 import { FujifilmSimulation } from '@/platforms/fujifilm/simulation';
 import { SelectMenuOptionType } from '@/components/SelectMenuOption';
-import { COLOR_SORT_ENABLED } from '@/app/config';
 
 type VirtualFields =
   'albums' |
   'subtitles' |
   'visibility' |
   'favorite' |
-  'applyRecipeTitleGlobally' |
-  'shouldStripGpsData' |
   'uploadOriginalFileName';
 
 export type FormFields = keyof MediaDbInsert | VirtualFields;
@@ -101,11 +99,18 @@ const FORM_METADATA = (
   studioOptions?: AnnotatedTag[],
   performerOptions?: AnnotatedTag[],
   contentTypeOptions?: AnnotatedTag[],
-  recipeOptions?: AnnotatedTag[],
+
   filmOptions?: AnnotatedTag[],
-  aiTextGeneration?: boolean,
-  shouldStripGpsData?: boolean,
+
+
 ): Record<keyof MediaFormData, FormMeta> => ({
+  customGroups: {
+    section: 'text', label: 'groups', type: 'hidden', isJson: true,
+    validate: value => {
+      try { parseGroupAssignments(value || '{}'); return undefined; }
+      catch { return GROUP_VALUES_ERROR; }
+    },
+  },
   title: {
     section: 'text',
     label: 'title',
@@ -120,7 +125,7 @@ const FORM_METADATA = (
     capitalize: true,
     validateStringMaxLength: STRING_MAX_LENGTH_LONG,
     shouldHide: ({ title, caption }) =>
-      !aiTextGeneration && (!title && !caption),
+      !title && !caption,
   },
   tags: {
     section: 'text',
@@ -171,11 +176,10 @@ const FORM_METADATA = (
   },
   semanticDescription: {
     section: 'text',
-    type: 'textarea',
     label: 'semantic description (not visible)',
     capitalize: true,
     validateStringMaxLength: STRING_MAX_LENGTH_LONG,
-    shouldHide: () => !aiTextGeneration,
+    type: 'hidden',
   },
   mediaType: {
     section: 'media',
@@ -292,53 +296,9 @@ const FORM_METADATA = (
     shouldNotOverwriteWithNullDataOnSync: true,
     shouldHide: hideIfVideo,
   },
-  recipeTitle: {
-    section: 'exif',
-    label: 'recipe title',
-    tagOptions: recipeOptions,
-    tagOptionsLimit: 1,
-    spellCheck: false,
-    capitalize: false,
-    shouldHide: ({ make, mediaType }) =>
-      mediaType === 'video' || make !== MAKE_FUJIFILM,
-  },
-  applyRecipeTitleGlobally: {
-    section: 'exif',
-    label: 'apply recipe title globally',
-    type: 'checkbox',
-    excludeFromInsert: true,
-    hideModificationStatus: true,
-    shouldHide: ({ make, mediaType, recipeTitle, recipeData }, changedFormKeys) =>
-      !(
-        mediaType !== 'video' &&
-        make === MAKE_FUJIFILM &&
-        recipeData &&
-        recipeTitle &&
-        changedFormKeys?.includes('recipeTitle')
-      ),
-  },
-  recipeData: {
-    section: 'exif',
-    type: 'textarea',
-    label: 'recipe data',
-    spellCheck: false,
-    capitalize: false,
-    shouldHide: ({ make, mediaType }) =>
-      mediaType === 'video' || make !== MAKE_FUJIFILM,
-    shouldNotOverwriteWithNullDataOnSync: true,
-    isJson: true,
-    validate: value => {
-      let validationMessage = undefined;
-      if (value) {
-        try {
-          JSON.parse(value);
-        } catch {
-          validationMessage = 'Invalid JSON';
-        }
-      }
-      return validationMessage;
-    },
-  },
+
+
+
   focalLength: {
     section: 'exif',
     label: 'focal length',
@@ -431,30 +391,10 @@ const FORM_METADATA = (
     label: 'aspect ratio',
     readOnly: true,
   },
-  priorityOrder: {
-    section: 'misc',
-    label: 'priority order',
-    shouldHide: () => true,
-  },
-  colorData: {
-    section: 'misc',
-    type: 'textarea',
-    label: 'color data',
-    isJson: true,
-    shouldHide: ({ mediaType }) => mediaType === 'video' || !COLOR_SORT_ENABLED,
-  },
-  colorSort: {
-    section: 'misc',
-    label: 'color sort',
-    shouldHide: ({ mediaType }) => mediaType === 'video' || !COLOR_SORT_ENABLED,
-  },
-  shouldStripGpsData: {
-    section: 'misc',
-    label: 'strip gps data',
-    type: 'hidden',
-    excludeFromInsert: true,
-    staticValue: shouldStripGpsData ? 'true' : 'false',
-  },
+
+
+
+
 });
 
 export const FIELDS_WITH_JSON = Object.entries(FORM_METADATA())
@@ -514,14 +454,7 @@ export const isFormValid = (formData: Partial<MediaFormData>) =>
       (!validateStringMaxLength || (formData[key]?.length ?? 0) <= validateStringMaxLength),
   );
 
-export const formHasExistingAiTextContent = ({
-  title,
-  caption,
-  tags,
-  categories,
-  semanticDescription,
-}: Partial<MediaFormData> = {}) =>
-  Boolean(title || caption || tags || categories || semanticDescription);
+
 
 // CREATE FORM DATA: FROM MEDIA
 
@@ -537,6 +470,8 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
         return (value ?? []).join(', ');
       case 'contentType':
         return (value ?? []).join(', ');
+      case 'customGroups':
+        return JSON.stringify(value ?? {});
       case 'transcodeStatus':
         return isVideoMedia(photo)
           ? (getDisplayTranscodeStatus(photo) ?? photo.transcodeStatus ?? 'ready')
@@ -545,10 +480,8 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
         return value?.toISOString ? value.toISOString() : value;
       case 'hidden':
         return value ? 'true' : 'false';
-      case 'recipeData':
-        return JSON.stringify(value);
-      case 'colorData':
-        return JSON.stringify(value);
+
+
       default:
         return value !== undefined && value !== null
           ? value.toString()
@@ -608,19 +541,15 @@ export const convertFormDataToMediaDbInsert = (
   });
 
   return {
-    ...(photoForm as MediaFormData & {
-      film?: FujifilmSimulation
-      recipeData?: FujifilmRecipe
-    }),
+    ...(photoForm as MediaFormData & { film?: FujifilmSimulation }),
     ...!photoForm.id && { id: generateMediaNanoid() },
     // Delete array field when empty
     tags: tags.length > 0 ? tags : undefined,
     categories: categories.length > 0 ? categories : undefined,
     performers: performers.length > 0 ? performers : undefined,
     contentType: contentTypes.length > 0 ? contentTypes : undefined,
-    ...photoForm.recipeTitle && {
-      recipeTitle: parameterize(photoForm.recipeTitle),
-    },
+
+    customGroups: photoForm.customGroups ? JSON.parse(photoForm.customGroups) : undefined,
     // Convert form strings to numbers
     aspectRatio: photoForm.aspectRatio
       ? roundToNumber(parseAspectRatio(photoForm.aspectRatio), 6)
@@ -674,10 +603,8 @@ export const convertFormDataToMediaDbInsert = (
     exposureCompensation: photoForm.exposureCompensation
       ? parseFloat(photoForm.exposureCompensation)
       : undefined,
-    colorSort: photoForm.colorSort
-      ? parseInt(photoForm.colorSort)
-      : undefined,
-    priorityOrder: undefined,
+
+
     excludeFromFeeds: photoForm.excludeFromFeeds === 'true',
     hidden: photoForm.hidden === 'true',
     ...(photoForm.mediaType !== 'video' && {

@@ -13,7 +13,7 @@ import {
   shouldShowExifDataForMedia,
   shouldShowFilmDataForMedia,
   shouldShowLensDataForMedia,
-  shouldShowRecipeDataForMedia,
+
   titleForMedia,
 } from '.';
 import AppGrid from '@/components/AppGrid';
@@ -24,10 +24,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { getFeedSortByFromPath } from './sort/path';
 import type { SortBy } from './sort';
 import { pathForFocalLength, pathForMedia } from '@/app/path';
-import MediaTags from '@/tag/MediaTags';
+
 import ShareButton from '@/share/ShareButton';
 import DownloadButton from '@/components/DownloadButton';
-import MediaCamera from '../camera/MediaCamera';
+
 import { cameraFromMedia } from '@/camera';
 import MediaFilm from '@/film/MediaFilm';
 import { sortTagsArray } from '@/tag';
@@ -37,8 +37,8 @@ import {
   SHOULD_PREFETCH_ALL_LINKS,
   ALLOW_PUBLIC_DOWNLOADS,
   SHOW_TAKEN_AT_TIME,
-  MATTE_COLOR,
-  MATTE_COLOR_DARK,
+
+
 } from '@/app/config';
 import AdminMediaMenu from '@/admin/AdminMediaMenu';
 import { RevalidateMedia } from './InfiniteMediaScroll';
@@ -66,10 +66,10 @@ import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
 import { AnimatePresence } from 'framer-motion';
-import useRecipeOverlay from '../recipe/useRecipeOverlay';
-import MediaRecipeOverlay from '@/recipe/MediaRecipeOverlay';
-import MediaRecipe from '@/recipe/MediaRecipe';
-import MediaLens from '@/lens/MediaLens';
+
+
+
+
 import { lensFromMedia } from '@/lens';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
@@ -107,7 +107,7 @@ import {
 } from './compatibility-playback';
 import { suspendDetailPreviews } from './detail-video-playback';
 import PersonalFavoriteButton from './PersonalFavoriteButton';
-import PersonalFavoriteBadge from './PersonalFavoriteBadge';
+
 import {
   useAdaptiveFullVideoPlayback,
   useFullVideoPlaybackWatchdog,
@@ -253,8 +253,8 @@ function MediaPictureInPictureButton({ onClick }: { onClick: () => Promise<void>
 }
 
 type MediaLargeAppState = Pick<AppStateContextType,
-  'videoPreviewMode' | 'areZoomControlsShown' | 'areMediaMatted' |
-  'shouldDebugRecipeOverlays' | 'isUserSignedIn' | 'setNextMediaAnimation' |
+  'videoPreviewMode' | 'areZoomControlsShown'  |
+  'isUserSignedIn' | 'setNextMediaAnimation' |
   'setShouldRespondToKeyboardCommands'>;
 
 export default function MediaLarge(
@@ -264,8 +264,8 @@ export default function MediaLarge(
   const {
     videoPreviewMode,
     areZoomControlsShown,
-    areMediaMatted,
-    shouldDebugRecipeOverlays,
+
+
     isUserSignedIn,
     setNextMediaAnimation,
     setShouldRespondToKeyboardCommands,
@@ -276,8 +276,8 @@ export default function MediaLarge(
   return <MediaLargeContent {...props} sortBy={props.sortBy ?? getFeedSortByFromPath(pathname)} {...{
     videoPreviewMode,
     areZoomControlsShown,
-    areMediaMatted,
-    shouldDebugRecipeOverlays,
+
+
     isUserSignedIn,
     setNextMediaAnimation,
     setShouldRespondToKeyboardCommands,
@@ -297,7 +297,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   performer,
   contentType,
   film,
-  recipe,
+
   focal,
   priority,
   initiallyLoadPreviewImage = false,
@@ -311,7 +311,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   showCamera = true,
   showLens = true,
   showFilm = true,
-  showRecipe = true,
+
   showZoomControls: _showZoomControls = true,
   shouldZoomOnFKeydown = true,
   shouldShare = true,
@@ -322,7 +322,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   shouldShareAlbum,
   shouldShareTag,
   shouldShareFilm,
-  shouldShareRecipe,
+
   shouldShareFocalLength,
   includeFavoriteInAdminMenu,
   onVisible,
@@ -340,8 +340,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
   shuffleSeed,
   videoPreviewMode = 'smart',
   areZoomControlsShown,
-  areMediaMatted,
-  shouldDebugRecipeOverlays,
+
+
   isUserSignedIn,
   setNextMediaAnimation,
   setShouldRespondToKeyboardCommands,
@@ -362,7 +362,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   showCamera?: boolean
   showLens?: boolean
   showFilm?: boolean
-  showRecipe?: boolean
+
   showZoomControls?: boolean
   shouldZoomOnFKeydown?: boolean
   shouldShare?: boolean
@@ -373,7 +373,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   shouldShareAlbum?: boolean
   shouldShareTag?: boolean
   shouldShareFilm?: boolean
-  shouldShareRecipe?: boolean
+
   shouldShareFocalLength?: boolean
   includeFavoriteInAdminMenu?: boolean
   onVisible?: () => void
@@ -390,12 +390,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
   sortBy?: SortBy
   shuffleSeed?: string
 } & Pick<MediaSetCategory, 'camera' | 'lens' | 'tag' | 'category' |
-  'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'> & MediaLargeAppState) {
+  'studio' | 'performer' | 'contentType' | 'film' | 'focal'> & MediaLargeAppState) {
   const router = useRouter();
   const isVideo = isVideoMedia(photo);
   const ref = useRef<HTMLDivElement>(null);
   const refZoomControls = useRef<ZoomControlsRef>(null);
-  const refMediaRecipe = useRef<HTMLDivElement>(null);
+
   const refMediaFilm = useRef<HTMLDivElement>(null);
   const swipeStartRef = useRef<{
     x: number
@@ -536,7 +536,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   useEffect(() => {
     if (playbackMediaId.current === photo.id) { return; }
     playbackMediaId.current = photo.id;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
     setIsPreparingFullVideo(false);
@@ -1562,32 +1562,22 @@ const MediaLargeContent = memo(function MediaLargeContent({
       .filter((img) => !img.src.startsWith('data:image'))[0]
     , []);
 
-  const refRecipe = useRef<HTMLDivElement>(null);
-  const refTriggers = useMemo(() => [
-    refMediaRecipe,
-    refMediaFilm,
-  ], []);
-  const {
-    isShowingRecipeOverlay,
-    toggleRecipeOverlay,
-    hideRecipeOverlay,
-  } = useRecipeOverlay({
-    ref: refRecipe,
-    refTriggers,
-  });
+
+
+
 
   const tags = useMemo(() => sortTagsArray(photo.tags, primaryTag), [photo.tags, primaryTag]);
 
   const mediaCamera = cameraFromMedia(photo);
   const mediaLens = lensFromMedia(photo);
-  const { recipeTitle } = photo;
+  const {  } = photo;
 
   const showExifContent = shouldShowExifDataForMedia(photo);
 
   const showCameraContent = showCamera && shouldShowCameraDataForMedia(photo);
   const showLensContent = showLens && shouldShowLensDataForMedia(photo);
   const showTagsContent = tags.length > 0;
-  const showRecipeContent = showRecipe && shouldShowRecipeDataForMedia(photo);
+
   const showFilmContent = showFilm && shouldShowFilmDataForMedia(photo);
   const showVideoLibraryMeta = isVideo && (
     photo.categories.length > 0 ||
@@ -1626,13 +1616,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
     Boolean(photo.caption) ||
     showVideoLibraryMeta;
   const hasMetadataAboveDetails = hasTitleContent ||
-    showCameraContent || showLensContent || showRecipeContent || showTagsContent;
+    showCameraContent || showLensContent || showTagsContent;
 
   const hasMetaContent =
     showCameraContent ||
     showLensContent ||
     showTagsContent ||
-    showRecipeContent ||
     showFilmContent ||
     showExifContent ||
     showVideoLibraryMeta;
@@ -1654,12 +1643,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
 
   // Restrict width for landscape photos
   // (portrait photos are always height restricted)
-  const matteContentWidthForAspectRatio =
-    mediaAspectRatio > 3 / 2 + 0.1
-      ? 'w-[90%]'
-      : mediaAspectRatio >= 1
-        ? 'w-[80%]'
-        : undefined;
+
 
   const onSwipeTouchStart = useCallback((event: TouchEvent) => {
     if (event.touches.length !== 1) {
@@ -1762,10 +1746,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
       className={clsx(
         'relative',
         'touch-pan-y',
-        areMediaMatted && 'flex items-center justify-center',
+        false,
         // Always specify height to ensure fallback doesn't collapse
-        areMediaMatted && 'h-[90%]',
-        areMediaMatted && matteContentWidthForAspectRatio,
+        false,
+        false,
       )}
       onTouchStart={onSwipeTouchStart}
       onTouchMove={onSwipeTouchMove}
@@ -1783,9 +1767,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
         >
           {shouldLoadPreviewImage
             ? <ImageLarge
-              className={clsx(areMediaMatted && 'h-full')}
-              classNameImage={clsx(areMediaMatted &&
-                'object-contain w-full h-full')}
+              className={clsx(false)}
+              classNameImage={clsx(false)}
               alt={altTextForMedia(photo)}
               src={photo.url}
               aspectRatio={photo.aspectRatio}
@@ -1804,264 +1787,263 @@ const MediaLargeContent = memo(function MediaLargeContent({
         : <div className={clsx(
           'relative w-full',
           !isVideo && 'h-full',
-          areMediaMatted && 'flex items-center justify-center',
+          false,
         )}
         style={isVideo ? { aspectRatio: mediaAspectRatio } : undefined}>
           {isVideo
             ? <>
-                {(
-                  posterSrc && shouldLoadVideoPoster && !hasPosterFailed
-                    ? <div
-                      key={`poster-${photo.id}`}
-                      className={clsx('absolute inset-0', showDetailPoster ? 'z-10' : 'z-0')}
-                    >
-                      <ImageLarge
-                        key={useDirectPoster ? activePosterSrc : 'optimized'}
-                        className="h-full w-full"
-                        classNameFallback="bg-black"
-                        classNameImage={clsx(
-                          'h-full w-full',
-                          areMediaMatted ? 'object-contain' : 'object-cover',
-                          'rounded-md',
-                        )}
-                        src={activePosterSrc ?? posterSrc}
-                        // Reuse the generated poster the grid already fetched.
-                        unoptimized={useDirectPoster}
-                        fallbackToUnoptimized={!preferDirectPoster}
-                        aspectRatio={mediaAspectRatio}
-                        alt={altTextForMedia(photo)}
-                        blurDataURL={photo.blurData}
-                        loading={eagerMediaImage ? 'eager' : 'lazy'}
-                        observeImageResize={eagerMediaImage}
-                        fetchPriority={imageFetchPriority}
-                        onLoad={() => {
-                          if (useDirectPoster && activePosterSrc === posterSrc) { rememberGridPoster(posterSrc); }
-                          if (preloadFullVideoDownload && (priority || isInPreloadRange)) { prewarmFullVideoDownload(); }
-                        }}
-                        onError={() => {
-                          if (useDirectPoster) {
-                            const failedUrl = activePosterSrc ?? posterSrc;
-                            forgetGridPoster(posterSrc, failedUrl);
-                            setPosterFailure({ source: posterSrc, stage: failedUrl === posterSrc ? 'direct' : 'recent' });
-                          } else if (!photo.blurData) {
-                            setPosterFailure({ source: posterSrc, stage: 'final' });
-                          }
-                        }}
-                      />
-                    </div>
-                    : <div
-                      key={`poster-fallback-${photo.id}`}
-                      className={clsx(
-                        'absolute inset-0 max-h-full w-full rounded-md bg-black',
-                        showDetailPoster ? 'z-10' : 'z-0',
+              {(
+                posterSrc && shouldLoadVideoPoster && !hasPosterFailed
+                  ? <div
+                    key={`poster-${photo.id}`}
+                    className={clsx('absolute inset-0', showDetailPoster ? 'z-10' : 'z-0')}
+                  >
+                    <ImageLarge
+                      key={useDirectPoster ? activePosterSrc : 'optimized'}
+                      className="h-full w-full"
+                      classNameFallback="bg-black"
+                      classNameImage={clsx(
+                        'h-full w-full',
+                        'object-cover',
+                        'rounded-md',
                       )}
+                      src={activePosterSrc ?? posterSrc}
+                      // Reuse the generated poster the grid already fetched.
+                      unoptimized={useDirectPoster}
+                      fallbackToUnoptimized={!preferDirectPoster}
+                      aspectRatio={mediaAspectRatio}
+                      alt={altTextForMedia(photo)}
+                      blurDataURL={photo.blurData}
+                      loading={eagerMediaImage ? 'eager' : 'lazy'}
+                      observeImageResize={eagerMediaImage}
+                      fetchPriority={imageFetchPriority}
+                      onLoad={() => {
+                        if (useDirectPoster && activePosterSrc === posterSrc) { rememberGridPoster(posterSrc); }
+                        if (preloadFullVideoDownload && (priority || isInPreloadRange)) { prewarmFullVideoDownload(); }
+                      }}
+                      onError={() => {
+                        if (useDirectPoster) {
+                          const failedUrl = activePosterSrc ?? posterSrc;
+                          forgetGridPoster(posterSrc, failedUrl);
+                          setPosterFailure({ source: posterSrc, stage: failedUrl === posterSrc ? 'direct' : 'recent' });
+                        } else if (!photo.blurData) {
+                          setPosterFailure({ source: posterSrc, stage: 'final' });
+                        }
+                      }}
                     />
-                )}
-                {(shouldKeepPreviewVideo || isFullVideoPlaying) &&
+                  </div>
+                  : <div
+                    key={`poster-fallback-${photo.id}`}
+                    className={clsx(
+                      'absolute inset-0 max-h-full w-full rounded-md bg-black',
+                      showDetailPoster ? 'z-10' : 'z-0',
+                    )}
+                  />
+              )}
+              {(shouldKeepPreviewVideo || isFullVideoPlaying) &&
                   ([
                     ...(shouldKeepPreviewVideo ? ['preview'] : []),
                     ...(isFullVideoPlaying ? ['full'] : []),
                   ] as const).map(mode => {
                     const isFullVideoElement = mode === 'full';
                     return <video
-                    ref={isFullVideoElement
-                      ? setFullVideoElementRef
-                      : setPreviewVideoElementRef}
-                    className={clsx(
-                      isFullVideoElement
-                        ? 'absolute inset-0 z-20 w-full h-full'
-                        : clsx('relative max-h-full w-full', showDetailPoster ? 'z-0' : 'z-10'),
-                      areMediaMatted ? 'object-contain' : 'object-cover',
-                      'rounded-md bg-black',
-                      !isFullVideoElement &&
+                      ref={isFullVideoElement
+                        ? setFullVideoElementRef
+                        : setPreviewVideoElementRef}
+                      className={clsx(
+                        isFullVideoElement
+                          ? 'absolute inset-0 z-20 w-full h-full'
+                          : clsx('relative max-h-full w-full', showDetailPoster ? 'z-0' : 'z-10'),
+                        'object-cover',
+                        'rounded-md bg-black',
+                        !isFullVideoElement &&
                         'transition-opacity duration-150',
-                      !isFullVideoElement &&
+                        !isFullVideoElement &&
                         !broadcastDetailVideoPlayback &&
                         !(isAutomaticPreviewReady ||
                           (shouldPlayStartupPreview && hasDecodedPreviewFrame)) &&
                         'opacity-0',
-                      isFullVideoElement && !isFullVideoFrameReady &&
+                        isFullVideoElement && !isFullVideoFrameReady &&
                         !needsManualFullVideoPlay && 'opacity-0 pointer-events-none',
-                    )}
-                    key={[
-                      'video',
-                      photo.id,
-                      mode,
-                    ].join('-')}
-                    src={isFullVideoElement
-                      ? fullVideoSourceUrl
-                      : isPiPLocked
-                        ? (pipLockedSrc ?? automaticPreviewSrc)
-                        : automaticPreviewSrc}
-                    style={{ aspectRatio: mediaAspectRatio }}
-                    playsInline
-                    autoPlay={!isFullVideoElement && shouldPlayAutomaticPreview}
-                    muted={!isFullVideoElement}
-                    loop={!isFullVideoElement}
-                    controls={isFullVideoElement}
-                    controlsList="nodownload noplaybackrate"
-                    onContextMenu={(e) => e.preventDefault()}
-                    onPlay={() => {
-                      if (isFullVideoElement) {
-                        setIsWaitingForMainVideo(true);
-                        setNeedsManualFullVideoPlay(false);
-                      }
-                    }}
-                    onPause={() => {
-                      if (isFullVideoElement) {
-                        setIsWaitingForMainVideo(false);
+                      )}
+                      key={[
+                        'video',
+                        photo.id,
+                        mode,
+                      ].join('-')}
+                      src={isFullVideoElement
+                        ? fullVideoSourceUrl
+                        : isPiPLocked
+                          ? (pipLockedSrc ?? automaticPreviewSrc)
+                          : automaticPreviewSrc}
+                      style={{ aspectRatio: mediaAspectRatio }}
+                      playsInline
+                      autoPlay={!isFullVideoElement && shouldPlayAutomaticPreview}
+                      muted={!isFullVideoElement}
+                      loop={!isFullVideoElement}
+                      controls={isFullVideoElement}
+                      controlsList="nodownload noplaybackrate"
+                      onContextMenu={(e) => e.preventDefault()}
+                      onPlay={() => {
+                        if (isFullVideoElement) {
+                          setIsWaitingForMainVideo(true);
+                          setNeedsManualFullVideoPlay(false);
+                        }
+                      }}
+                      onPause={() => {
+                        if (isFullVideoElement) {
+                          setIsWaitingForMainVideo(false);
+                          setIsMainVideoActuallyPlaying(false);
+                        }
+                      }}
+                      onEnded={() => {
+                        if (isFullVideoElement) { setIsWaitingForMainVideo(false); }
                         setIsMainVideoActuallyPlaying(false);
-                      }
-                    }}
-                    onEnded={() => {
-                      if (isFullVideoElement) { setIsWaitingForMainVideo(false); }
-                      setIsMainVideoActuallyPlaying(false);
-                    }}
-                    onWaiting={event => {
-                      if (isFullVideoElement && !event.currentTarget.paused) {
-                        setIsWaitingForMainVideo(true);
-                      }
-                    }}
-                    preload="auto"
-                    onLoadStart={() => {
-                      if (isFullVideoElement) {
-                        setIsFullVideoFrameReady(false);
-                      }
-                      if (!isFullVideoElement) {
-                        previewRecovery.onLoadStart();
-                        setHasDecodedPreviewFrame(false);
-                        setReadyPreviewSrc(undefined);
-                      }
-                    }}
-                    onLoadedData={() => {
-                      if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
-                      if (!isFullVideoElement && automaticPreviewSrc) {
-                        previewRecovery.onLoadedData(markPreviewFrameReady());
-                      }
-                    }}
-                    onCanPlay={() => {
-                      if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
-                      else if (automaticPreviewSrc) {
-                        markPreviewFrameReady();
-                        previewRecovery.onCanPlay();
-                      }
-                    }}
-                    onProgress={() => {
-                      if (!isFullVideoElement) { previewRecovery.onProgress(); }
-                    }}
-                    onPlaying={() => {
-                      if (isFullVideoElement) {
-                        if (broadcastDetailVideoPlayback && !hasStartedMainVideoPlayback &&
+                      }}
+                      onWaiting={event => {
+                        if (isFullVideoElement && !event.currentTarget.paused) {
+                          setIsWaitingForMainVideo(true);
+                        }
+                      }}
+                      preload="auto"
+                      onLoadStart={() => {
+                        if (isFullVideoElement) {
+                          setIsFullVideoFrameReady(false);
+                        }
+                        if (!isFullVideoElement) {
+                          previewRecovery.onLoadStart();
+                          setHasDecodedPreviewFrame(false);
+                          setReadyPreviewSrc(undefined);
+                        }
+                      }}
+                      onLoadedData={() => {
+                        if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
+                        if (!isFullVideoElement && automaticPreviewSrc) {
+                          previewRecovery.onLoadedData(markPreviewFrameReady());
+                        }
+                      }}
+                      onCanPlay={() => {
+                        if (isFullVideoElement) { setIsFullVideoFrameReady(true); }
+                        else if (automaticPreviewSrc) {
+                          markPreviewFrameReady();
+                          previewRecovery.onCanPlay();
+                        }
+                      }}
+                      onProgress={() => {
+                        if (!isFullVideoElement) { previewRecovery.onProgress(); }
+                      }}
+                      onPlaying={() => {
+                        if (isFullVideoElement) {
+                          if (broadcastDetailVideoPlayback && !hasStartedMainVideoPlayback &&
                           Date.now() >= deferDetailWarmupsUntil.current && compatibilityPlaybackUrl) {
-                          warmFullVideoDownload(
-                            shouldUseCompatibilityPlayback ? photo.url : compatibilityPlaybackUrl,
-                            !shouldUseCompatibilityPlayback,
-                            'low',
-                          );
+                            warmFullVideoDownload(
+                              shouldUseCompatibilityPlayback ? photo.url : compatibilityPlaybackUrl,
+                              !shouldUseCompatibilityPlayback,
+                              'low',
+                            );
+                          }
+                          setIsFullVideoFrameReady(true);
+                          setHasStartedMainVideoPlayback(true);
+                          setIsMainVideoActuallyPlaying(true);
+                          setIsWaitingForMainVideo(false);
+                          setNeedsManualFullVideoPlay(false);
+                          previewVideoRef.current?.pause();
                         }
-                        setIsFullVideoFrameReady(true);
-                        setHasStartedMainVideoPlayback(true);
-                        setIsMainVideoActuallyPlaying(true);
-                        setIsWaitingForMainVideo(false);
-                        setNeedsManualFullVideoPlay(false);
-                        previewVideoRef.current?.pause();
-                      }
-                      if (!isFullVideoElement && automaticPreviewSrc) {
-                        markPreviewFrameReady();
-                        previewRecovery.onPlaying();
-                        previewSource.onPlaying();
-                      }
-                    }}
-                    onStalled={() => {
-                      if (!isFullVideoElement) { previewRecovery.onStalled(); }
-                    }}
-                    onError={event => {
-                      if (isFullVideoElement) {
-                        recoverFullVideoPlayback(event.currentTarget);
-                      } else {
-                        setHasDecodedPreviewFrame(false);
-                        setReadyPreviewSrc(undefined);
-                        previewRecovery.onError();
-                      }
-                    }}
-                    onLoadedMetadata={(e) => {
-                      const v = e.currentTarget as HTMLVideoElement;
-                      if (isFullVideoElement) {
-                        const renewal = pendingRenewalResume.current;
-                        if (renewal && renewal.attempt !== fullVideoAttemptRef.current) {
-                          pendingRenewalResume.current = undefined;
-                        } else if (renewal && v.getAttribute('src') === renewal.source) {
-                          pendingRenewalResume.current = undefined;
-                          try { v.currentTime = renewal.time; } catch {}
-                          if (renewal.wasPlaying) { void v.play().catch(() => undefined); }
+                        if (!isFullVideoElement && automaticPreviewSrc) {
+                          markPreviewFrameReady();
+                          previewRecovery.onPlaying();
+                          previewSource.onPlaying();
                         }
-                        if (fullVideoResumeTime.current > 0) {
-                          try { v.currentTime = fullVideoResumeTime.current; } catch {}
-                          fullVideoResumeTime.current = 0;
+                      }}
+                      onStalled={() => {
+                        if (!isFullVideoElement) { previewRecovery.onStalled(); }
+                      }}
+                      onError={event => {
+                        if (isFullVideoElement) {
+                          recoverFullVideoPlayback(event.currentTarget);
+                        } else {
+                          setHasDecodedPreviewFrame(false);
+                          setReadyPreviewSrc(undefined);
+                          previewRecovery.onError();
                         }
-                        if (pipRequested.current) {
-                          pipRequested.current = false;
-                          void toggleFullVideoPiP(v);
-                        }
-                      }
-                      // Apply caption mode when tracks are present
-                      try {
-                        const tracks = v.textTracks;
-                        if (tracks && tracks.length > 0) {
-                          for (let i = 0; i < tracks.length; i++) {
-                            // Previews never need text tracks.
-                            if (!isFullVideoElement) {
-                              (tracks[i] as any).mode = 'disabled';
-                              continue;
-                            }
-                            (tracks[i] as any).mode =
-                              captionsOn && i === activeCaptionIndex
-                                ? 'showing'
-                                : 'hidden';
+                      }}
+                      onLoadedMetadata={(e) => {
+                        const v = e.currentTarget as HTMLVideoElement;
+                        if (isFullVideoElement) {
+                          const renewal = pendingRenewalResume.current;
+                          if (renewal && renewal.attempt !== fullVideoAttemptRef.current) {
+                            pendingRenewalResume.current = undefined;
+                          } else if (renewal && v.getAttribute('src') === renewal.source) {
+                            pendingRenewalResume.current = undefined;
+                            try { v.currentTime = renewal.time; } catch {}
+                            if (renewal.wasPlaying) { void v.play().catch(() => undefined); }
+                          }
+                          if (fullVideoResumeTime.current > 0) {
+                            try { v.currentTime = fullVideoResumeTime.current; } catch {}
+                            fullVideoResumeTime.current = 0;
+                          }
+                          if (pipRequested.current) {
+                            pipRequested.current = false;
+                            void toggleFullVideoPiP(v);
                           }
                         }
-                      } catch {}
-                    }}
-                  >
-                    {isFullVideoElement && subtitleTracks && (() => {
-                    // Attach only manifest-backed tracks. A fabricated fallback
-                    // makes native players expose a captions menu whose file
-                    // does not exist for multi-track media.
-                    const tracks = subtitleTracks;
-                    return <>
-                      {tracks.map((t: any, i: number) => (
-                        <track
-                          key={`${t.src}-${i}`}
-                          kind="captions"
-                          src={t.src}
-                          srcLang={t.lang}
-                          label={t.label || t.lang}
-                          {...(captionsOn && i === activeCaptionIndex
-                            ? { default: true }
-                            : {})}
-                        />
-                      ))}
-                    </>;
-                  })()}
-                  Sorry, your browser does not support embedded videos.
-                  </video>;
+                        // Apply caption mode when tracks are present
+                        try {
+                          const tracks = v.textTracks;
+                          if (tracks && tracks.length > 0) {
+                            for (let i = 0; i < tracks.length; i++) {
+                            // Previews never need text tracks.
+                              if (!isFullVideoElement) {
+                                (tracks[i] as any).mode = 'disabled';
+                                continue;
+                              }
+                              (tracks[i] as any).mode =
+                                captionsOn && i === activeCaptionIndex
+                                  ? 'showing'
+                                  : 'hidden';
+                            }
+                          }
+                        } catch {}
+                      }}
+                    >
+                      {isFullVideoElement && subtitleTracks && (() => {
+                        // Attach only manifest-backed tracks. A fabricated fallback
+                        // makes native players expose a captions menu whose file
+                        // does not exist for multi-track media.
+                        const tracks = subtitleTracks;
+                        return <>
+                          {tracks.map((t: any, i: number) => (
+                            <track
+                              key={`${t.src}-${i}`}
+                              kind="captions"
+                              src={t.src}
+                              srcLang={t.lang}
+                              label={t.label || t.lang}
+                              {...(captionsOn && i === activeCaptionIndex
+                                ? { default: true }
+                                : {})}
+                            />
+                          ))}
+                        </>;
+                      })()}
+                      Sorry, your browser does not support embedded videos.
+                    </video>;
                   })}
-                </>
+            </>
             : shouldLoadPreviewImage
               ? <ImageLarge
-              className={clsx(areMediaMatted && 'h-full')}
-              classNameImage={clsx(areMediaMatted &&
-                'object-contain w-full h-full')}
-              alt={altTextForMedia(photo)}
-              src={photo.url}
-              aspectRatio={photo.aspectRatio}
-              blurDataURL={photo.blurData}
-              blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-              loading={eagerMediaImage ? 'eager' : 'lazy'}
-              observeImageResize={eagerMediaImage}
-              fetchPriority={imageFetchPriority}
-              showLoadingIndicator
-            />
+                className={clsx(false)}
+                classNameImage={clsx(false)}
+                alt={altTextForMedia(photo)}
+                src={photo.url}
+                aspectRatio={photo.aspectRatio}
+                blurDataURL={photo.blurData}
+                blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+                loading={eagerMediaImage ? 'eager' : 'lazy'}
+                observeImageResize={eagerMediaImage}
+                fetchPriority={imageFetchPriority}
+                showLoadingIndicator
+              />
               : <div
                 className="w-full bg-black/5"
                 style={{ aspectRatio: mediaAspectRatio }}
@@ -2071,7 +2053,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
             <video
               className={clsx(
                 'absolute inset-0 w-full h-full',
-                areMediaMatted ? 'object-contain' : 'object-cover',
+                'object-cover',
                 'rounded-md bg-black pointer-events-none',
               )}
               src={currentVideoUrl}
@@ -2170,23 +2152,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
         'absolute inset-0',
         'flex items-center justify-center',
         // Allow clicks to pass through to zoom controls
-        // when not showing recipe overlay
-        !(isShowingRecipeOverlay || shouldDebugRecipeOverlays) &&
-          'pointer-events-none',
+        'pointer-events-none',
       )}>
         <AnimatePresence>
-          {(isShowingRecipeOverlay || shouldDebugRecipeOverlays) &&
-            photo.recipeData &&
-            photo.film &&
-              <MediaRecipeOverlay
-                ref={refRecipe}
-                title={photo.recipeTitle}
-                data={photo.recipeData}
-                film={photo.film}
-                iso={photo.isoFormatted}
-                exposure={photo.exposureCompensationFormatted}
-                onClose={hideRecipeOverlay}
-              />}
+
         </AnimatePresence>
       </div>
     </div>;
@@ -2203,15 +2172,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
     }} />;
 
   const largeMediaContainerClassName = clsx(
-    areMediaMatted && 'flex items-center justify-center aspect-3/2',
+    false,
     // Matte theme colors defined in root layout
-    areMediaMatted && (MATTE_COLOR
-      ? 'bg-(--matte-bg)'
-      : 'bg-gray-100'),
-    areMediaMatted && (MATTE_COLOR_DARK
-      ? 'dark:bg-(--matte-bg-dark)'
-      // Only specify dark background when MATTE_COLOR is not configured
-      : !MATTE_COLOR && 'dark:bg-gray-700/30'),
+    false,
+    false,
   );
   const shouldWrapInLink = !showZoomControls && !isVideo;
   const hideFavoriteButton = isVideo && hasStartedMainVideoPlayback;
@@ -2356,56 +2320,14 @@ const MediaLargeContent = memo(function MediaLargeContent({
                     <div className="uppercase">
                       {photo.caption}
                     </div>}
-                    {(
-                      showCameraContent ||
-                    showLensContent ||
-                    showRecipeContent ||
-                    showTagsContent ||
-                    isUserSignedIn
-                    ) &&
-                    <div className={clsx(
-                      !showCameraContent && !showLensContent && !showRecipeContent &&
-                        !showTagsContent && '[&:not(:has(a))]:hidden',
-                    )}>
-                      {(showCameraContent || showLensContent) &&
-                        <div className="flex flex-col *:self-start">
-                          {showCameraContent &&
-                            <MediaCamera
-                              camera={mediaCamera}
-                              contrast="medium"
-                              prefetch={prefetchRelatedLinks}
-                            />}
-                          {showLensContent &&
-                            <MediaLens
-                              lens={mediaLens}
-                              contrast="medium"
-                              prefetch={prefetchRelatedLinks}
-                            />}
-                        </div>}
-                      {showRecipeContent && recipeTitle &&
-                        <MediaRecipe
-                          ref={refMediaRecipe}
-                          recipe={recipeTitle}
-                          contrast="medium"
-                          prefetch={prefetchRelatedLinks}
-                          toggleRecipeOverlay={toggleRecipeOverlay}
-                          isShowingRecipeOverlay={isShowingRecipeOverlay}
-                        />}
-                      {(showTagsContent || isUserSignedIn) &&
-                        <MediaTags
-                          tags={tags}
-                          prefix={<PersonalFavoriteBadge mediaId={photo.id} />}
-                          contrast="medium"
-                          prefetch={prefetchRelatedLinks}
-                        />}
-                    </div>}
+
                   </div>
                 </div>
                 {/* EXIF Data */}
                 <div className={clsx(
                   'space-y-baseline',
                   !hasTitleContent && 'md:pr-7',
-                  )}>
+                )}>
                   <div className="float-end flex flex-col items-center gap-1 md:hidden">
                     {renderMetadataFavorite}
                     {renderAdminMenu()}
@@ -2480,10 +2402,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         ref={refMediaFilm}
                         film={photo.film}
                         prefetch={prefetchRelatedLinks}
-                        {...photo.recipeData && !photo.recipeTitle && {
-                          toggleRecipeOverlay,
-                          isShowingRecipeOverlay,
-                        }}
                       />}
                   </>}
                   <div className={clsx(
@@ -2595,9 +2513,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         film={shouldShareFilm
                           ? photo.film
                           : undefined}
-                        recipe={shouldShareRecipe
-                          ? recipeTitle
-                          : undefined}
+
                         focal={shouldShareFocalLength
                           ? photo.focalLength
                           : undefined}

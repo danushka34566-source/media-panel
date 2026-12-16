@@ -3,7 +3,6 @@ import MediaHeader from '@/media/MediaHeader';
 import { Lens, lensFromMedia } from '.';
 import MediaLens from './MediaLens';
 import { descriptionForLensMedia } from './meta';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function LensHeader({
@@ -46,7 +45,7 @@ export default async function LensHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton
     />
   );

@@ -19,9 +19,9 @@ import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
 import { Films } from '@/film';
 import {
-  AI_TEXT_AUTO_GENERATED_FIELDS,
-  AI_CONTENT_GENERATION_ENABLED,
-  COLOR_SORT_ENABLED,
+
+
+
   USER_DEFAULT_SORT_BY,
 } from '@/app/config';
 import {
@@ -38,9 +38,9 @@ import {
   UPDATE_QUERY_LIMIT,
   OUTDATED_UPDATE_AT_THRESHOLD,
 } from '@/media/update';
-import { Recipes } from '@/recipe';
+
 import { Years } from '@/year';
-import { MediaColorData } from '@/media/color/client';
+
 import { safelyQuery } from '@/db/query';
 import {
   getVirtualStorageVideoMedia,
@@ -129,14 +129,10 @@ const sortMediaForOptions = (
   photos: Media[],
   {
     sortBy = USER_DEFAULT_SORT_BY,
-    sortWithPriority,
+
   }: MediaQueryOptions = {},
 ) => [...photos].sort((a, b) => {
-  if (sortWithPriority) {
-    const priorityA = a.priorityOrder ?? Number.MAX_SAFE_INTEGER;
-    const priorityB = b.priorityOrder ?? Number.MAX_SAFE_INTEGER;
-    if (priorityA !== priorityB) { return priorityA - priorityB; }
-  }
+
 
   const newestFallback =
     b.createdAt.getTime() - a.createdAt.getTime() ||
@@ -152,15 +148,8 @@ const sortMediaForOptions = (
       return newestFallback;
     case 'createdAtAsc':
       return oldestFallback;
-    case 'color':
-      return (b.colorSort ?? -1) - (a.colorSort ?? -1) ||
-        b.takenAt.getTime() - a.takenAt.getTime() ||
-        newestFallback;
-    case 'colorAsc':
-      return (a.colorSort ?? Number.MAX_SAFE_INTEGER) -
-        (b.colorSort ?? Number.MAX_SAFE_INTEGER) ||
-        a.takenAt.getTime() - b.takenAt.getTime() ||
-        oldestFallback;
+
+
     case 'takenAt':
     default:
       return b.takenAt.getTime() - a.takenAt.getTime() || newestFallback;
@@ -268,6 +257,7 @@ export const createMediaTable = () =>
       url VARCHAR(255) NOT NULL UNIQUE,
       extension VARCHAR(255) NOT NULL,
       media_type VARCHAR(10) NOT NULL DEFAULT 'photo',
+      custom_groups JSONB NOT NULL DEFAULT '{}'::jsonb,
       categories VARCHAR(255)[],
       studio VARCHAR(255),
       performers VARCHAR(255)[],
@@ -304,18 +294,14 @@ export const createMediaTable = () =>
       latitude DOUBLE PRECISION,
       longitude DOUBLE PRECISION,
       film VARCHAR(255),
-      recipe_title VARCHAR(255),
-      recipe_data JSONB,
-      color_data JSONB,
-      color_sort SMALLINT,
-      priority_order REAL,
       taken_at TIMESTAMP WITH TIME ZONE NOT NULL,
       taken_at_naive VARCHAR(255) NOT NULL,
       exclude_from_feeds BOOLEAN DEFAULT FALSE,
       hidden BOOLEAN DEFAULT FALSE,
       updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    )
+    );
+    CREATE INDEX IF NOT EXISTS media_custom_groups_idx ON media USING GIN(custom_groups);
   `;
 
 // Must provide id as 12-digit media id
@@ -326,6 +312,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       url,
       extension,
       media_type,
+      custom_groups,
       categories,
       studio,
       performers,
@@ -360,11 +347,6 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       latitude,
       longitude,
       film,
-      recipe_title,
-      recipe_data,
-      color_data,
-      color_sort,
-      priority_order,
       exclude_from_feeds,
       hidden,
       taken_at,
@@ -374,6 +356,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       ${photo.url},
       ${photo.extension},
       ${photo.mediaType},
+      ${JSON.stringify(photo.customGroups ?? {})},
       ${convertArrayToPostgresString(photo.categories)},
       ${photo.studio},
       ${convertArrayToPostgresString(photo.performers)},
@@ -408,11 +391,6 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       ${photo.latitude},
       ${photo.longitude},
       ${photo.film},
-      ${photo.recipeTitle},
-      ${photo.recipeData},
-      ${photo.colorData},
-      ${photo.colorSort},
-      ${photo.priorityOrder},
       ${photo.excludeFromFeeds},
       ${photo.hidden},
       ${photo.takenAt},
@@ -421,6 +399,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
     ON CONFLICT (url) DO UPDATE SET
       extension=EXCLUDED.extension,
       media_type=EXCLUDED.media_type,
+      custom_groups=CASE WHEN ${photo.customGroups !== undefined} THEN EXCLUDED.custom_groups ELSE media.custom_groups END,
       categories=EXCLUDED.categories,
       studio=EXCLUDED.studio,
       performers=EXCLUDED.performers,
@@ -460,11 +439,6 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       latitude=EXCLUDED.latitude,
       longitude=EXCLUDED.longitude,
       film=EXCLUDED.film,
-      recipe_title=EXCLUDED.recipe_title,
-      recipe_data=EXCLUDED.recipe_data,
-      color_data=EXCLUDED.color_data,
-      color_sort=EXCLUDED.color_sort,
-      priority_order=COALESCE(media.priority_order, EXCLUDED.priority_order),
       exclude_from_feeds=EXCLUDED.exclude_from_feeds,
       hidden=EXCLUDED.hidden,
       taken_at=EXCLUDED.taken_at,
@@ -482,6 +456,7 @@ export const updateMedia = (photo: MediaDbInsert) =>
       url=${photo.url},
       extension=${photo.extension},
       media_type=${photo.mediaType},
+      custom_groups=COALESCE(${photo.customGroups === undefined ? null : JSON.stringify(photo.customGroups)}::jsonb, custom_groups),
       categories=${convertArrayToPostgresString(photo.categories)},
       studio=${photo.studio},
       performers=${convertArrayToPostgresString(photo.performers)},
@@ -516,11 +491,6 @@ export const updateMedia = (photo: MediaDbInsert) =>
       latitude=${photo.latitude},
       longitude=${photo.longitude},
       film=${photo.film},
-      recipe_title=${photo.recipeTitle},
-      recipe_data=${photo.recipeData},
-      color_data=${photo.colorData},
-      color_sort=${photo.colorSort},
-      priority_order=${photo.priorityOrder || null},
       exclude_from_feeds=${photo.excludeFromFeeds},
       hidden=${photo.hidden},
       taken_at=${photo.takenAt},
@@ -685,22 +655,9 @@ export const addTagsToMedia = (tags: string[], photoIds: string[]) =>
     convertArrayToPostgresString(photoIds),
   ]), 'addTagsToMedia');
 
-export const deleteMediaRecipeGlobally = (recipe: string) =>
-  safelyQuery(() => sql`
-    UPDATE media
-    SET recipe_title=NULL
-    WHERE recipe_title=${recipe}
-  `, 'deleteMediaRecipeGlobally');
 
-export const renameMediaRecipeGlobally = (
-  recipe: string,
-  updatedRecipe: string,
-) =>
-  safelyQuery(() => sql`
-    UPDATE media
-    SET recipe_title=${updatedRecipe}
-    WHERE recipe_title=${recipe}
-  `, 'renameMediaRecipeGlobally');
+
+
 
 export const deleteMedia = (id: string) =>
   safelyQuery(() => sql`
@@ -910,10 +867,10 @@ export const getUniqueStudiosWithMeta = async () =>
         lastModified: last_modified as Date,
       }))
       .filter(({ studio }) => Boolean(studio)) as {
-        studio: string
-        count: number
-        lastModified: Date
-      }[])
+      studio: string
+      count: number
+      lastModified: Date
+    }[])
   , 'getUniqueStudiosWithMeta');
 
 export const getUniquePerformers = async () =>
@@ -951,10 +908,10 @@ export const getUniquePerformersWithMeta = async () =>
         lastModified: last_modified as Date,
       }))
       .filter(({ performer }) => Boolean(performer)) as {
-        performer: string
-        count: number
-        lastModified: Date
-      }[])
+      performer: string
+      count: number
+      lastModified: Date
+    }[])
   , 'getUniquePerformersWithMeta');
 
 export const getUniqueVideoContentTypes = async () =>
@@ -1016,22 +973,7 @@ export const getUniqueVideoContentTypesWithMeta = async () =>
     })
   , 'getUniqueVideoContentTypesWithMeta');
 
-export const getUniqueRecipes = async () =>
-  safelyQuery(() => sql`
-    SELECT DISTINCT recipe_title,
-      COUNT(*),
-      MAX(updated_at) as last_modified
-    FROM media
-    WHERE hidden IS NOT TRUE AND recipe_title IS NOT NULL
-    GROUP BY recipe_title
-    ORDER BY recipe_title ASC
-  `.then(({ rows }): Recipes => rows
-      .map(({ recipe_title, count, last_modified }) => ({
-        recipe: recipe_title,
-        count: parseInt(count, 10),
-        lastModified: last_modified as Date,
-      })))
-  , 'getUniqueRecipes');
+
 
 export const getUniqueYears = async () =>
   safelyQuery(() => sql`
@@ -1049,48 +991,11 @@ export const getUniqueYears = async () =>
       lastModified: last_modified as Date,
     }))), 'getUniqueYears');
 
-export const getRecipeTitleForData = async (
-  data: string | object,
-  film: string,
-) =>
-  // Includes legacy check on pre-stringified JSON
-  safelyQuery(() => sql`
-    SELECT recipe_title FROM media
-    WHERE hidden IS NOT TRUE
-    AND recipe_data=${typeof data === 'string' ? data : JSON.stringify(data)}
-    AND film=${film}
-    LIMIT 1
-  `
-    .then(({ rows }) => rows[0]?.recipe_title as string | undefined)
-  , 'getRecipeTitleForData');
 
-export const getMediaNeedingRecipeTitleCount = async (
-  data: string,
-  film: string,
-  photoIdToExclude?: string,
-) =>
-  safelyQuery(() => sql`
-    SELECT COUNT(*)
-    FROM media
-    WHERE recipe_title IS NULL
-    AND recipe_data=${data}
-    AND film=${film}
-    AND id <> ${photoIdToExclude}
-  `.then(({ rows }) => parseInt(rows[0].count, 10))
-  , 'getMediaNeedingRecipeTitleCount');
 
-export const updateAllMatchingRecipeTitles = (
-  title: string,
-  data: string,
-  film: string,
-) =>
-  safelyQuery(() => sql`
-    UPDATE media
-    SET recipe_title=${title}
-    WHERE recipe_title IS NULL
-    AND recipe_data=${data}
-    AND film=${film}
-  `, 'updateAllMatchingRecipeTitles');
+
+
+
 
 export const getUniqueFilms = async () =>
   safelyQuery(() => sql`
@@ -1144,7 +1049,7 @@ const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
 const gridMediaColumns = (alias: 'p' | 'm') => `${alias}.id, ${alias}.url, ${alias}.extension,
   ${alias}.media_type, ${alias}.aspect_ratio,
   ${alias}.media_width, ${alias}.media_height, ${alias}.poster_url, ${alias}.preview_url,
-  ${alias}.title, ${alias}.semantic_description, ${alias}.color_data, ${alias}.color_sort,
+  ${alias}.title, ${alias}.semantic_description, ${alias}.custom_groups,
   ${alias}.taken_at, ${alias}.taken_at_naive, ${alias}.updated_at, ${alias}.created_at,
   ${alias}.hidden, ${alias}.exclude_from_feeds`;
 
@@ -1328,7 +1233,7 @@ export const getMediaNearId = async (
     const deduped = options.sortBy === 'shuffle' ? selectShuffleIds(joins, wheres) : `
       SELECT DISTINCT ON (p.url)
         p.id, p.created_at, p.updated_at,
-        p.taken_at, p.priority_order, p.color_sort
+        p.taken_at
       FROM media p
       ${joins ?? ''} ${wheres}
       ${getOrderByFromOptions(options, {
@@ -1364,17 +1269,17 @@ export const getMediaNearId = async (
         ORDER BY nearby.row_number
       `,
       [...wheresValues, photoId, beforeCount, afterCount],
-      )
-        .then(({ rows }) => {
-          const photo = rows.find(({ id }) => id === photoId);
-          const indexNumber = photo ? parseInt(photo.row_number) : undefined;
-          return {
-            photos: parseMediaRowsSafely(
-              rows as MediaDb[], 'getMediaNearId', nearbyCards ? 'card' : undefined,
-            ),
-            indexNumber,
-          };
-        });
+    )
+      .then(({ rows }) => {
+        const photo = rows.find(({ id }) => id === photoId);
+        const indexNumber = photo ? parseInt(photo.row_number) : undefined;
+        return {
+          photos: parseMediaRowsSafely(
+            rows as MediaDb[], 'getMediaNearId', nearbyCards ? 'card' : undefined,
+          ),
+          indexNumber,
+        };
+      });
   }, `getMediaNearId: ${photoId}`);
 
 // Background transcode helpers
@@ -1643,20 +1548,20 @@ const getMediaItem = async (
   includeHidden?: boolean,
 ): Promise<Media | undefined> =>
   safelyQuery(async () => {
-      const virtualMedia = await getVirtualStorageVideoMedia(id);
-      if (virtualMedia) {
-        return includeHidden || !virtualMedia.hidden ? virtualMedia : undefined;
-      }
+    const virtualMedia = await getVirtualStorageVideoMedia(id);
+    if (virtualMedia) {
+      return includeHidden || !virtualMedia.hidden ? virtualMedia : undefined;
+    }
 
     // Check for photo id forwarding and convert short ids to uuids
     const photoId = translateMediaId(id);
-      return (includeHidden
-        ? sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} LIMIT 1`
-        // eslint-disable-next-line max-len
-        : sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} AND hidden IS NOT TRUE LIMIT 1`)
-        .then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaItem'))
-        .then(photos => photos.length > 0 ? photos[0] : undefined);
-    }, 'getMediaItem');
+    return (includeHidden
+      ? sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} LIMIT 1`
+    // eslint-disable-next-line max-len
+      : sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} AND hidden IS NOT TRUE LIMIT 1`)
+      .then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaItem'))
+      .then(photos => photos.length > 0 ? photos[0] : undefined);
+  }, 'getMediaItem');
 
 export function getMedia(id: string, includeHidden?: boolean): Promise<Media | undefined>;
 export function getMedia(options?: MediaQueryOptions): Promise<Media[]>;
@@ -1717,31 +1622,14 @@ const outdatedWhereValues = [
   OUTDATED_UPDATE_AT_THRESHOLD.toISOString(),
 ];
 
-const needsAiTextWhereClauses =
-  AI_CONTENT_GENERATION_ENABLED
-    ? AI_TEXT_AUTO_GENERATED_FIELDS
-      .map(field => {
-        switch (field) {
-          case 'title': return `(title <> '') IS NOT TRUE`;
-          case 'caption': return `(caption <> '') IS NOT TRUE`;
-          case 'tags': return `(tags IS NULL OR array_length(tags, 1) = 0)`;
-          case 'semantic': return `(semantic_description <> '') IS NOT TRUE`;
-        }
-      })
-    : [];
 
-const needsColorDataWhereClauses = COLOR_SORT_ENABLED
-  ? [`(
-    color_data IS NULL OR
-    color_sort IS NULL
-  )`]
-  : [];
+
+
 
 const needsSyncWhereStatement =
   `WHERE ${[
     ...outdatedWhereClauses,
-    ...needsAiTextWhereClauses,
-    ...needsColorDataWhereClauses,
+
   ].join(' OR ')}`;
 
 export const getMediaInNeedOfUpdate = () =>
@@ -1771,30 +1659,3 @@ export const getMediaInNeedOfUpdateCount = () =>
   );
 
 // Backfills and experimentation
-
-export const getColorDataForMedia = () =>
-  safelyQuery(() => sql<{
-    id: string,
-    url: string,
-    color_data?: MediaColorData,
-  }>`
-    SELECT id, url, color_data FROM media
-    LIMIT ${UPDATE_QUERY_LIMIT}
-  `.then(({ rows }) => rows.map(({ id, url, color_data }) =>
-        ({ id, url, colorData: color_data })))
-  , 'getColorDataForMedia');
-
-export const updateColorDataForMedia = (
-  photoId: string,
-  colorData: string,
-  colorSort: number,
-) =>
-  safelyQuery(
-    () => sql`
-      UPDATE media SET
-      color_data=${colorData},
-      color_sort=${colorSort}
-      WHERE id=${photoId}
-    `,
-    'updateColorDataForMedia',
-  );

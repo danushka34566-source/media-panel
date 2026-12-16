@@ -132,9 +132,9 @@ describe('Paths', () => {
 
   it.each([
     ['/recents', { recent: true }],
+    ['/group/projects/Travel', { group: { id: 'projects', slug: 'projects', value: 'Travel' } }],
     ['/year/2025', { year: '2025' }],
     ['/album/spring', { album: 'spring' }],
-    ['/recipe/daylight', { recipe: 'daylight' }],
     ['/lens/-/35mm', { lens: { model: '35mm' } }],
     ['/lens/sony/35mm', { lens: { make: 'sony', model: '35mm' } }],
     ['/category/summer%20days', { category: 'summer%20days' }],
@@ -153,7 +153,7 @@ describe('Paths', () => {
     '/search', '/profile', '/favorites', '/sign-up', '/verify-login', '/terms', '/privacy',
     '/password-reset', '/verify-email', '/film-demo', '/template-image',
     '/template-image-tight', '/template-url', '/favicon.ico', '/recents/image',
-    '/album/spring/image', '/tag/x/id/extra', '/unknown/nested',
+    '/album/spring/image', '/group/projects/Travel/image', '/recipe/daylight', '/tag/x/id/extra', '/unknown/nested',
   ])('keeps media keyboard navigation off %s', path => {
     expect(isPathMedia(path)).toBe(false);
     expect(getPathComponents(path)).toEqual({});

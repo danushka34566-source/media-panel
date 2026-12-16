@@ -2,17 +2,17 @@
 
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { unstable_cache } from 'next/cache';
-import { testRedisConnection } from '@/platforms/redis';
-import { testOpenAiConnection } from '@/platforms/openai';
+
+
 import { testDatabaseConnection } from '@/platforms/postgres';
 import { testStorageConnection } from '@/platforms/storage';
-import { testGooglePlacesConnection } from '@/platforms/google-places';
+
 import { APP_CONFIGURATION } from '@/app/config';
 import {
   getUniqueCategories,
   getMediaTypeCounts,
   getUniqueTags,
-  getUniqueRecipes,
+
 } from '@/media/query';
 import {
   getMediaMetaCached,
@@ -48,13 +48,7 @@ const getTagsCountCached = unstable_cache(
   { revalidate: 60 },
 );
 
-const getRecipesCountCached = unstable_cache(
-  () => getUniqueRecipes()
-    .then(recipes => recipes.length)
-    .catch(() => 0),
-  ['admin-recipes-count'],
-  { revalidate: 60 },
-);
+
 
 export type AdminData = Awaited<ReturnType<typeof getAdminDataAction>>;
 
@@ -68,7 +62,7 @@ export const getAdminDataAction = async () =>
       albumsCount,
       categoriesCount,
       tagsCount,
-      recipesCount,
+
       mediaTypeCounts,
     ] = await Promise.all([
       getMediaMetaCached()
@@ -83,7 +77,6 @@ export const getAdminDataAction = async () =>
       getAlbumsCountCached(),
       getCategoriesCountCached(),
       getTagsCountCached(),
-      getRecipesCountCached(),
       getMediaTypeCounts({ hidden: 'include' })
         .catch(() => ({ photos: 0, videos: 0, total: 0 })),
     ]);
@@ -114,7 +107,7 @@ export const getAdminDataAction = async () =>
       albumsCount,
       categoriesCount,
       tagsCount,
-      recipesCount,
+
       insightsIndicatorStatus,
     } as const;
   });
@@ -140,18 +133,16 @@ export const testConnectionsAction = async () =>
       hasDriveStorage,
       hasCloudflareR2Storage,
       currentStorage,
-      hasRedisStorage,
-      hasLocationServices,
-      isAiTextGenerationEnabled,
+
+
+
     } = APP_CONFIGURATION;
 
     const [
       databaseError,
       driveStorageError,
       cloudflareR2StorageError,
-      redisError,
-      aiError,
-      locationError,
+
     ] = await Promise.all([
       scanForError(hasDatabase, testDatabaseConnection),
       scanForError(
@@ -162,17 +153,12 @@ export const testConnectionsAction = async () =>
         currentStorage === 'cloudflare-r2' && hasCloudflareR2Storage,
         () => testStorageConnection('cloudflare-r2'),
       ),
-      scanForError(hasRedisStorage, testRedisConnection),
-      scanForError(isAiTextGenerationEnabled, testOpenAiConnection),
-      scanForError(hasLocationServices, testGooglePlacesConnection),
     ]);
 
     return {
       databaseError,
       driveStorageError,
       cloudflareR2StorageError,
-      redisError,
-      aiError,
-      locationError,
+
     };
   });

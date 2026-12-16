@@ -9,7 +9,7 @@ import {
   getUniqueFocalLengths,
   getUniqueLenses,
   getUniquePerformers,
-  getUniqueRecipes,
+
   getUniqueStudios,
   getUniqueVideoContentTypes,
 } from '@/media/query';
@@ -24,7 +24,7 @@ export const getAdminBatchEditOptionsAction = async () =>
       uniqueStudios,
       uniquePerformers,
       uniqueContentTypes,
-      uniqueRecipes,
+
       uniqueFilms,
       uniqueCameras,
       uniqueLenses,
@@ -36,7 +36,6 @@ export const getAdminBatchEditOptionsAction = async () =>
       getUniqueStudios().catch(() => []),
       getUniquePerformers().catch(() => []),
       getUniqueVideoContentTypes().catch(() => []),
-      getUniqueRecipes().catch(() => []),
       getUniqueFilms().catch(() => []),
       getUniqueCameras().catch(() => []),
       getUniqueLenses().catch(() => []),
@@ -49,7 +48,7 @@ export const getAdminBatchEditOptionsAction = async () =>
       uniqueStudios,
       uniquePerformers,
       uniqueContentTypes,
-      uniqueRecipes,
+
       uniqueFilms,
       uniqueCameras,
       uniqueLenses,

@@ -13,14 +13,14 @@ import { getShuffleFeedSeed } from '@/media/sort/shuffle-feed';
 
 export const maxDuration = 60;
 
-const getMediaPage = cache((sortBy: SortBy, sortWithPriority: boolean, shuffleSeed?: string) =>
-  getGridMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy, sortWithPriority, shuffleSeed })));
+const getMediaPage = cache((sortBy: SortBy,  shuffleSeed?: string) =>
+  getGridMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy,  shuffleSeed })));
 
 export async function generateMetadata({
   params,
 }: SortProps): Promise<Metadata> {
-  const { sortBy, sortWithPriority } = await getSortOptionsFromParams(params);
-  const { photos } = await getMediaPage(sortBy, sortWithPriority, await getShuffleFeedSeed(sortBy))
+  const { sortBy } = await getSortOptionsFromParams(params);
+  const { photos } = await getMediaPage(sortBy,  await getShuffleFeedSeed(sortBy))
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);
 }
@@ -29,7 +29,7 @@ export default async function GridPage({ params }: SortProps) {
   const sortOptions = await getSortOptionsFromParams(params);
   const shuffleSeed = await getShuffleFeedSeed(sortOptions.sortBy);
   const { photos, hasMore, shuffleAfterId } = await getMediaPage(
-    sortOptions.sortBy, sortOptions.sortWithPriority, shuffleSeed,
+    sortOptions.sortBy,  shuffleSeed,
   );
   if (!photos.length) { return <MediaEmptyState />; }
   const photosCountWithExcludes = getMediaMetaCached()

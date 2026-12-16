@@ -61,7 +61,7 @@ function commandMenu(recents: ComponentProps<typeof CommandKClient>['recents'] =
     lenses={[]}
     albums={[]}
     tags={[]}
-    recipes={[]}
+
     films={[]}
     focalLengths={[]}
     categories={[]}

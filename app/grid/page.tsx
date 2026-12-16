@@ -14,14 +14,14 @@ import { redirect } from 'next/navigation';
 
 export const maxDuration = 60;
 
-const getFeedMediaCached = cache((sortBy: SortBy, sortWithPriority: boolean) =>
-  getGridMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy, sortWithPriority })));
+const getFeedMediaCached = cache((sortBy: SortBy) =>
+  getGridMediaPageCached(getFeedQueryOptions({ isGrid: true, sortBy })));
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { sortBy, sortWithPriority } = await getEffectiveMediaSortOptionsCached();
+  const { sortBy } = await getEffectiveMediaSortOptionsCached();
   if (sortBy === 'shuffle') { return generateOgImageMetaForMedia([]); }
-  const { photos } = await getFeedMediaCached(sortBy, sortWithPriority)
+  const { photos } = await getFeedMediaCached(sortBy)
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);
 }
@@ -31,7 +31,7 @@ export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
   if (sortOptions.sortBy === 'shuffle') {
     redirect(getPathForSortBy('/grid', sortOptions.sortBy, await searchParams));
   }
-  const { photos, hasMore } = await getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);
+  const { photos, hasMore } = await getFeedMediaCached(sortOptions.sortBy);
   if (!photos.length) { return <MediaEmptyState />; }
   // Give the first cards the database connection before starting sidebar aggregates.
   const photosCountWithExcludes = getMediaMetaCached()

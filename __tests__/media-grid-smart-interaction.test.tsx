@@ -10,7 +10,7 @@ import { suspendDetailPreviews } from '@/media/detail-video-playback';
 import { getGridCardTile } from '@/media/grid-layout-groups';
 import { MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
-jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
+jest.mock('../src/app/config', () => ({}));
 const mockCreateGridBatch = jest.fn();
 jest.mock('react/jsx-runtime', () => {
   const runtime = jest.requireActual('react/jsx-runtime');
@@ -244,7 +244,6 @@ it('keeps detail cards square and at the same density across grid preferences', 
 });
 
 it.each([
-  [false, '(min-width: 40rem) 25vw, 50vw'],
   [true, '(min-width: 24.5rem) 25vw, 50vw'],
 ])('provides responsive image hints for the grid with high density %s', (isGridHighDensity, sizes) => {
   mockAppState.mockReturnValueOnce({

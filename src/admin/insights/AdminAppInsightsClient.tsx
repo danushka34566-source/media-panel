@@ -10,7 +10,7 @@ import {
   FaRegCalendar,
   FaUsers,
 } from 'react-icons/fa6';
-import { MdAspectRatio } from 'react-icons/md';
+
 import { PiWarningBold } from 'react-icons/pi';
 import { BiGitBranch, BiGitCommit, BiLogoGithub } from 'react-icons/bi';
 import {
@@ -47,7 +47,7 @@ import { useAppState } from '@/app/AppState';
 import ScoreCardContainer from '@/components/ScoreCardContainer';
 import IconLens from '@/components/icons/IconLens';
 import IconCamera from '@/components/icons/IconCamera';
-import IconRecipe from '@/components/icons/IconRecipe';
+
 import IconFilm from '@/components/icons/IconFilm';
 import IconFocalLength from '@/components/icons/IconFocalLength';
 import IconTag from '@/components/icons/IconTag';
@@ -143,7 +143,7 @@ export default function AdminAppInsightsClient({
     studiosCount,
     performersCount,
     tagsCount,
-    recipesCount,
+
     filmsCount,
     focalLengthsCount,
     yearsCount,
@@ -164,12 +164,11 @@ export default function AdminAppInsightsClient({
     deprecatedEnvVars,
     noFork,
     forkBehind,
-    noRateLimiting,
     noConfiguredDomain,
     noConfiguredMetaTitle,
     noConfiguredMetaDescription,
     mediaNeedSync,
-    photoMatting,
+
     gridFirst,
     noStaticOptimization,
   } = insights;
@@ -352,19 +351,6 @@ export default function AdminAppInsightsClient({
                 </div>
               </div>}
             />}
-            {(noRateLimiting || debug) && <ScoreCardRow
-              icon={renderWarningIconLarge}
-              content={isExpanded => renderHighlightText(
-                'Enable rate limiting',
-                'yellow',
-                !isExpanded,
-              )}
-              expandContent={<>
-                Create Upstash Redis store from storage tab on
-                Vercel dashboard and link to this project to
-                prevent unexpected usage by enabling rate limiting.
-              </>}
-            />}
             {(noConfiguredDomain || debug) && <ScoreCardRow
               icon={renderWarningIconLarge}
               content={isExpanded => renderHighlightText(
@@ -441,24 +427,7 @@ export default function AdminAppInsightsClient({
                 </span>
               </>}
             />}
-            {(photoMatting || debug) && <ScoreCardRow
-              icon={<MdAspectRatio
-                size={17}
-                className="rotate-90 translate-x-[-1px]"
-              />}
-              content="Vertical photos may benefit from matting"
-              expandContent={<>
-                Enable photo matting to make
-                {' '}
-                portrait and landscape photos appear more consistent
-                {' '}
-                <EnvVar
-                  variable="NEXT_PUBLIC_MATTE_MEDIA"
-                  value="1"
-                  trailingContent="."
-                />
-              </>}
-            />}
+
             {(gridFirst || debug) && <ScoreCardRow
               icon={<IoMdGrid size={18} className="translate-y-[-1px]" />}
               content="Grid homepage"
@@ -562,13 +531,7 @@ export default function AdminAppInsightsClient({
           />}
           content={libraryCountLabel(tagsCount, 'tags')}
         />}
-        {recipesCount > 0 && <ScoreCardRow
-          icon={<IconRecipe
-            size={18}
-            className="translate-x-[0.5px] translate-y-[-0.5px]"
-          />}
-          content={libraryCountLabel(recipesCount, 'recipes')}
-        />}
+
         {filmsCount > 0 && <ScoreCardRow
           icon={<IconFilm size={15} />}
           content={libraryCountLabel(filmsCount, 'films')}

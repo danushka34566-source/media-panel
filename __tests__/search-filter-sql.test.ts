@@ -8,7 +8,7 @@ let db: PGlite;
 beforeAll(async()=>{
   db=new (globalThis as unknown as {PGliteTest:typeof PGlite}).PGliteTest();
   await db.exec(`CREATE TABLE media(id text,url text,title text,caption text,semantic_description text,tags text[],categories text[],
-    studio text,content_type text[],performers text[],make text,model text,lens_make text,lens_model text,film text,recipe_title text,
+    studio text,content_type text[],performers text[],make text,model text,lens_make text,lens_model text,film text,custom_groups jsonb DEFAULT '{}'::jsonb,
     location_name text,media_type text,extension text,taken_at_naive timestamp,hidden boolean,exclude_from_feeds boolean,
     created_at timestamptz,updated_at timestamptz,taken_at timestamptz,aspect_ratio real,focal_length real);`);
 },30000);
@@ -23,6 +23,13 @@ const find=async(options:MediaQueryOptions)=>{
   const {wheres,wheresValues}=getWheresFromOptions(options);
   return (await db.query<{id:string}>(`SELECT id FROM media ${wheres} ORDER BY id`,wheresValues)).rows.map(x=>x.id);
 };
+
+it('searches custom values without matching internal group identifiers', async () => {
+  await insert('grouped', 'A photo', { custom_groups: JSON.stringify({ 'custom-project': ['Moon voyage', '100%'] }) });
+  expect(await find({ query: 'voyage moon' })).toEqual(['grouped']);
+  expect(await find({ query: '100%' })).toEqual(['grouped']);
+  expect(await find({ query: 'custom-project' })).toEqual([]);
+});
 
 it.each(['100%','scene_1','C:\\clips','R&D',"O'Brien",'猫'])('treats %s as literal text with safe parameters',async text=>{
   await insert('a',text);await insert('b','100percent sceneX1 C:clips R and D OBrien other');

@@ -2,7 +2,6 @@
 
 import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
 import MediaHeader from '@/media/MediaHeader';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import MediaYear from './MediaYear';
 import { useAppText } from '@/i18n/state/client';
 
@@ -43,8 +42,8 @@ export default function YearHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton
     />
   );
-} 
+}

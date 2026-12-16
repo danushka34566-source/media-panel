@@ -17,9 +17,8 @@ import { signOutAction } from '@/auth/actions';
 import type { Session } from 'next-auth';
 import useSWR, { useSWRConfig } from 'swr';
 import {
-  HIGH_DENSITY_GRID,
   IS_DEVELOPMENT,
-  MATTE_MEDIA,
+
   SHOW_ZOOM_CONTROLS,
 } from '@/app/config';
 import { ShareModalProps } from '@/share';
@@ -37,7 +36,7 @@ import {
   shouldPruneWorkerQueuedClientUpload,
   UploadState,
 } from '@/admin/upload';
-import { RecipeProps } from '@/recipe';
+
 import { toastSuccess, toastWarning } from '@/toast';
 import {
   canKeyBePurged,
@@ -86,8 +85,7 @@ export default function AppStateProvider({
     useState(false);
   const [shareModalProps, setShareModalProps] =
     useState<ShareModalProps>();
-  const [recipeModalProps, setRecipeModalProps] =
-    useState<RecipeProps>();
+
   const [confirmDialogState, setConfirmDialogState] = useState<{
     options: ConfirmDialogOptions
     resolve: (result: boolean) => void
@@ -110,20 +108,17 @@ export default function AppStateProvider({
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [uploadState, _setUploadState] = useState(getInitialUploadState);
   // DEBUG
-  const [isGridHighDensity, setIsGridHighDensity] =
-    useState(HIGH_DENSITY_GRID);
+
   const [areZoomControlsShown, setAreZoomControlsShown] =
     useState(SHOW_ZOOM_CONTROLS);
-  const [areMediaMatted, setAreMediaMatted] =
-    useState(MATTE_MEDIA);
+
   const [shouldDebugImageFallbacks, setShouldDebugImageFallbacks] =
     useState(false);
   const [shouldShowBaselineGrid, setShouldShowBaselineGrid] =
     useState(false);
   const [shouldDebugInsights, setShouldDebugInsights] =
     useState(IS_DEVELOPMENT);
-  const [shouldDebugRecipeOverlays, setShouldDebugRecipeOverlays] =
-    useState(false);
+
 
   useEffect(() => {
     storeTimezoneCookie();
@@ -376,11 +371,10 @@ export default function AppStateProvider({
     hasLoadedWithAnimations,
     timezone,
     videoPreviewMode,
-    isGridHighDensity,
     isWideGrid,
     areZoomControlsShown,
-    areMediaMatted,
-    shouldDebugRecipeOverlays,
+
+
     isUserSignedIn,
     userEmail,
     favoritesPreloadEmail,
@@ -388,8 +382,8 @@ export default function AppStateProvider({
     setShouldRespondToKeyboardCommands,
     setShareModalProps,
   }), [
-    hasLoadedWithAnimations, timezone, videoPreviewMode, isGridHighDensity, isWideGrid,
-    areZoomControlsShown, areMediaMatted, shouldDebugRecipeOverlays, isUserSignedIn,
+    hasLoadedWithAnimations, timezone, videoPreviewMode, isWideGrid,
+    areZoomControlsShown,  isUserSignedIn,
     userEmail, favoritesPreloadEmail, mediaNavigationAnimation,
     setShouldRespondToKeyboardCommands, setShareModalProps,
   ]);
@@ -418,8 +412,8 @@ export default function AppStateProvider({
         setIsCommandKOpen,
         shareModalProps,
         setShareModalProps,
-        recipeModalProps,
-        setRecipeModalProps,
+
+
         confirmDialog,
         // AUTH
         isCheckingAuth,
@@ -462,22 +456,20 @@ export default function AppStateProvider({
         resetUploadState,
         // DEBUG
         areAdminDebugToolsEnabled,
-        isGridHighDensity,
-        setIsGridHighDensity,
         isWideGrid,
         setIsWideGrid,
         areZoomControlsShown,
         setAreZoomControlsShown,
-        areMediaMatted,
-        setAreMediaMatted,
+
+
         shouldDebugImageFallbacks,
         setShouldDebugImageFallbacks,
         shouldShowBaselineGrid,
         setShouldShowBaselineGrid,
         shouldDebugInsights,
         setShouldDebugInsights,
-        shouldDebugRecipeOverlays,
-        setShouldDebugRecipeOverlays,
+
+
       }}
     >
       <AppControlStateContext value={appControlState}>

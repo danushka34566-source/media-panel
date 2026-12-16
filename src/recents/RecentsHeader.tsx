@@ -2,7 +2,6 @@
 
 import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
 import MediaHeader from '@/media/MediaHeader';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
 import MediaRecents from './MediaRecents';
 
@@ -37,7 +36,7 @@ export default function RecentsHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton
     />
   );

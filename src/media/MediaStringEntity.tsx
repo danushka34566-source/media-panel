@@ -4,7 +4,6 @@ import { Media, MediaDateRangePostgres, descriptionForMediaSet, photoQuantityTex
 import { capitalizeWords } from '@/utility/string';
 import { getAppText } from '@/i18n/state/server';
 import { ReactNode } from 'react';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import MediaCategory from '@/category/MediaCategory';
 import MediaStudio from '@/studio/MediaStudio';
 import MediaPerformer from '@/performer/MediaPerformer';
@@ -134,7 +133,7 @@ export async function MediaStringEntityHeader({
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       includeShareButton={includeShareButton}
       {...(categoryProps ?? {})}
     />

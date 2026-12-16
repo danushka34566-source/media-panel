@@ -12,7 +12,7 @@ export default function MediaListLargeInfinite({
   itemsPerPage,
   sortBy,
   shuffleSeed,
-  sortWithPriority,
+
   excludeFromFeeds,
 }: {
   initialOffset: number
@@ -20,7 +20,7 @@ export default function MediaListLargeInfinite({
   itemsPerPage: number
   sortBy: SortBy
   shuffleSeed?: string
-  sortWithPriority: boolean
+
   excludeFromFeeds?: boolean
 }) {
   return (
@@ -31,7 +31,7 @@ export default function MediaListLargeInfinite({
       itemsPerPage={itemsPerPage}
       sortBy={sortBy}
       shuffleSeed={shuffleSeed}
-      sortWithPriority={sortWithPriority}
+
       excludeFromFeeds={excludeFromFeeds}
       wrapMoreButtonInGrid
       publicPageView="full"

@@ -22,9 +22,7 @@ jest.mock('../src/media/cache', () => ({
 jest.mock('../src/media/server', () => ({
   extractImageDataFromBlobPath: async () => ({ formDataFromExif: {} }),
 }));
-jest.mock('../src/media/ai/server', () => ({
-  addAiTextToFormData: async ({ formData }: { formData: unknown }) => formData,
-}));
+
 jest.mock('../src/media/UploadPageClient', () => () => null);
 
 it.each([

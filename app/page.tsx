@@ -18,20 +18,20 @@ import { redirect } from 'next/navigation';
 
 export const maxDuration = 60;
 
-const getFeedPageCached = cache((sortBy: SortBy, sortWithPriority: boolean) => {
+const getFeedPageCached = cache((sortBy: SortBy) => {
   const readPage = GRID_HOMEPAGE_ENABLED ? getGridMediaPageCached : getMediaPageCached;
   return readPage(getFeedQueryOptions({
     isGrid: GRID_HOMEPAGE_ENABLED,
     sortBy,
-    sortWithPriority,
+
   }));
 });
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { sortBy, sortWithPriority } = await getEffectiveMediaSortOptionsCached();
+  const { sortBy } = await getEffectiveMediaSortOptionsCached();
   if (sortBy === 'shuffle') { return generateOgImageMetaForMedia([]); }
-  const { photos } = await getFeedPageCached(sortBy, sortWithPriority)
+  const { photos } = await getFeedPageCached(sortBy)
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);
 }
@@ -42,7 +42,7 @@ export default async function HomePage({ searchParams }: PageProps<'/'>) {
     redirect(getPathForSortBy('/', sortOptions.sortBy, await searchParams));
   }
   const { photos, hasMore } = await getFeedPageCached(
-    sortOptions.sortBy, sortOptions.sortWithPriority,
+    sortOptions.sortBy,
   );
   if (!photos.length) { return <MediaEmptyState />; }
   const photosCount = hasMore ? photos.length + 1 : photos.length;

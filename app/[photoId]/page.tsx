@@ -1,9 +1,4 @@
-import {
-  RELATED_GRID_MEDIA_TO_SHOW,
-  descriptionForMedia,
-  titleForMedia,
-  type Media,
-} from '@/media';
+import { RELATED_GRID_MEDIA_TO_SHOW, descriptionForMedia, titleForMedia } from '@/media';
 import { Metadata } from 'next/types';
 import {
   absolutePathForMedia,
@@ -39,7 +34,7 @@ const resolveDetailNavigation = async (searchParams: MediaProps['searchParams'])
   return {
     sortBy,
     shuffleSeed: await getShuffleSeed(sortBy, shuffle),
-    sortWithPriority: effectiveSortOptions.sortWithPriority,
+
     query: getMediaSearchQuery(query),
   };
 };
@@ -47,7 +42,7 @@ const resolveDetailNavigation = async (searchParams: MediaProps['searchParams'])
 const getMediaNearIdCachedCached = cache((
   photoId: string,
   sortBy: SortBy,
-  sortWithPriority: boolean,
+
   query: string | undefined,
   shuffleSeed: string | undefined,
 ) =>
@@ -56,7 +51,7 @@ const getMediaNearIdCachedCached = cache((
       limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1,
       excludeFromFeeds: true,
       sortBy,
-      sortWithPriority,
+
       query,
       ...(shuffleSeed && { shuffleSeed }),
     },
@@ -68,10 +63,10 @@ const loadDetailNavigation = async (
   photoId: string,
   searchParams: MediaProps['searchParams'],
 ) => {
-  const { sortBy, sortWithPriority, query, shuffleSeed } =
+  const { sortBy,  query, shuffleSeed } =
     await resolveDetailNavigation(searchParams);
   const { photos, photosGrid } = await getMediaNearIdCachedCached(
-    photoId, sortBy, sortWithPriority, query, shuffleSeed,
+    photoId, sortBy,  query, shuffleSeed,
   );
   return { photos, photosGrid, sortBy, query, shuffleSeed };
 };

@@ -1,3 +1,5 @@
+import { getGroupCatalog } from '@/groups/server';
+import { parseGroupAssignments } from '@/groups';
 import { z } from 'zod';
 import { UNIQUE_MEDIA_NAMES } from '@/app/config';
 import { generateStorageId, sanitizeStorageFileNameBase } from '@/platforms/storage';
@@ -182,7 +184,7 @@ export async function readJob(owner: string, id: string) {
     const details = describeJob(job);
     if (!details.processing || !job.media_id) return details;
     const { rows } = await client.query<{ transcode_status: string | null }>(
-      "SELECT transcode_status FROM media WHERE id=$1 AND media_type='video'", [job.media_id],
+      'SELECT transcode_status FROM media WHERE id=$1 AND media_type=\'video\'', [job.media_id],
     );
     return { ...details, processorStatus: rows[0]?.transcode_status ?? null };
   });
@@ -316,6 +318,7 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
 
 function editorialValues(details: UploadDetails) {
   return {
+    customGroups: parseGroupAssignments(details.customGroups),
     title: details.title, caption: details.caption, semanticDescription: details.semanticDescription,
     tags: [...new Set([...detailList(details.tags).filter(tag => tag !== 'favs'), ...(details.favorite === 'true' ? ['favs'] : [])])],
     categories: detailList(details.categories), studio: details.studio || undefined,
@@ -341,11 +344,23 @@ async function replaceAlbums(client: PoolClient, mediaId: string, titles: string
 
 export async function updateJobDetails(owner: string, id: string, update: z.infer<typeof detailsUpdate>) {
   await schema();
-  return withPostgresTransaction(async client => {
+  return safelyQuery(() => withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
     if (job.status === 'cancelled') throw new UploadError(409, 'upload_closed', 'This upload was cancelled.');
     if (job.details_closed) throw new UploadError(409, 'editor_opened', 'Continue editing on the media edit page.');
     const details = uploadDetails.parse(update.details);
+    const customGroups = parseGroupAssignments(details.customGroups);
+    if (Object.keys(customGroups).length) {
+      const previous = parseGroupAssignments(job.details?.customGroups ?? '{}');
+      const catalog = await getGroupCatalog();
+      for (const [id, values] of Object.entries(customGroups)) {
+        const group = catalog.groups.find(group => group.id === id && group.source === 'custom' && group.enabled && !group.removed &&
+          (group.scope === 'both' || group.scope === job.input.type));
+        if (!group && JSON.stringify(previous[id] ?? []) !== JSON.stringify(values)) {
+          throw new UploadError(409, 'group_unavailable', 'A group is no longer available. Reload the editor.');
+        }
+      }
+    }
     if (job.details_revision !== update.revision) {
       // A lost response may safely be retried without overwriting a newer edit.
       if (job.details && JSON.stringify(uploadDetails.parse(job.details)) === JSON.stringify(details)) return describeJob(job);
@@ -353,26 +368,28 @@ export async function updateJobDetails(owner: string, id: string, update: z.infe
     }
     const enabled = await client.query('SELECT id FROM nileframe_connector_settings WHERE id AND sync_enabled FOR SHARE');
     if (!enabled.rowCount) throw new UploadError(403, 'upload_unavailable', 'Desktop uploads were paused.');
-    const permission = await client.query("SELECT id FROM auth_users WHERE id=$1 AND status='active' AND role IN ('admin','superadmin') FOR SHARE", [owner]);
+    const permission = await client.query('SELECT id FROM auth_users WHERE id=$1 AND status=\'active\' AND role IN (\'admin\',\'superadmin\') FOR SHARE', [owner]);
     if (!permission.rowCount) throw new UploadError(403, 'access_revoked', 'Your panel access changed.');
     // Registration holds the same row lock: edits immediately before or after it are retained.
     if (job.media_id) {
       const values = editorialValues(details);
       const result = await client.query(`
-        UPDATE media SET title=$2,caption=$3,semantic_description=$4,tags=$5,categories=$6,
+        UPDATE media SET custom_groups=CASE WHEN $17::boolean THEN $16::jsonb ELSE custom_groups END,
+          title=$2,caption=$3,semantic_description=$4,tags=$5,categories=$6,
           studio=$7,performers=$8,content_type=$9,hidden=$10,exclude_from_feeds=$11,
           poster_url=CASE WHEN $14::boolean THEN $12 ELSE poster_url END,
           preview_url=CASE WHEN $15::boolean THEN $13 ELSE preview_url END,updated_at=now() WHERE id=$1
       `, [job.media_id,values.title,values.caption,values.semanticDescription,values.tags,values.categories,
         values.studio ?? null,values.performers,values.contentType,values.hidden,values.excludeFromFeeds,
         values.posterUrl ?? null,values.previewUrl ?? null,
-        details.posterUrl !== (job.details?.posterUrl ?? ''), details.previewUrl !== (job.details?.previewUrl ?? '')]);
+        details.posterUrl !== (job.details?.posterUrl ?? ''), details.previewUrl !== (job.details?.previewUrl ?? ''),
+        JSON.stringify(values.customGroups), details.customGroups !== (job.details?.customGroups ?? '{}')]);
       if (!result.rowCount) throw new UploadError(410, 'media_removed', 'This media was removed.');
       await replaceAlbums(client, job.media_id, details.albums);
     }
     await client.query('UPDATE nileframe_desktop_uploads SET details=$2,details_revision=details_revision+1,updated_at=now() WHERE id=$1', [id,JSON.stringify(details)]);
     return describeJob({ ...job, details, details_revision: job.details_revision + 1 });
-  });
+  }), 'updateDesktopUploadDetails');
 }
 
 // Seal the draft before the regular editor takes over; stale autosaves cannot replace later edits.

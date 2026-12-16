@@ -42,12 +42,12 @@ jest.mock('../src/media/MediaFullPage', () => () => null);
 jest.mock('../src/media/MediaGridPage', () => () => null);
 jest.mock('../src/media/MediaEmptyState', () => () => null);
 jest.mock('../src/app/config', () => ({
-  USER_DEFAULT_SORT_OPTIONS: { sortBy: 'takenAt', sortWithPriority: false },
+  USER_DEFAULT_SORT_OPTIONS: { sortBy: 'takenAt' },
 }));
 jest.mock('../src/media/sort/path', () => ({
   getSortOptionsFromParams: async () => ({
     sortBy: 'createdAtAsc',
-    sortWithPriority: true,
+
   }),
 }));
 jest.mock('../src/media/sort/shuffle-feed', () => ({
@@ -77,6 +77,6 @@ it.each([
   expect(readMediaPage).toHaveBeenCalledWith(expect.objectContaining({
     excludeFromFeeds: true,
     sortBy: 'createdAtAsc',
-    sortWithPriority: true,
+
   }));
 });

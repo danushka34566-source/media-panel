@@ -25,9 +25,9 @@ export const TEXT: I18N = {
     taggedMedia: '已标记照片',
     taggedPhrase: '标记为 {{tag}} 的照片',
     taggedFavs: '收藏照片',
-    recipe: '预设',
-    recipePlural: '预设',
-    recipeShare: '{{recipe}} 预设照片',
+
+
+
     film: '胶片',
     filmPlural: '胶片',
     filmShare: '使用 {{film}} 拍摄的照片',
@@ -87,8 +87,8 @@ export const TEXT: I18N = {
   tooltip: {
     '35mm': '35mm 等效焦距',
     zoom: '放大',
-    recipeInfo: '预设信息',
-    recipeCopy: '复制预设文本',
+
+
     download: '下载原始文件',
     shareMedia: '分享照片',
     shareCopy: '复制链接',
@@ -138,7 +138,7 @@ export const TEXT: I18N = {
     manageLenses: '管理镜头',
     manageAlbums: '管理相册',
     manageTags: '管理标签',
-    manageRecipes: '管理预设',
+
     selectMedia: '选择照片...',
     selectMediaExit: '停止选择',
     appInsights: '应用分析',

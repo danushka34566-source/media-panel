@@ -9,7 +9,7 @@ import {
   absolutePathForLensImage,
   absolutePathForMediaImage,
   absolutePathForPerformerImage,
-  absolutePathForRecipeImage,
+
   absolutePathForStudioImage,
   absolutePathForTagImage,
   absolutePathForYearImage,
@@ -29,7 +29,7 @@ export const getSharePathFromShareModalProps = ({
   studio,
   performer,
   contentType,
-  recipe,
+
   film,
   focal,
   year,
@@ -50,8 +50,6 @@ export const getSharePathFromShareModalProps = ({
     return absolutePathForPerformerImage(performer);
   } else if (contentType) {
     return absolutePathForContentTypeImage(contentType);
-  } else if (recipe) {
-    return absolutePathForRecipeImage(recipe);
   } else if (film) {
     return absolutePathForFilmImage(film);
   } else if (focal) {

@@ -1,7 +1,7 @@
 'use client';
 
 import LoaderButton from '@/components/primitives/LoaderButton';
-import { storeColorDataForMediaAction, syncMediaAction } from '@/media/actions';
+import {  syncMediaAction } from '@/media/actions';
 import IconGrSync from '@/components/icons/IconGrSync';
 import { toastSuccess } from '@/toast';
 import { ComponentProps, useRef, useState } from 'react';
@@ -10,7 +10,6 @@ import clsx from 'clsx/lite';
 import useScrollIntoView from '@/utility/useScrollIntoView';
 import { Media } from '@/media';
 import { syncMediaConfirmText } from './confirm';
-import { isMediaOnlyMissingColorData } from '@/media/update';
 import { useAppState } from '@/app/AppState';
 
 export default function MediaSyncButton({
@@ -19,7 +18,7 @@ export default function MediaSyncButton({
   updateMode,
   className,
   isSyncingExternal,
-  hasAiTextGeneration,
+
   disabled,
   shouldConfirm,
   shouldToast,
@@ -29,7 +28,7 @@ export default function MediaSyncButton({
   onSyncComplete?: () => void
   updateMode?: boolean
   isSyncingExternal?: boolean
-  hasAiTextGeneration: boolean
+
   shouldConfirm?: boolean
   shouldToast?: boolean
   shouldScrollIntoViewOnExternalSync?: boolean
@@ -46,13 +45,10 @@ export default function MediaSyncButton({
       shouldScrollIntoViewOnExternalSync,
   });
 
-  const onlySyncColorData = updateMode &&
-    isMediaOnlyMissingColorData(photo);
+
 
   return (
-    <Tooltip content={onlySyncColorData
-      ? 'Update color data'
-      : 'Regenerate photo data'}>
+    <Tooltip content={'Regenerate photo data'}>
       <LoaderButton
         ref={ref}
         className={clsx(
@@ -67,8 +63,8 @@ export default function MediaSyncButton({
             const didConfirm = await confirmDialog?.({
               description: syncMediaConfirmText(
                 photo,
-                hasAiTextGeneration,
-                onlySyncColorData,
+
+
               ),
               confirmLabel: 'Sync',
               tone: 'danger',
@@ -76,9 +72,7 @@ export default function MediaSyncButton({
             if (!didConfirm) { return; }
           }
           setIsSyncing(true);
-          (onlySyncColorData
-            ? storeColorDataForMediaAction(photo.id)
-            : syncMediaAction(photo.id, { updateMode }))
+          (syncMediaAction(photo.id, { updateMode }))
             .then(() => {
               onSyncComplete?.();
               if (shouldToast) {

@@ -6,7 +6,7 @@ import {
   IS_VERCEL_GIT_PROVIDER_GITHUB,
   IS_DEVELOPMENT,
   APP_CONFIGURATION,
-  MATTE_MEDIA,
+
   IS_META_DESCRIPTION_CONFIGURED,
   IS_META_TITLE_CONFIGURED,
   GRID_HOMEPAGE_ENABLED,
@@ -25,11 +25,9 @@ type AdminAppInsightCode = typeof AdminAppInsightCode[number];
 
 const _INSIGHTS_TEMPLATE = [
   'deprecatedEnvVars',
-  'noRateLimiting',
   'noConfiguredDomain',
   'noConfiguredMetaTitle',
   'noConfiguredMetaDescription',
-  'photoMatting',
   'gridFirst',
   'noStaticOptimization',
 ] as const;
@@ -63,7 +61,7 @@ export interface MediaStats {
   studiosCount: number
   performersCount: number
   tagsCount: number
-  recipesCount: number
+
   filmsCount: number
   focalLengthsCount: number
   yearsCount: number
@@ -90,19 +88,15 @@ export const getSignificantInsights = ({
   mediaCountNeedSync: number
 }) => {
   const {
-    isAiTextGenerationEnabled,
-    hasLocationServices,
-    hasRedisStorage,
+
+
+
     hasDomain,
   } = APP_CONFIGURATION;
 
   return {
     deprecatedEnvVars: HAS_DEPRECATED_ENV_VARS,
     forkBehind: Boolean(codeMeta?.isBehind),
-    noRateLimiting: (
-      isAiTextGenerationEnabled ||
-      hasLocationServices
-    ) && !hasRedisStorage,
     noConfiguredDomain: !hasDomain,
     mediaNeedSync: Boolean(mediaCountNeedSync),
   };
@@ -122,12 +116,11 @@ export const indicatorStatusForSignificantInsights = ({
   const {
     deprecatedEnvVars,
     forkBehind,
-    noRateLimiting,
     noConfiguredDomain,
     mediaNeedSync,
   } = insights;
 
-  if (deprecatedEnvVars || noRateLimiting || noConfiguredDomain) {
+  if (deprecatedEnvVars || noConfiguredDomain) {
     return 'yellow';
   } else if (forkBehind || mediaNeedSync) {
     return 'blue';
@@ -149,7 +142,7 @@ export const getAllInsights = ({
   noFork: !codeMeta?.isForkedFromBase && !codeMeta?.isBaseRepo,
   noConfiguredMetaTitle: !IS_META_TITLE_CONFIGURED,
   noConfiguredMetaDescription: !IS_META_DESCRIPTION_CONFIGURED,
-  photoMatting: portraitMediaCount > 0 && !MATTE_MEDIA,
+
   gridFirst: (
     mediaCount >= BASIC_MEDIA_INSTALLATION_COUNT &&
     !GRID_HOMEPAGE_ENABLED

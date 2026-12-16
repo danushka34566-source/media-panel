@@ -10,7 +10,7 @@ import {
   absolutePathForLens,
   absolutePathForMedia,
   absolutePathForRecents,
-  absolutePathForRecipe,
+
   absolutePathForTag,
   absolutePathForYear,
 } from '@/app/path';
@@ -36,7 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lenses,
       albums,
       tags,
-      recipes,
+
       films,
       focalLengths,
     },
@@ -49,7 +49,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lenses: [],
       albums: [],
       tags: [],
-      recipes: [],
+
       films: [],
       focalLengths: [],
     })),
@@ -63,7 +63,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...lenses.map(({ lastModified }) => lastModified),
     ...albums.map(({ lastModified }) => lastModified),
     ...tags.map(({ lastModified }) => lastModified),
-    ...recipes.map(({ lastModified }) => lastModified),
     ...films.map(({ lastModified }) => lastModified),
     ...focalLengths.map(({ lastModified }) => lastModified),
     ...photos.map(({ updatedAt }) => updatedAt),
@@ -120,12 +119,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: isTagFavs(tag)
         ? PRIORITY_CATEGORY_SPECIAL
         : PRIORITY_CATEGORY,
-      lastModified,
-    })),
-    // Recipes
-    ...recipes.map(({ recipe, lastModified }) => ({
-      url: absolutePathForRecipe(recipe),
-      priority: PRIORITY_CATEGORY,
       lastModified,
     })),
     // Films

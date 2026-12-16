@@ -25,9 +25,9 @@ export const TEXT: I18N = {
     taggedMedia: 'Etiketli Fotoğraflar',
     taggedPhrase: '{{tag}} etiketiyle fotoğraflar',
     taggedFavs: 'Favori Fotoğraflar',
-    recipe: 'Tarif',
-    recipePlural: 'Tarifler',
-    recipeShare: '{{recipe}} tarifi fotoğrafları',
+
+
+
     film: 'Film',
     filmPlural: 'Filmler',
     filmShare: '{{film}} ile çekilmiş fotoğraflar',
@@ -87,8 +87,8 @@ export const TEXT: I18N = {
   tooltip: {
     '35mm': '35mm Eşdeğeri',
     zoom: 'Yakınlaştır',
-    recipeInfo: 'Tarif Bilgisi',
-    recipeCopy: 'Tarifi Kopyala',
+
+
     download: 'Orijinal Dosyayı İndir',
     shareMedia: 'Fotoğrafı Paylaş',
     shareCopy: 'Bağlantıyı Kopyala',
@@ -138,7 +138,7 @@ export const TEXT: I18N = {
     manageLenses: 'Lensleri Yönet',
     manageAlbums: 'Albümleri Yönet',
     manageTags: 'Etiketleri Yönet',
-    manageRecipes: 'Tarifleri Yönet',
+
     selectMedia: 'Fotoğrafları Seç ...',
     selectMediaExit: 'Seçmeyi Durdur',
     appInsights: 'Uygulama Analizi',

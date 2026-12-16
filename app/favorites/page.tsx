@@ -8,7 +8,6 @@ import { getMediaNoStore } from '@/media/cache';
 import { auth } from '@/auth/server';
 import { getUserFavoriteMediaIds } from '@/auth/users';
 import { PATH_FAVORITES, PATH_SIGN_IN } from '@/app/path';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +46,7 @@ export default async function FavoritesPage() {
           false,
           photos.length,
         )}
-        hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
       />}
     />
   );

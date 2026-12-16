@@ -33,10 +33,7 @@ jest.mock('../src/category', () => ({
   CATEGORY_KEYS: [],
   DEFAULT_CATEGORY_KEYS: [],
 }));
-jest.mock('../src/media/ai', () => ({
-  AI_AUTO_GENERATED_FIELDS_ALL: [],
-  AI_AUTO_GENERATED_FIELDS_DEFAULT: [],
-}));
+
 jest.mock('../src/admin/actions', () => ({ testConnectionsAction: jest.fn() }));
 jest.mock('../src/app/AppState', () => ({ useAppState: () => ({}) }));
 jest.mock('../src/utility/useElementHeight', () => () => undefined);
@@ -62,6 +59,8 @@ jest.mock('../src/admin/config/ProcessingConfigurationForm', () => () => null);
 jest.mock('../src/admin/config/SiteAccessConfigurationForm', () => () => null);
 jest.mock('../src/admin/config/StaticOptimizationForm', () => () => null);
 jest.mock('../src/app/SecretGenerator', () => () => null);
+jest.mock('../src/groups/server', () => ({ getGroupCatalog: async () => undefined }));
+jest.mock('../src/groups/GroupSettings', () => () => null);
 
 it('shows unknown connections after probe failure and retries', async () => {
   jest.mocked(testConnectionsAction)
@@ -70,9 +69,6 @@ it('shows unknown connections after probe failure and retries', async () => {
       databaseError: '',
       driveStorageError: 'Storage connection timed out',
       cloudflareR2StorageError: '',
-      redisError: '',
-      aiError: '',
-      locationError: '',
     });
   const props = { secret: 'local-test' };
   const { rerender } = render(await AdminAppConfigurationServer(props));

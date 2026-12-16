@@ -13,10 +13,9 @@ import { TAG_PRIVATE } from '@/tag';
 import PrivateHeader from '@/tag/PrivateHeader';
 import FocalLengthHeader from '@/focal/FocalLengthHeader';
 import MediaHeader from './MediaHeader';
-import RecipeHeader from '@/recipe/RecipeHeader';
+
 import { Suspense, use, type ReactNode } from 'react';
 import LensHeader from '@/lens/LensHeader';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import YearHeader from '@/year/YearHeader';
 import RecentsHeader from '@/recents/RecentsHeader';
 import AlbumHeader from '@/album/AlbumHeader';
@@ -64,6 +63,7 @@ export default function MediaDetailPage({
   shuffleSeed,
   query,
   detailNavigation,
+  group,
   recent,
   year,
   camera,
@@ -75,7 +75,7 @@ export default function MediaDetailPage({
   performer,
   contentType,
   film,
-  recipe,
+
   focal,
   indexNumber,
   collectionMetadata,
@@ -179,15 +179,7 @@ export default function MediaDetailPage({
         dateRange={dateRange}
       />;
     }
-    if (recipe) {
-      return <RecipeHeader
-        recipe={recipe}
-        photos={photos}
-        selectedMedia={photo}
-        indexNumber={indexNumber}
-        count={count}
-      />;
-    }
+
     if (focal) {
       return <FocalLengthHeader
         focal={focal}
@@ -201,6 +193,7 @@ export default function MediaDetailPage({
   };
 
   const categoryPathParams = {
+    group,
     recent,
     year,
     camera,
@@ -212,7 +205,7 @@ export default function MediaDetailPage({
     performer,
     contentType,
     film,
-    recipe,
+
     focal,
   };
   const getAdjacentNavigation = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) =>
@@ -230,8 +223,8 @@ export default function MediaDetailPage({
       photos={[photo]}
       navigation={initialAdjacentNavigation}
       deferredNavigation={collectionMetadata ? undefined : deferredAdjacentNavigation}
-      recipe={recipe}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
+
     />;
   const renderRelated = ({ photos, photosGrid, sortBy, shuffleSeed, query }: DetailNavigation) =>
     <MediaDetailRelated
@@ -288,7 +281,7 @@ export default function MediaDetailPage({
             performer={performer}
             contentType={contentType}
             film={film}
-            recipe={recipe}
+
             focal={focal}
             priority
             preloadSubtitleManifest={false}
@@ -303,7 +296,7 @@ export default function MediaDetailPage({
             showCamera={!camera}
             showLens={!lens}
             showFilm={!film}
-            showRecipe={!recipe}
+
             shouldShare={shouldShare}
             shouldShareRecents={recent !== undefined}
             shouldShareYear={year !== undefined}
@@ -312,7 +305,7 @@ export default function MediaDetailPage({
             shouldShareAlbum={album !== undefined}
             shouldShareTag={tag !== undefined}
             shouldShareFilm={film !== undefined}
-            shouldShareRecipe={recipe !== undefined}
+
             shouldShareFocalLength={focal !== undefined}
             includeFavoriteInAdminMenu={includeFavoriteInAdminMenu}
             showAdminKeyCommands

@@ -27,7 +27,7 @@ import type { Cameras } from '@/camera';
 import { formatCameraText } from '@/camera';
 import type { Lenses } from '@/lens';
 import { formatLensText } from '@/lens';
-import type { Recipes } from '@/recipe';
+
 import type { Films } from '@/film';
 import type { FocalLengths } from '@/focal';
 import { formatFocalLength } from '@/focal';
@@ -39,7 +39,7 @@ export default function AdminBatchEditPanelClient({
   uniqueStudios,
   uniquePerformers,
   uniqueContentTypes,
-  uniqueRecipes,
+
   uniqueFilms,
   uniqueCameras,
   uniqueLenses,
@@ -51,7 +51,7 @@ export default function AdminBatchEditPanelClient({
   uniqueStudios: string[]
   uniquePerformers: string[]
   uniqueContentTypes: string[]
-  uniqueRecipes: Recipes
+
   uniqueFilms: Films
   uniqueCameras: Cameras
   uniqueLenses: Lenses
@@ -113,7 +113,6 @@ export default function AdminBatchEditPanelClient({
     { value: 'performer', label: 'Performers' },
     { value: 'contentType', label: 'Content types' },
     { value: 'tag', label: 'Tags' },
-    { value: 'recipe', label: 'Recipes' },
     { value: 'film', label: 'Films' },
     { value: 'camera', label: 'Cameras' },
     { value: 'lens', label: 'Lenses' },
@@ -138,11 +137,7 @@ export default function AdminBatchEditPanelClient({
         return uniquePerformers.map(value => ({ value, label: value }));
       case 'contentType':
         return uniqueContentTypes.map(value => ({ value, label: value }));
-      case 'recipe':
-        return uniqueRecipes.map(({ recipe }) => ({
-          value: recipe,
-          label: recipe,
-        }));
+
       case 'film':
         return uniqueFilms.map(({ film }) => ({ value: film, label: film }));
       case 'camera':

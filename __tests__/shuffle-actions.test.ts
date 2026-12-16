@@ -20,7 +20,7 @@ jest.mock('../src/app/path', () => ({
 }));
 jest.mock('../src/app/config', () => ({
   USER_DEFAULT_SORT_BY: 'createdAt',
-  USER_DEFAULT_SORT_OPTIONS: { sortBy: 'createdAt', sortWithPriority: false },
+  USER_DEFAULT_SORT_OPTIONS: { sortBy: 'createdAt' },
 }));
 
 it('reuses an existing order when selecting Shuffle and rotates only on the explicit reload action', async () => {
@@ -58,7 +58,7 @@ it('persists the selected ordered sort and redirects to the clean feed', async (
     get: () => ({ value: cookiesSet.mock.calls[0][1] }),
   } as unknown as Awaited<ReturnType<typeof cookies>>);
   await expect(getEffectiveMediaSortOptions()).resolves.toEqual({
-    sortBy: 'createdAtAsc', sortWithPriority: false,
+    sortBy: 'createdAtAsc',
   });
   await expect(selectOrderedSortAction('/outside/uploaded-at/ascending')).rejects.toThrow('Invalid ordered sort route');
 });

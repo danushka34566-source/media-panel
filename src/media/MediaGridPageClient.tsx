@@ -102,7 +102,7 @@ export default function MediaGridPageClient({
   initialHasMore,
   initialShuffleAfterId,
   sortBy,
-  sortWithPriority,
+
   shuffleSeed,
   categoryData,
   aboutText,
@@ -115,7 +115,7 @@ export default function MediaGridPageClient({
   initialHasMore?: boolean
   initialShuffleAfterId?: string
   sortBy: SortBy
-  sortWithPriority: boolean
+
   shuffleSeed?: string
 }) {
   useReportMediaFeedSort(sortBy);
@@ -132,7 +132,7 @@ export default function MediaGridPageClient({
         initialHasMore={initialHasMore}
         initialShuffleAfterId={initialShuffleAfterId}
         sortBy={sortBy}
-        sortWithPriority={sortWithPriority}
+
         shuffleSeed={shuffleSeed}
         excludeFromFeeds
         prioritizeInitialMedia

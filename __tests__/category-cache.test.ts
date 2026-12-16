@@ -12,7 +12,7 @@ it('shares a cold category read between the grid and its category counts', async
   const data: Awaited<ReturnType<typeof getDataForCategories>> = {
     recents: [], years: [], cameras: [], lenses: [], albums: [],
     tags: [{ tag: 'sample', count: 2, lastModified: new Date() }],
-    recipes: [], films: [], focalLengths: [],
+    films: [], focalLengths: [], extraGroups: [],
   };
   const read = jest.mocked(getDataForCategories).mockResolvedValue(data);
   const count = jest.mocked(getCountsForCategories);

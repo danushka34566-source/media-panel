@@ -19,7 +19,7 @@ import {
   getMediaMeta,
   getUniqueFocalLengths,
   getUniqueLenses,
-  getUniqueRecipes,
+
   getUniqueStudios,
   getUniqueVideoContentTypes,
   getUniqueYears,
@@ -51,7 +51,7 @@ import {
   PREFIX_FOCAL_LENGTH,
   PREFIX_LENS,
   PREFIX_PERFORMER,
-  PREFIX_RECIPE,
+
   PREFIX_RECENTS,
   PREFIX_STUDIO,
   PREFIX_TAG,
@@ -78,7 +78,7 @@ const KEY_STUDIOS           = 'studios';
 const KEY_PERFORMERS        = 'performers';
 const KEY_CONTENT_TYPES     = 'content-types';
 const KEY_FILMS             = 'films';
-const KEY_RECIPES           = 'recipes';
+
 const KEY_FOCAL_LENGTHS     = 'focal-lengths';
 const KEY_YEARS             = 'years';
 // Type keys
@@ -242,8 +242,7 @@ export const revalidatePerformersKey = () =>
 export const revalidateContentTypesKey = () =>
   revalidateTag(KEY_CONTENT_TYPES, 'max');
 
-export const revalidateRecipesKey = () =>
-  revalidateTag(KEY_RECIPES, 'max');
+
 
 export const revalidateCamerasKey = () =>
   revalidateTag(KEY_CAMERAS, 'max');
@@ -271,7 +270,7 @@ export const revalidateAllKeys = (immediateMedia = false) => {
   revalidateCamerasKey();
   revalidateLensesKey();
   revalidateFilmsKey();
-  revalidateRecipesKey();
+
   revalidateFocalLengthsKey();
   revalidateYearsKey();
 };
@@ -301,7 +300,7 @@ export const revalidateMedia = (photoId: string) => {
   revalidatePerformersKey();
   revalidateContentTypesKey();
   revalidateFilmsKey();
-  revalidateRecipesKey();
+
   revalidateFocalLengthsKey();
   // Paths
   revalidatePath(pathForMedia({ photo: photoId }), 'layout');
@@ -316,7 +315,6 @@ export const revalidateMedia = (photoId: string) => {
   revalidatePath(PREFIX_TAG, 'layout');
   revalidatePath(PREFIX_PERFORMER, 'layout');
   revalidatePath(PREFIX_FILM, 'layout');
-  revalidatePath(PREFIX_RECIPE, 'layout');
   revalidatePath(PREFIX_RECENTS, 'layout');
   revalidatePath(PREFIX_STUDIO, 'layout');
   revalidatePath(PREFIX_FOCAL_LENGTH, 'layout');
@@ -596,12 +594,7 @@ export const getUniqueFilmsCached =
     getCacheOptions([KEY_MEDIA, KEY_FILMS]),
   );
 
-export const getUniqueRecipesCached =
-  unstable_cache(
-    getUniqueRecipes,
-    [KEY_MEDIA, KEY_RECIPES],
-    getCacheOptions([KEY_MEDIA, KEY_RECIPES]),
-  );
+
 
 export const getUniqueFocalLengthsCached =
   unstable_cache(

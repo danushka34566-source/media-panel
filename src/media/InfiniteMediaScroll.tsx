@@ -348,12 +348,13 @@ export default function InfiniteMediaScroll({
   itemsPerPage,
   initialItemsPerPage = itemsPerPage,
   sortBy,
-  sortWithPriority,
+
   shuffleSeed,
   initialShuffleAfterId,
   excludeFromFeeds,
   query,
   excludeIds,
+  group,
   album,
   category,
   contentType,
@@ -364,7 +365,7 @@ export default function InfiniteMediaScroll({
   camera,
   lens,
   tag,
-  recipe,
+
   film,
   focal,
   wrapMoreButtonInGrid,
@@ -383,7 +384,7 @@ export default function InfiniteMediaScroll({
   itemsPerPage: number
   initialItemsPerPage?: number
   sortBy?: SortBy
-  sortWithPriority?: boolean
+
   shuffleSeed?: string
   initialShuffleAfterId?: string
   excludeFromFeeds?: boolean
@@ -411,10 +412,10 @@ export default function InfiniteMediaScroll({
 } & MediaSetCategory) {
   const excludedIdsKey = excludeIds?.join(',') ?? 'none';
   const snapshotKey = JSON.stringify({
-    cacheKey, initialOffset, itemsPerPage, initialItemsPerPage, sortBy, sortWithPriority,
+    cacheKey, initialOffset, itemsPerPage, initialItemsPerPage, sortBy,
     shuffleSeed, initialShuffleAfterId,
-    excludeFromFeeds, query, camera, lens, tag, recipe, film, focal,
-    album, category, contentType, performer, recent, studio, year,
+    excludeFromFeeds, query, camera, lens, tag,  film, focal,
+    group, album, category, contentType, performer, recent, studio, year,
     includeHiddenMedia, includeMissingStorageStatus, publicPageView, useCachedMedia,
   });
   const feedKey = `${snapshotKey}-exclude-${excludedIdsKey}`;
@@ -463,19 +464,19 @@ export default function InfiniteMediaScroll({
     !includeHiddenMedia && !includeMissingStorageStatus;
   const pageOptions = useMemo(() => ({
     sortBy,
-    sortWithPriority,
+
     ...(shuffleSeed && { shuffleSeed }),
     excludeFromFeeds,
     query,
     excludeIds,
     hidden: includeHiddenMedia ? 'include' as const : 'exclude' as const,
     includeMissingStorageStatus,
-    album, category, contentType, performer, recent, studio, year,
-    camera, lens, tag, recipe, film, focal,
+    group, album, category, contentType, performer, recent, studio, year,
+    camera, lens, tag,  film, focal,
   }), [
-    sortBy, sortWithPriority, shuffleSeed, excludeFromFeeds, query, excludeIds,
+    sortBy,  shuffleSeed, excludeFromFeeds, query, excludeIds,
     includeHiddenMedia, includeMissingStorageStatus, album, category,
-    contentType, performer, recent, studio, year, camera, lens, tag, recipe, film, focal,
+    group, contentType, performer, recent, studio, year, camera, lens, tag, film, focal,
   ]);
   const firstPageOptions = useMemo(() => ({
     ...pageOptions,

@@ -25,9 +25,9 @@ export const TEXT: I18N = {
     taggedMedia: 'Fotografias etiquetadas',
     taggedPhrase: 'Fotos etiquetadas com {{tag}}',
     taggedFavs: 'Fotografias favoritas',
-    recipe: 'Receita',
-    recipePlural: 'Receitas',
-    recipeShare: 'Fotografias da receita {{recipe}}',
+
+
+
     film: 'Filme fotográfico',
     filmPlural: 'Filmes fotográficos',
     filmShare: 'Fotografias tiradas com {{film}}',
@@ -87,8 +87,8 @@ export const TEXT: I18N = {
   tooltip: {
     '35mm': 'Equivalente em 35mm',
     zoom: 'Aumentar zoom',
-    recipeInfo: 'Informações da receita',
-    recipeCopy: 'Copiar texto da receita',
+
+
     download: 'Descarregar ficheiro original',
     shareMedia: 'Partilhar Fotografia',
     shareCopy: 'Copiar Ligação',
@@ -138,7 +138,7 @@ export const TEXT: I18N = {
     manageLenses: 'Gerenciar objetivas',
     manageAlbums: 'Gerenciar álbuns',
     manageTags: 'Gerenciar etiquetas',
-    manageRecipes: 'Gerenciar receitas',
+
     selectMedia: 'Selecionar Fotografias ...',
     selectMediaExit: 'Parar de Selecionar',
     appInsights: 'Insights do aplicativo',

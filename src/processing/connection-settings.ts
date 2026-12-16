@@ -104,8 +104,9 @@ export const getProcessingConnectionSettingsResolutionSafe = async (): Promise<P
 
 export const saveProcessingConnectionSettings = async (
   updates: ProcessingConnectionSettings,
+  execute: typeof query = query,
 ) => {
-  await ensureProcessingSettingsTable();
+  if (execute === query) { await ensureProcessingSettingsTable(); }
   const values: Array<[string, string | undefined]> = [
     ['orchestratorBaseUrl', updates.orchestratorBaseUrl === undefined
       ? undefined
@@ -115,7 +116,7 @@ export const saveProcessingConnectionSettings = async (
   ];
   for (const [key, value] of values) {
     if (value === undefined) { continue; }
-    await query(`
+    await execute(`
       INSERT INTO processing_configuration (key, value, updated_at)
       VALUES ($1, $2, now())
       ON CONFLICT (key) DO UPDATE SET

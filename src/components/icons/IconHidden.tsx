@@ -1,6 +1,7 @@
+import { AiOutlineEyeInvisible, AiOutlineEye } from 'react-icons/ai';
 import clsx from 'clsx/lite';
 import { IconBaseProps } from 'react-icons';
-import { AiOutlineEyeInvisible, AiOutlineEye } from 'react-icons/ai';
+
 
 export default function IconHidden({
   visible,

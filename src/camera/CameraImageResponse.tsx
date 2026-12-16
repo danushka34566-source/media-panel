@@ -1,3 +1,4 @@
+import { AiFillApple } from 'react-icons/ai';
 import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
 import ImageMediaGrid from '@/image-response/components/ImageMediaGrid';
@@ -8,7 +9,7 @@ import {
   formatCameraText,
 } from '@/camera';
 import { NextImageSize } from '@/platforms/next-image';
-import { AiFillApple } from 'react-icons/ai';
+
 import IconCamera from '@/components/icons/IconCamera';
 import { isCameraApple } from '@/platforms/apple';
 

@@ -14,7 +14,7 @@ export default function AdminProcessingSyncButton({
   return (
     <MediaSyncButton
       photo={photo}
-      hasAiTextGeneration={false}
+
       shouldConfirm
       shouldToast
       onSyncComplete={() => router.refresh()}

@@ -18,29 +18,29 @@ import { photoNeedsToBeUpdated } from '@/media/update';
 import MediaVisibilityIcon from '@/media/visibility/MediaVisibilityIcon';
 import { doesMediaHaveDefaultVisibility } from '@/media/visibility';
 import UpdateTooltip from '@/media/update/UpdateTooltip';
-import MediaColors from '@/media/color/MediaColors';
-import SyncColorButton from '@/media/color/SyncColorButton';
+
+
 
 export default function AdminMediaTable({
   photos,
   onLastMediaVisible,
   revalidateMedia,
   photoIdsSyncing = [],
-  hasAiTextGeneration,
+
   dateType = 'createdAt',
   canEdit = true,
   canDelete = true,
   timezone,
   shouldScrollIntoViewOnExternalSync,
   updateMode,
-  debugColorData,
+
   showStatusLabel = true,
 }: {
   photos: Media[],
   onLastMediaVisible?: () => void
   revalidateMedia?: RevalidateMedia
   photoIdsSyncing?: string[]
-  hasAiTextGeneration: boolean
+
   dateType?: 'createdAt' | 'updatedAt'
   canEdit?: boolean
   canDelete?: boolean
@@ -48,7 +48,7 @@ export default function AdminMediaTable({
   shouldScrollIntoViewOnExternalSync?: boolean
   // Only sync color data where possible
   updateMode?: boolean
-  debugColorData?: boolean
+
   showStatusLabel?: boolean
 }) {
   const { invalidateSwr } = useAppState();
@@ -91,10 +91,7 @@ export default function AdminMediaTable({
                   >
                     {titleForMedia(photo, false)?.toLocaleUpperCase()}
                   </Link>
-                  {debugColorData && photo.colorData &&
-                    <div>
-                      <MediaColors colorData={photo.colorData} />
-                    </div>}
+
                 </span>
                 {!doesMediaHaveDefaultVisibility(photo) &&
                   <span className={clsx(
@@ -148,7 +145,7 @@ export default function AdminMediaTable({
               photo={photo}
               onSyncComplete={invalidateSwr}
               isSyncingExternal={photoIdsSyncing.includes(photo.id)}
-              hasAiTextGeneration={hasAiTextGeneration}
+
               disabled={photoIdsSyncing.length > 0}
               className={opacityForMediaId(photo.id)}
               shouldConfirm
@@ -157,8 +154,7 @@ export default function AdminMediaTable({
                 shouldScrollIntoViewOnExternalSync}
               updateMode={updateMode}
             />
-            {debugColorData &&
-              <SyncColorButton photoId={photo.id} />}
+
             {canDelete &&
               <DeleteMediaButton
                 photo={photo}

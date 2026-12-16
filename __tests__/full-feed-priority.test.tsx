@@ -48,7 +48,7 @@ it('only gives the initial full-feed media eager startup priority', () => {
     photos={photos}
     photosCount={4}
     sortBy="takenAt"
-    sortWithPriority={false}
+
   />);
 
   expect(screen.getByTestId('first').dataset.priority).toBe('true');
@@ -74,7 +74,7 @@ it('starts the next page after the raw batch when initial rows were filtered', (
     photos={photos}
     photosCount={2}
     sortBy="takenAt"
-    sortWithPriority={false}
+
   />);
 
   expect(screen.getByTestId('infinite-feed').dataset.offset)
@@ -89,7 +89,7 @@ it('announces detail navigation from initial and appended Full cards', () => {
       photos={[{ id: 'initial' } as Media]}
       photosCount={2}
       sortBy="takenAt"
-      sortWithPriority={false}
+
     />);
     fireEvent.click(screen.getByTestId('initial'));
     fireEvent.click(screen.getByTestId('subsequent'));
@@ -105,7 +105,7 @@ it('keeps the first Full-view card mounted when Back restoration settles', () =>
     photos: [{ id: 'retained' } as Media],
     photosCount: 1,
     sortBy: 'takenAt' as const,
-    sortWithPriority: false,
+
   };
   restore.mockReturnValueOnce(false);
   const view = render(<MediaFullPage {...props} />);
@@ -134,7 +134,7 @@ it('defers additional Full-feed entrances until they enter the viewport', () => 
     photos: ['first', 'second', 'third', 'fourth', 'fifth'].map(id => ({ id }) as Media),
     photosCount: 5,
     sortBy: 'takenAt' as const,
-    sortWithPriority: false,
+
   };
   const restore = jest.mocked(useMediaScrollRestoration);
   restore.mockReturnValueOnce(false);

@@ -55,7 +55,7 @@ it.each([
       photosCountWithExcludes={1}
       initialHasMore={hasMore}
       sortBy={sortBy}
-      sortWithPriority={false}
+
       categoryData={Promise.resolve({ tags: [] } as unknown as MediaSetCategories)}
     />);
   });
@@ -67,7 +67,7 @@ it.each([
     expect(url.pathname).toBe('/api/media/grid-page');
     expect(JSON.parse(url.searchParams.get('page')!)).toEqual({
       offset: 0, excludeFromFeeds: true, excludeIds: ['first-card'], hidden: 'exclude',
-      limit: 288, sortBy, sortWithPriority: false,
+      limit: 288, sortBy,
     });
   } else {
     expect(hint).toBeNull();
@@ -89,7 +89,7 @@ it.each([true, false])('preloads the current shuffle cursor only when the reload
       initialShuffleAfterId="first-card"
       shuffleSeed={seed}
       sortBy="shuffle"
-      sortWithPriority={false}
+
       categoryData={Promise.resolve({ tags: [] } as unknown as MediaSetCategories)}
     />));
     const script = view.container.querySelector<HTMLScriptElement>('script[data-grid-next-page]');
@@ -104,7 +104,7 @@ it.each([true, false])('preloads the current shuffle cursor only when the reload
       const url = new URL(hint!.href);
       expect(JSON.parse(url.searchParams.get('page')!)).toEqual({
         offset: 0, excludeFromFeeds: true, hidden: 'exclude', limit: 288,
-        sortBy: 'shuffle', sortWithPriority: false, shuffleAfterId: 'first-card', shuffleSeed: seed,
+        sortBy: 'shuffle',  shuffleAfterId: 'first-card', shuffleSeed: seed,
       });
     }
   } finally {
@@ -127,7 +127,7 @@ it.each([true, false])('keeps the first grid cards mounted while category data s
       photosCount={1}
       photosCountWithExcludes={1}
       sortBy="takenAt"
-      sortWithPriority={false}
+
       categoryData={categoryData}
       aboutText={aboutText}
     />);
@@ -166,7 +166,7 @@ it('updates the sidebar for viewport height changes without rerendering the medi
       photosCount={1}
       photosCountWithExcludes={1}
       sortBy="takenAt"
-      sortWithPriority={false}
+
       categoryData={categoryData}
     />));
     await act(async () => { resolveCategories({ tags: [] } as unknown as MediaSetCategories); });
@@ -200,7 +200,7 @@ it('releases desktop sidebar work on mobile while keeping the Grid and mobile ca
     photosCount={1}
     photosCountWithExcludes={1}
     sortBy="takenAt"
-    sortWithPriority={false}
+
     categoryData={categoryData}
   />));
   try {

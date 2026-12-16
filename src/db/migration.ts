@@ -316,6 +316,11 @@ export const MIGRATIONS: Migration[] = [{
     ON media (hls_verified_at ASC NULLS FIRST, id ASC)
     WHERE media_type='video' AND transcode_status='ready';
   `),
+}, {
+  label: '16: Custom Media Groups',
+  fields: ['custom_groups'],
+  run: () => query(`ALTER TABLE media ADD COLUMN IF NOT EXISTS custom_groups JSONB NOT NULL DEFAULT '{}'::jsonb;
+    CREATE INDEX IF NOT EXISTS media_custom_groups_idx ON media USING GIN(custom_groups);`),
 }];
 
 export const migrationForError = (e: any) =>
@@ -323,13 +328,13 @@ export const migrationForError = (e: any) =>
   /relation "album_media" does not exist/i.test(e.message)
     ? MIGRATIONS.find(({ label }) => label === '00: Rename Photos To Media')
     : /value too long for type character varying\(8\)/i.test(e.message)
-    ? MIGRATIONS.find(({ label }) => label === '10: 12 Digit Media IDs')
-    : /there is no unique or exclusion constraint matching the ON CONFLICT specification/i.test(e.message)
-    ? MIGRATIONS.find(({ label }) => label === '11: Unique Media Storage URLs')
-    : MIGRATIONS.find(({ fields, table = 'media' }) =>
-    fields.some(field =>(
-      // eslint-disable-next-line max-len
-      new RegExp(`column "${field}" of relation "${table}" does not exist`, 'i').test(e.message) ||
-      new RegExp(`column "${field}" does not exist`, 'i').test(e.message)
-    )),
-    );
+      ? MIGRATIONS.find(({ label }) => label === '10: 12 Digit Media IDs')
+      : /there is no unique or exclusion constraint matching the ON CONFLICT specification/i.test(e.message)
+        ? MIGRATIONS.find(({ label }) => label === '11: Unique Media Storage URLs')
+        : MIGRATIONS.find(({ fields, table = 'media' }) =>
+          fields.some(field =>(
+            // eslint-disable-next-line max-len
+            new RegExp(`column "${field}" of relation "${table}" does not exist`, 'i').test(e.message) ||
+      new RegExp(`column (?:[\\w"]+\\.)?"?${field}"? does not exist`, 'i').test(e.message)
+          )),
+        );

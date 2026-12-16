@@ -4,7 +4,7 @@ import { Media, altTextForMedia } from '.';
 import { MediaSetCategory } from '../category';
 import MediaMedium from './MediaMedium';
 import { clsx } from 'clsx/lite';
-import { GRID_ASPECT_RATIO } from '@/app/config';
+
 import { useAppMediaState, type AppStateContextType } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -571,7 +571,6 @@ export default function MediaGrid({
 }: MediaGridProps) {
   const {
     hasLoadedWithAnimations,
-    isGridHighDensity,
     isWideGrid,
     videoPreviewMode = 'smart',
   } = useAppMediaState();
@@ -606,7 +605,6 @@ export default function MediaGrid({
     pauseBackgroundPosters={isLeaving}
     shouldAnimate={animate && !(animateOnFirstLoadOnly && hasLoadedWithAnimations)}
     fixedSquareLayout={fixedSquareLayout}
-    isGridHighDensity={fixedSquareLayout || isGridHighDensity}
     isWideGrid={!fixedSquareLayout && isWideGrid}
     videoPreviewMode={videoPreviewMode}
     favoriteIds={isUserSignedIn ? favoriteIds : undefined}
@@ -645,13 +643,12 @@ const MediaGridContent = memo(function MediaGridContent({
   enableVideoPreviews = true,
   onMediaNavigate,
   shouldAnimate,
-  isGridHighDensity,
   isWideGrid,
   videoPreviewMode,
   favoriteIds,
   ...categories
 }: Omit<MediaGridProps, 'animate' | 'animateOnFirstLoadOnly' | 'navigationScope'> &
-  Pick<AppStateContextType, 'isGridHighDensity' | 'isWideGrid'> & {
+  Pick<AppStateContextType, 'isWideGrid'> & {
     shouldAnimate: boolean
     pauseBackgroundPosters: boolean
     videoPreviewMode: NonNullable<AppStateContextType['videoPreviewMode']>
@@ -754,7 +751,7 @@ const MediaGridContent = memo(function MediaGridContent({
     };
   }, [finishEntrance, shouldAnimate, updateEntrances]);
   const tileAspectRatio = fixedSquareLayout
-    ? 1 : isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+    ? 1 : isWideGrid ? WIDE_GRID_ASPECT_RATIO : 1;
   // AppGrid's main column uses the full width on mobile and up to 956px
   // on desktop. Match the column breakpoints so Next selects a source that
   // fills the card on high-DPR screens without oversizing dense rows.
@@ -766,15 +763,10 @@ const MediaGridContent = memo(function MediaGridContent({
       'xl:[--media-grid-columns:4] 2xl:[--media-grid-columns:5]',
     imageSizes: '(min-width: 96rem) 192px, (min-width: 80rem) 240px, ' +
       '(min-width: 48rem) 25vw, (min-width: 40rem) 33.34vw, 50vw',
-  } : isGridHighDensity ? {
+  } : {
     columnsClass: '[--media-grid-columns:2] xs:[--media-grid-columns:4] lg:[--media-grid-columns:6]',
     imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
       '(min-width: 48rem) 18.75vw, (min-width: 24.5rem) 25vw, 50vw',
-  } : {
-    columnsClass: '[--media-grid-columns:2] sm:[--media-grid-columns:4] ' +
-      'md:[--media-grid-columns:3] lg:[--media-grid-columns:4]',
-    imageSizes: '(min-width: 64rem) min(18.75vw, 240px), ' +
-      '(min-width: 40rem) 25vw, 50vw',
   };
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
   const groupFixedTiles = Boolean(tileAspectRatio) && !additionalTile;
@@ -937,11 +929,7 @@ const MediaGridContent = memo(function MediaGridContent({
       setFocusedPreview(getPreviewPosition(activeCard));
       // Fixed aspect ratio tiles fill the grid in DOM order. Measure the
       // target row and its neighbors without walking the accumulated feed.
-      const cards = isWideGrid || GRID_ASPECT_RATIO !== 0
-        ? getNearbyRowCards(activeCard, includeAdjacentRows)
-        : Array.from(grid.querySelectorAll<HTMLElement>(
-          '[data-media-smart-preview-card]',
-        ));
+      const cards = getNearbyRowCards(activeCard, includeAdjacentRows);
       // Entrance animations transform wrappers temporarily, so
       // viewport coordinates can temporarily split one visual row. offsetTop
       // on the direct grid child is stable because transforms do not affect
@@ -1008,57 +996,57 @@ const MediaGridContent = memo(function MediaGridContent({
     photo, index, categories, isSmartSelected, isTouchSelected, isFocused,
     linkClassName, isSelectedCard,
   ) => <MediaMedium
-      className={clsx('flex w-full h-full', linkClassName)}
-      {...{
-        photo,
-        imageSizes,
-        sortBy: linkSortBy,
-        shuffleSeed,
-        query,
-        ...categories,
-        enableVideoPreview: enableVideoPreviews,
-        onNavigateStart: onMediaNavigate,
-        // Let Next warm the first viewport using its route-aware mode.
-        // A forced dynamic prefetch competes with posters and grid pages
-        // by fetching each detail's primary record and related set.
-        prefetch: prefetchInitialMediaLinks && index < 6 ? null : false,
-        selected: isSelectedCard,
-        initiallyLoadPreviewImage: index < eagerImageCount,
-        // Reserve the initial boost for the browsing grid. Detail cards
-        // leave the early high-priority requests to the hero.
-        prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
-        pacePosterRequests,
-        nativeLazyPosters,
-        pauseBackgroundPosters,
-        pausePosterProbe: mainPlayerSuspendsPreviews,
-        // Keep the first rows in the initial HTML. Once the user scrolls
-        // far enough, release their media like any other offscreen batch.
-        deferOffscreenMedia: Boolean(tileAspectRatio) &&
+    className={clsx('flex w-full h-full', linkClassName)}
+    {...{
+      photo,
+      imageSizes,
+      sortBy: linkSortBy,
+      shuffleSeed,
+      query,
+      ...categories,
+      enableVideoPreview: enableVideoPreviews,
+      onNavigateStart: onMediaNavigate,
+      // Let Next warm the first viewport using its route-aware mode.
+      // A forced dynamic prefetch competes with posters and grid pages
+      // by fetching each detail's primary record and related set.
+      prefetch: prefetchInitialMediaLinks && index < 6 ? null : false,
+      selected: isSelectedCard,
+      initiallyLoadPreviewImage: index < eagerImageCount,
+      // Reserve the initial boost for the browsing grid. Detail cards
+      // leave the early high-priority requests to the hero.
+      prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
+      pacePosterRequests,
+      nativeLazyPosters,
+      pauseBackgroundPosters,
+      pausePosterProbe: mainPlayerSuspendsPreviews,
+      // Keep the first rows in the initial HTML. Once the user scrolls
+      // far enough, release their media like any other offscreen batch.
+      deferOffscreenMedia: Boolean(tileAspectRatio) &&
           index >= FIRST_GRID_BATCH_SIZE,
-        observeMediaPreload: true,
-        preloadVideoPreview: !areSmartPreviewsSuspended &&
+      observeMediaPreload: true,
+      preloadVideoPreview: !areSmartPreviewsSuspended &&
           !mountPreviewsOnlyWhenVisible &&
           (!manualSmartPreviews || allowIdlePreviewWarmup) &&
           !(followsSmartInput && isTouchSelected) &&
           shouldPreloadGridPreview(videoPreviewMode),
-        preloadVideoAfterPoster,
-        autoPreviewEnabled: !areSmartPreviewsSuspended &&
+      preloadVideoAfterPoster,
+      autoPreviewEnabled: !areSmartPreviewsSuspended &&
           shouldAutoplayGridPreview(
             videoPreviewMode,
             autoplaySmartPreviews,
             isSmartSelected,
           ),
-        smartPreviewSelected: followsSmartInput && isSmartSelected,
-        mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
-        previewPreloadAheadPx,
-        previewGroupId,
-        sequencePreviewStartup: sequenceVideoPreviewStartup,
-        previewStartupPriority: isFocused,
-        // Smart mode uses the hovered row on desktop and three rows
-        // on touch. The targeted video gets first startup priority.
-        hoverPreviewEnabled: videoPreviewMode === 'off',
-      }}
-    />, [
+      smartPreviewSelected: followsSmartInput && isSmartSelected,
+      mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
+      previewPreloadAheadPx,
+      previewGroupId,
+      sequencePreviewStartup: sequenceVideoPreviewStartup,
+      previewStartupPriority: isFocused,
+      // Smart mode uses the hovered row on desktop and three rows
+      // on touch. The targeted video gets first startup priority.
+      hoverPreviewEnabled: videoPreviewMode === 'off',
+    }}
+  />, [
     allowIdlePreviewWarmup, areSmartPreviewsSuspended, autoplaySmartPreviews,
     eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes, mainPlayerSuspendsPreviews,
     linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, nativeLazyPosters, onMediaNavigate,

@@ -12,7 +12,7 @@ export const MEDIA_DEFAULT_LIMIT = 100;
 
 // These must mirror utility/string.ts parameterization
 const CHARACTERS_TO_REMOVE = [
-  "'", '"', '!', '@', '#', '$', '%', '^', '*', '(', ')', '=',
+  '\'', '"', '!', '@', '#', '$', '%', '^', '*', '(', ')', '=',
   '[', ']', '{', '}', ';', ':', '/', '?', ',', '<', '>', '\\', '`', '~',
 ].join('');
 
@@ -42,7 +42,9 @@ const buildSearchDocument = () =>
     COALESCE(lens_make, ''),
     COALESCE(lens_model, ''),
     COALESCE(film, ''),
-    COALESCE(recipe_title, ''),
+    COALESCE((SELECT string_agg(item.value, ' ')
+      FROM jsonb_each(custom_groups) AS assignment
+      CROSS JOIN LATERAL jsonb_array_elements_text(assignment.value) AS item(value)), ''),
     COALESCE(location_name, ''),
     COALESCE(media_type::text, ''),
     COALESCE(extension, ''),
@@ -51,7 +53,7 @@ const buildSearchDocument = () =>
 
 export type MediaQueryOptions = {
   sortBy?: SortBy
-  sortWithPriority?: boolean
+
   shuffleSeed?: string
   shuffleAfterId?: string
   limit?: number
@@ -95,6 +97,7 @@ export const getWheresFromOptions = (
     ids,
     excludeIds,
     maximumAspectRatio,
+    group,
     recent,
     year,
     album,
@@ -102,8 +105,8 @@ export const getWheresFromOptions = (
     camera,
     lens,
     film,
-    recipe,
-  focal,
+
+    focal,
     category,
     studio,
     performer,
@@ -162,6 +165,14 @@ export const getWheresFromOptions = (
     wheres.push(`aspect_ratio <= $${valuesIndex++}`);
     wheresValues.push(maximumAspectRatio);
   }
+  if (group) {
+    wheres.push(`custom_groups @> $${valuesIndex++}::jsonb`);
+    wheresValues.push(JSON.stringify({ [group.id]: [group.value] }));
+    if (group.scope && group.scope !== 'both') {
+      wheres.push(`media_type=$${valuesIndex++}`);
+      wheresValues.push(group.scope);
+    }
+  }
   if (recent) {
     // Return no cutoff if the newest upload is more than two weeks old.
     wheres.push(`created_at >= (
@@ -189,7 +200,7 @@ export const getWheresFromOptions = (
   if (lens?.model) {
     wheres.push(`${parameterizeForDb('lens_model')}=$${valuesIndex++}`);
     // Ensure unique queries for lenses missing makes
-    if (!lens.make) { wheres.push("NULLIF(btrim(lens_make), '') IS NULL"); }
+    if (!lens.make) { wheres.push('NULLIF(btrim(lens_make), \'\') IS NULL'); }
     wheresValues.push(parameterize(lens.model));
   }
   if (album) {
@@ -204,10 +215,7 @@ export const getWheresFromOptions = (
     wheres.push(`film=$${valuesIndex++}`);
     wheresValues.push(film);
   }
-  if (recipe) {
-    wheres.push(`recipe_title=$${valuesIndex++}`);
-    wheresValues.push(recipe);
-  }
+
   if (focal) {
     wheres.push(`focal_length=$${valuesIndex++}`);
     wheresValues.push(focal);
@@ -254,7 +262,7 @@ export const getOrderByFromOptions = (
   };
   const {
     sortBy = USER_DEFAULT_SORT_BY,
-    sortWithPriority,
+
   } = options;
 
   switch (sortBy) {
@@ -263,62 +271,15 @@ export const getOrderByFromOptions = (
       return `ORDER BY ${[...leadingClauses, getShuffleRankSql(options.shuffleSeed, id), id].join(', ')}`;
     }
     case 'takenAt':
-      return sortWithPriority
-        ? orderBy(
-          'priority_order ASC',
-          'taken_at DESC',
-          'created_at DESC',
-          'id DESC',
-        )
-        : orderBy('taken_at DESC', 'created_at DESC', 'id DESC');
+      return orderBy('taken_at DESC', 'created_at DESC', 'id DESC');
     case 'takenAtAsc':
-      return sortWithPriority
-        ? orderBy(
-          'priority_order ASC',
-          'taken_at ASC',
-          'created_at ASC',
-          'id ASC',
-        )
-        : orderBy('taken_at ASC', 'created_at ASC', 'id ASC');
+      return orderBy('taken_at ASC', 'created_at ASC', 'id ASC');
     case 'createdAt':
-      return sortWithPriority
-        ? orderBy('priority_order ASC', 'created_at DESC', 'id DESC')
-        : orderBy('created_at DESC', 'id DESC');
+      return orderBy('created_at DESC', 'id DESC');
     case 'createdAtAsc':
-      return sortWithPriority
-        ? orderBy('priority_order ASC', 'created_at ASC', 'id ASC')
-        : orderBy('created_at ASC', 'id ASC');
-      // Add date sort to account for photos with same color sort
-    case 'color':
-      return sortWithPriority
-        ? orderBy(
-          'priority_order ASC',
-          'color_sort DESC',
-          'taken_at DESC',
-          'created_at DESC',
-          'id DESC',
-        )
-        : orderBy(
-          'color_sort DESC',
-          'taken_at DESC',
-          'created_at DESC',
-          'id DESC',
-        );
-    case 'colorAsc':
-      return sortWithPriority
-        ? orderBy(
-          'priority_order ASC',
-          'color_sort ASC',
-          'taken_at ASC',
-          'created_at ASC',
-          'id ASC',
-        )
-        : orderBy(
-          'color_sort ASC',
-          'taken_at ASC',
-          'created_at ASC',
-          'id ASC',
-        );
+      return orderBy('created_at ASC', 'id ASC');
+
+
   }
 };
 

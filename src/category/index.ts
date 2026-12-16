@@ -4,7 +4,7 @@ import { Films } from '@/film';
 import { Lens, Lenses } from '@/lens';
 import { Tags } from '@/tag';
 import { FocalLengths } from '@/focal';
-import { Recipes } from '@/recipe';
+
 import { Recents } from '@/recents';
 import { Years } from '@/year';
 import { parseCommaSeparatedKeyString } from '@/utility/key';
@@ -17,7 +17,7 @@ export const CATEGORY_KEYS = [
   'lenses',
   'albums',
   'tags',
-  'recipes',
+
   'films',
   'focal-lengths',
 ] as const;
@@ -32,7 +32,7 @@ export const DEFAULT_CATEGORY_KEYS: CategoryKeys = [
   'tags',
   'cameras',
   'lenses',
-  'recipes',
+
   'films',
 ];
 
@@ -54,6 +54,7 @@ export const getHiddenDefaultCategories = (keys: CategoryKeys): CategoryKeys =>
   DEFAULT_CATEGORY_KEYS.filter(key => !keys.includes(key));
 
 export interface MediaSetCategory {
+  group?: { id: string, slug?: string, value: string, scope?: 'both' | 'photo' | 'video' }
   recent?: boolean
   year?: string
   camera?: Camera
@@ -64,19 +65,20 @@ export interface MediaSetCategory {
   studio?: string
   performer?: string
   contentType?: string
-  recipe?: string
+
   film?: string
   focal?: number
 }
 
 export interface MediaSetCategories {
+  extraGroups?: import('@/groups/data').GroupValueSet[]
   recents: Recents
   years: Years
   cameras: Cameras
   lenses: Lenses
   albums: Albums
   tags: Tags
-  recipes: Recipes
+
   films: Films
   focalLengths: FocalLengths
 }

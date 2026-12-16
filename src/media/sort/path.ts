@@ -5,7 +5,7 @@ import {
   doesPathOfferSort as _doesPathOfferSort,
   PARAM_SORT_ORDER_ASCENDING,
   PARAM_SORT_ORDER_DESCENDING,
-  PARAM_SORT_TYPE_COLOR,
+
   PARAM_SORT_TYPE_SHUFFLE,
   PARAM_SORT_TYPE_TAKEN_AT,
   PARAM_SORT_TYPE_UPLOADED_AT,
@@ -16,7 +16,7 @@ import { SORT_BY_OPTIONS, SortBy, SortParams } from '.';
 import {
   USER_DEFAULT_SORT_BY,
   GRID_HOMEPAGE_ENABLED,
-  USER_DEFAULT_SORT_WITH_PRIORITY,
+
 } from '@/app/config';
 import { AppTextState } from '@/i18n/state';
 
@@ -41,14 +41,8 @@ const getSortByComponents = (sortBy: SortBy): {
       sortType: PARAM_SORT_TYPE_UPLOADED_AT,
       sortOrder: PARAM_SORT_ORDER_ASCENDING,
     };
-    case 'color': return {
-      sortType: PARAM_SORT_TYPE_COLOR,
-      sortOrder: PARAM_SORT_ORDER_DESCENDING,
-    };
-    case 'colorAsc': return {
-      sortType: PARAM_SORT_TYPE_COLOR,
-      sortOrder: PARAM_SORT_ORDER_ASCENDING,
-    };
+
+
     case 'shuffle': return {
       sortType: PARAM_SORT_TYPE_SHUFFLE,
       sortOrder: PARAM_SORT_ORDER_DESCENDING,
@@ -66,7 +60,7 @@ const _getSortOptionsFromParams = (
   sortOrder = DEFAULT_SORT_ORDER,
 ): {
   sortBy: SortBy
-  sortWithPriority: boolean
+
 } => {
   let sortBy: SortBy = 'takenAt';
   const isAscending = sortOrder === PARAM_SORT_ORDER_ASCENDING;
@@ -83,17 +77,12 @@ const _getSortOptionsFromParams = (
         : 'createdAt';
       break;
     }
-    case PARAM_SORT_TYPE_COLOR: {
-      sortBy = isAscending
-        ? 'colorAsc'
-        : 'color';
-      break;
-    }
+
     case PARAM_SORT_TYPE_SHUFFLE: sortBy = 'shuffle'; break;
   }
   return {
     sortBy,
-    sortWithPriority: USER_DEFAULT_SORT_WITH_PRIORITY,
+
   };
 };
 
@@ -185,17 +174,13 @@ export const getSortStateFromPath = (
   const isAscending = sortOrder === PARAM_SORT_ORDER_ASCENDING;
   const isTakenAt = sortType === PARAM_SORT_TYPE_TAKEN_AT;
   const isUploadedAt = sortType === PARAM_SORT_TYPE_UPLOADED_AT;
-  const isColor = sortType === PARAM_SORT_TYPE_COLOR;
+
   const isShuffle = sortBy === 'shuffle';
   const orderableSortType = isShuffle ? DEFAULT_SORT_TYPE : sortType;
 
-  const descendingLabel = isColor
-    ? appText.sort.descending
-    : appText.sort.newestFirst;
+  const descendingLabel = appText.sort.newestFirst;
 
-  const ascendingLabel = isColor
-    ? appText.sort.ascending
-    : appText.sort.oldestFirst;
+  const ascendingLabel = appText.sort.oldestFirst;
 
   const getPath = ({
     gridOrFull = _gridOrFull,
@@ -228,8 +213,7 @@ export const getSortStateFromPath = (
     getPath({ sortType: PARAM_SORT_TYPE_TAKEN_AT, sortOrder });
   const pathUploadedAt =
     getPath({ sortType: PARAM_SORT_TYPE_UPLOADED_AT, sortOrder });
-  const pathColor =
-    getPath({ sortType: PARAM_SORT_TYPE_COLOR, sortOrder });
+
   const pathShuffle = getPathForSortBy(pathname, 'shuffle');
 
   // Sort clear
@@ -249,7 +233,7 @@ export const getSortStateFromPath = (
     isAscending,
     isTakenAt,
     isUploadedAt,
-    isColor,
+
     isShuffle,
     descendingLabel,
     ascendingLabel,
@@ -259,7 +243,7 @@ export const getSortStateFromPath = (
     pathAscending,
     pathTakenAt,
     pathUploadedAt,
-    pathColor,
+
     pathShuffle,
     pathClearSort,
     pathSortToggle,

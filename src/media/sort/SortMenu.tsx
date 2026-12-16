@@ -4,7 +4,6 @@ import { getSortStateFromPath } from './path';
 import IconCheck from '@/components/icons/IconCheck';
 import { clsx } from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
-import { COLOR_SORT_ENABLED } from '@/app/config';
 import { selectOrderedSortAction, selectShuffleAction } from './shuffle-actions';
 import { getOrderedSortSelection } from '.';
 import { announceMediaNavigationStart } from '../detail-navigation-status';
@@ -17,7 +16,7 @@ export default function SortMenu({
   isAscending,
   isTakenAt,
   isUploadedAt,
-  isColor,
+
   isShuffle,
   descendingLabel,
   ascendingLabel,
@@ -25,7 +24,7 @@ export default function SortMenu({
   pathAscending,
   pathTakenAt,
   pathUploadedAt,
-  pathColor,
+
   pathShuffle,
 }: {
   isOpen?: boolean
@@ -76,13 +75,7 @@ export default function SortMenu({
     action: () => selectOrder(pathUploadedAt),
   }];
 
-  if (COLOR_SORT_ENABLED) {
-    itemsSortType.push({
-      ...renderLabel(appText.sort.color, isColor),
-      icon: renderIcon(isColor),
-      action: () => selectOrder(pathColor),
-    });
-  }
+
   itemsSortType.push({
     ...renderLabel(appText.sort.shuffle, isShuffle),
     icon: renderIcon(isShuffle),

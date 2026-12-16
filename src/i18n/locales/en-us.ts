@@ -24,9 +24,9 @@ export const TEXT = {
     taggedMedia: 'Tagged Media',
     taggedPhrase: 'Media tagged {{tag}}',
     taggedFavs: 'Favorite Media',
-    recipe: 'Recipe',
-    recipePlural: 'Recipes',
-    recipeShare: '{{recipe}} recipe media',
+
+
+
     film: 'Film',
     filmPlural: 'Films',
     filmShare: 'Media shot on {{film}}',
@@ -86,8 +86,8 @@ export const TEXT = {
   tooltip: {
     '35mm': '35mm Equivalent',
     zoom: 'Zoom In',
-    recipeInfo: 'Recipe Info',
-    recipeCopy: 'Copy Recipe Text',
+
+
     download: 'Download Original File',
     shareMedia: 'Share Media',
     shareCopy: 'Copy Link',
@@ -137,7 +137,7 @@ export const TEXT = {
     manageLenses: 'Manage Lenses',
     manageAlbums: 'Manage Albums',
     manageTags: 'Manage Tags',
-    manageRecipes: 'Manage Recipes',
+
     selectMedia: 'Select Media ...',
     selectMediaExit: 'Stop Selecting',
     appInsights: 'App Insights',

@@ -20,7 +20,7 @@ export default function MediaGridPage(
     : undefined;
 
   const { photos, photosCount, initialHasMore, initialShuffleAfterId, sortBy,
-    sortWithPriority, shuffleSeed } = props;
+    shuffleSeed } = props;
   const shuffle = sortBy === 'shuffle';
   const preloadNextPage = photos.length > 0 &&
     (!shuffle || Boolean(shuffleSeed && initialShuffleAfterId)) &&
@@ -31,7 +31,7 @@ export default function MediaGridPage(
     limit: GRID_METADATA_FIRST_PAGE_SIZE,
     hidden: 'exclude',
     sortBy,
-    sortWithPriority,
+
     ...(shuffle
       ? { shuffleSeed, shuffleAfterId: initialShuffleAfterId }
       : { excludeIds: photos.map(({ id }) => id) }),
@@ -40,8 +40,8 @@ export default function MediaGridPage(
   return <>
     {nextPage && (shuffle ? <ShuffleGridPreload href={nextPage} shuffleSeed={shuffleSeed} />
       : <link rel="preload" as="fetch" crossOrigin="anonymous"
-      fetchPriority="low" href={nextPage}
-    />)}
+        fetchPriority="low" href={nextPage}
+      />)}
     <MediaGridPageClient {...props} aboutText={aboutText} />
   </>;
 }

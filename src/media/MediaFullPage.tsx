@@ -19,7 +19,7 @@ export default function MediaFullPage({
   initialHasMore,
   initialShuffleAfterId,
   sortBy,
-  sortWithPriority,
+
   shuffleSeed,
 }:{
   photos: Media[]
@@ -27,7 +27,7 @@ export default function MediaFullPage({
   initialHasMore?: boolean
   initialShuffleAfterId?: string
   sortBy: SortBy
-  sortWithPriority: boolean
+
   shuffleSeed?: string
 }) {
   useReportMediaFeedSort(sortBy);
@@ -63,7 +63,7 @@ export default function MediaFullPage({
           itemsPerPage={INFINITE_SCROLL_FULL_MULTIPLE}
           sortBy={sortBy}
           shuffleSeed={shuffleSeed}
-          sortWithPriority={sortWithPriority}
+
           excludeFromFeeds
         />}
     </div>

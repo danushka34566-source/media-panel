@@ -1,5 +1,8 @@
 'use client';
 
+import { useGroups } from '@/groups/GroupProvider';
+
+
 import LinkWithIconLoader from '@/components/LinkWithIconLoader';
 import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
@@ -12,7 +15,7 @@ import {
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
   PATH_ADMIN_PROCESSING,
-  PATH_ADMIN_RECIPES,
+
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
   PATH_ADMIN_USERS,
@@ -129,7 +132,7 @@ export default function AdminNavClient({
     albumsCount,
     categoriesCount,
     tagsCount,
-    recipesCount,
+
     refreshAdminData,
     setShouldLoadAdminData,
     uploadState: {
@@ -195,6 +198,7 @@ export default function AdminNavClient({
     return () => window.clearInterval(interval);
   }, [hasLiveAdminWork, refreshAdminData]);
 
+  const { label: groupLabel } = useGroups();
   const navItems = useMemo(() => {
     const processingCount = items.find(item =>
       item.href === PATH_ADMIN_PROCESSING)?.count;
@@ -205,11 +209,11 @@ export default function AdminNavClient({
       [PATH_ADMIN_ALBUMS, albumsCount],
       [PATH_ADMIN_CATEGORIES, categoriesCount],
       [PATH_ADMIN_TAGS, tagsCount],
-      [PATH_ADMIN_RECIPES, recipesCount],
     ]);
     const itemsWithLiveCounts = items
       .map(item => ({
         ...item,
+        label: groupLabel(item.href.split('/')[2], item.label),
         count: liveCountsByHref.get(item.href) ?? item.count,
       }));
     const hasUploadsLink = itemsWithLiveCounts.some(({ href }) =>
@@ -234,6 +238,7 @@ export default function AdminNavClient({
       ...itemsWithLiveCounts.slice(1),
     ];
   }, [
+    groupLabel,
     activeUploadCountFromClient,
     albumsCount,
     categoriesCount,
@@ -242,7 +247,6 @@ export default function AdminNavClient({
     mediaCounts?.total,
     pathname,
     photosCountTotal,
-    recipesCount,
     tagsCount,
   ]);
 

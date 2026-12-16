@@ -1,7 +1,7 @@
 import AppGrid from './AppGrid';
 import { clsx } from 'clsx/lite';
 import { Skeleton, SkeletonLine } from './Skeleton';
-import { GRID_ASPECT_RATIO } from '@/app/config';
+
 import { GRID_GAP_CLASSNAME } from '.';
 
 const GRID_CARD_COUNT = 24;
@@ -10,9 +10,7 @@ function SkeletonMediaCard({ wide = false }: { wide?: boolean }) {
   return <div
     className="relative min-w-0 overflow-hidden rounded-[3px]"
     style={{
-      ...(wide ? { aspectRatio: 16 / 9 } : GRID_ASPECT_RATIO !== 0
-        ? { aspectRatio: GRID_ASPECT_RATIO }
-        : {}),
+      aspectRatio: wide ? 16 / 9 : 1,
       contentVisibility: 'auto',
       containIntrinsicSize: '240px',
     }}

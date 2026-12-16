@@ -8,8 +8,8 @@ import EntityLink, {
 import clsx from 'clsx/lite';
 import { labelForFilm } from '.';
 import { isStringFujifilmSimulation } from '@/platforms/fujifilm/simulation';
-import MediaRecipeOverlayButton from '@/recipe/MediaRecipeOverlayButton';
-import { ComponentProps } from 'react';
+
+
 import useCategoryCounts from '@/category/useCategoryCounts';
 
 export default function MediaFilm({
@@ -17,12 +17,12 @@ export default function MediaFilm({
   type = 'icon-last',
   badged = true,
   contrast = 'low',
-  toggleRecipeOverlay,
-  isShowingRecipeOverlay,
+
+
   ...props
 }: {
   film: string
-} & Partial<ComponentProps<typeof MediaRecipeOverlayButton>>
+}
   & EntityLinkExternalProps) {
   const { getFilmCount } = useCategoryCounts(props.hoverCount == null);
   
@@ -48,11 +48,7 @@ export default function MediaFilm({
       type={type}
       badged={badged}
       contrast={contrast}
-      action={toggleRecipeOverlay &&
-        <MediaRecipeOverlayButton {...{
-          toggleRecipeOverlay,
-          isShowingRecipeOverlay,
-        }} />}
+
       iconWide={isStringFujifilmSimulation(film)}
       hoverCount={props.hoverCount ?? getFilmCount(film)}
     />

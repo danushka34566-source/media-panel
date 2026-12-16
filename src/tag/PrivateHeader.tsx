@@ -1,7 +1,6 @@
 import { Media, photoQuantityText } from '@/media';
 import MediaHeader from '@/media/MediaHeader';
 import MediaPrivate from './MediaPrivate';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function PrivateHeader({
@@ -25,7 +24,7 @@ export default async function PrivateHeader({
       selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
-      hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+
     />
   );
 }

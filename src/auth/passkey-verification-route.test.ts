@@ -3,8 +3,12 @@ import { POST } from '../../app/api/v1/auth/passkeys/authentication/verification
 
 const mockAuth = jest.fn();const mockSignIn = jest.fn();const mockUser = jest.fn();
 const mockInput = jest.fn();const mockIdentity = jest.fn();
+const mockPending = jest.fn(); const mockComplete = jest.fn();
 jest.mock('./server', () => ({ auth: () => mockAuth(), signInWithVerifiedPasskey: (...args: unknown[]) => mockSignIn(...args) }));
-jest.mock('./users', () => ({ findUserByIdentifier: (...args: unknown[]) => mockUser(...args) }));
+jest.mock('./users', () => ({ findUserByIdentifier: (...args: unknown[]) => mockUser(...args),
+  findUserById: (...args: unknown[]) => mockPending(...args),
+  completeLoginVerificationChallenge: (...args: unknown[]) => mockComplete(...args),
+}));
 jest.mock('./passkeys', () => ({
   finishPasskeyAuthentication: () => mockIdentity(),
   PasskeyError: class extends Error { constructor(public status: number, message: string) { super(message); } },
@@ -20,6 +24,8 @@ jest.mock('./passkey-http', () => ({
 beforeEach(() => {
   jest.resetAllMocks();mockInput.mockResolvedValue({ challengeId: 'fixture', response: {} });
   mockIdentity.mockResolvedValue({ userId: 'account-one', passkeyId: 'key-one' });mockAuth.mockResolvedValue(null);
+  mockPending.mockResolvedValue({ id: 'account-one', loginVerificationNonce: 'current-nonce' });
+  mockComplete.mockResolvedValue(true);
 });
 const verify = () => POST(new Request('https://panel.example/api/v1/auth/passkeys/authentication/verification', { method: 'POST' }));
 
@@ -29,6 +35,13 @@ it('completes an anonymous passkey sign-in', async () => {
 it('accepts the existing Google/email verification-pending account', async () => {
   mockAuth.mockResolvedValue({ user: { id: 'account-one', status: 'active', twoFactorPending: true } });
   expect((await verify()).status).toBe(200);expect(mockSignIn).toHaveBeenCalledTimes(1);
+  expect(mockComplete).toHaveBeenCalledWith('account-one', 'current-nonce');
+});
+it('rejects an expired verification challenge before completing sign-in', async () => {
+  mockAuth.mockResolvedValue({ user: { id: 'account-one', status: 'active', twoFactorPending: true } });
+  mockComplete.mockResolvedValue(false);
+  expect((await verify()).status).toBe(403);
+  expect(mockSignIn).not.toHaveBeenCalled();
 });
 it('rejects a different passkey account during a pending verification', async () => {
   mockAuth.mockResolvedValue({ user: { id: 'account-two', status: 'active', twoFactorPending: true } });

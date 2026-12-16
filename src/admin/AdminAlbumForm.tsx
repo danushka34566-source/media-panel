@@ -4,39 +4,33 @@ import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import Link from 'next/link';
 import { PATH_ADMIN_ALBUMS } from '@/app/path';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
-import { ReactNode, useCallback, useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { useAppState } from '@/app/AppState';
 import { Album } from '@/album';
 import { ALBUM_FORM_META } from '@/album/form';
 import { parameterize } from '@/utility/string';
 import { updateAlbumAction } from '@/album/actions';
 import clsx from 'clsx/lite';
-import PlaceInput from '@/place/PlaceInput';
-import { convertPlaceToAutocomplete, Place } from '@/place';
+
+
 import deepEqual from 'fast-deep-equal/es6/react';
 
 export default function AdminAlbumForm({
   album,
-  hasLocationServices,
+
   children,
 }: {
   album: Album
-  hasLocationServices?: boolean
+
   children?: ReactNode
 }) {
   const { invalidateSwr } = useAppState();
 
   const [albumForm, setAlbumForm] = useState<Album>(album);
 
-  const initialPlace = useMemo(() =>
-    convertPlaceToAutocomplete(album.location),
-  [album.location]);
-  const [isLoadingPlace, setIsLoadingPlace] = useState(false);
-  const setPlace = useCallback((place?: Place) =>
-    setAlbumForm(form => ({
-      ...form,
-      location: place,
-    })), []);
+
+  const [ ] = useState(false);
+
 
   const isFormValid = useMemo(() => {
     return ALBUM_FORM_META.every(({ key, required }) => {
@@ -67,14 +61,8 @@ export default function AdminAlbumForm({
             readOnly={readOnly}
             className={clsx(key === 'description' && '[&_textarea]:h-36')}
           />))}
-      {hasLocationServices &&
-        <PlaceInput {...{
-          initialPlace,
-          setPlace,
-          setIsLoadingPlace,
-          className: 'relative z-1',
-        }} />}
-      {(albumForm.location || isLoadingPlace) &&
+
+      {(albumForm.location) &&
         <div className="space-y-4 w-full">
           <FieldsetWithStatus
             label="Location Display Name"
@@ -91,7 +79,7 @@ export default function AdminAlbumForm({
               (albumForm.location?.nameFormatted ?? albumForm.location?.name) !==
               (album.location?.nameFormatted ?? album.location?.name)
             }
-            readOnly={isLoadingPlace}
+            readOnly={false}
           />
           <FieldsetWithStatus
             id="location"
@@ -101,7 +89,7 @@ export default function AdminAlbumForm({
             isModified={!deepEqual(albumForm.location, album.location)}
             // Make field editable when location services are disabled
             // to allow data to be manually cleared
-            readOnly={isLoadingPlace || hasLocationServices}
+            readOnly={false}
           />
         </div>}
       {children}

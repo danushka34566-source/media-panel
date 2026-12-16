@@ -8,10 +8,10 @@ import { ComponentProps } from 'react';
 export default function AdminMediaTableInfinite({
   initialOffset,
   itemsPerPage,
-  hasAiTextGeneration,
+
   canEdit,
   canDelete,
-  debugColorData,
+
 }: {
   initialOffset: number
   itemsPerPage: number
@@ -29,10 +29,9 @@ export default function AdminMediaTableInfinite({
           photos={photos}
           onLastMediaVisible={onLastMediaVisible}
           revalidateMedia={revalidateMedia}
-          hasAiTextGeneration={hasAiTextGeneration}
+
           canEdit={canEdit}
           canDelete={canDelete}
-          debugColorData={debugColorData}
         />}
     </InfiniteMediaScroll>
   );

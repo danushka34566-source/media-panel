@@ -6,7 +6,6 @@ import {
 import AdminMediaClient from '@/admin/AdminMediaClient';
 import { cookies } from 'next/headers';
 import { TIMEZONE_COOKIE_NAME } from '@/utility/timezone';
-import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { getAdminPageNumber } from '@/admin/pagination';
 import { redirect } from 'next/navigation';
@@ -61,7 +60,7 @@ export default async function AdminMediaPage({
       photos,
       photosCount,
       photosCountNeedsSync,
-      hasAiTextGeneration: AI_CONTENT_GENERATION_ENABLED,
+
       pageNumber,
       pageSize: ADMIN_MEDIA_PAGE_SIZE,
       timezone,

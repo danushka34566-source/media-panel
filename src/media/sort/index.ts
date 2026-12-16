@@ -25,13 +25,7 @@ export const SORT_BY_OPTIONS = [{
 }, {
   sortBy: 'createdAtAsc',
   configKey: 'uploaded-at-oldest-first',
-}, {
-  sortBy: 'color',
-  configKey: undefined,
-}, {
-  sortBy: 'colorAsc',
-  configKey: undefined,
-}, {
+},   {
   sortBy: 'shuffle',
   configKey: undefined,
 }] as const;
@@ -43,7 +37,6 @@ export const MEDIA_SORT_COOKIE = 'media-sort';
 const orderedSortByType = {
   'taken-at': ['takenAt', 'takenAtAsc'],
   'uploaded-at': ['createdAt', 'createdAtAsc'],
-  chromatic: ['color', 'colorAsc'],
 } satisfies Record<string, [SortBy, SortBy]>;
 
 export const getOrderedSortSelection = (pathname: string) => {
@@ -82,13 +75,12 @@ export const getSortByFromString = (sortBy = ''): SortBy => {
     case 'taken-at-oldest-first': return 'takenAtAsc';
     case 'uploaded-at': return 'createdAt';
     case 'uploaded-at-oldest-first': return 'createdAtAsc';
-    case 'color': return 'color';
-    case 'color-ascending': return 'colorAsc';
+
+
     default: return 'createdAt';
   }
 };
 
 export const isSortAscending = (sortBy: SortBy) =>
   sortBy === 'takenAtAsc' ||
-  sortBy === 'createdAtAsc' ||
-  sortBy === 'colorAsc';
+  sortBy === 'createdAtAsc';

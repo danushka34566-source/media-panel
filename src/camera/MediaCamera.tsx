@@ -1,6 +1,9 @@
 'use client';
 
 import { AiFillApple } from 'react-icons/ai';
+
+
+
 import { pathForCamera } from '@/app/path';
 import { Camera, formatCameraText } from '.';
 import EntityLink, {

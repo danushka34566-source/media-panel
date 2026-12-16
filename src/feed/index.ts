@@ -19,17 +19,17 @@ const GRID_FEED_INITIAL = process.env.NODE_ENV === 'development'
 export const getFeedQueryOptions = ({
   isGrid,
   sortBy = USER_DEFAULT_SORT_OPTIONS.sortBy,
-  sortWithPriority = USER_DEFAULT_SORT_OPTIONS.sortWithPriority,
+
   shuffleSeed,
 }: {
   isGrid: boolean,
   sortBy?: SortBy,
-  sortWithPriority?: boolean,
+
   shuffleSeed?: string,
 }): MediaQueryOptions & { limit: number } => ({
   ...FEED_BASE_QUERY_OPTIONS,
   sortBy,
-  sortWithPriority,
+
   ...(shuffleSeed && { shuffleSeed }),
   limit: isGrid
     ? GRID_FEED_INITIAL

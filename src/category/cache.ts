@@ -14,7 +14,7 @@ export const getDataForCategoriesCached = unstable_cache(
     return categoryDataRequest;
   },
   [KEY_MEDIA, 'category-data'],
-  { tags: [KEY_MEDIA] },
+  { tags: [KEY_MEDIA], revalidate: 60 },
 );
 
 export const getCountsForCategoriesCached = async () =>

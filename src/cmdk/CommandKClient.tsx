@@ -1,5 +1,9 @@
 'use client';
 
+import { useGroups } from '@/groups/GroupProvider';
+import { Folder } from 'lucide-react';
+
+
 import { Command } from 'cmdk';
 import {
   ReactNode,
@@ -20,7 +24,7 @@ import {
   PATH_ADMIN_STATS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PROCESSING,
-  PATH_ADMIN_RECIPES,
+
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
   PATH_ADMIN_USERS,
@@ -38,7 +42,7 @@ import {
   pathForMedia,
   pathForSearch,
   pathForPerformer,
-  pathForRecipe,
+
   pathForStudio,
   pathForTag,
   pathForYear,
@@ -68,25 +72,20 @@ import {
 } from '@/tag';
 import { formatCount, formatCountDescriptive } from '@/utility/string';
 import CommandKItem from './CommandKItem';
-import {
-  CATEGORY_VISIBILITY,
-  COLOR_SORT_ENABLED,
-  GRID_HOMEPAGE_ENABLED,
-  HIDE_TAGS_WITH_ONE_MEDIA,
-} from '@/app/config';
+import { GRID_HOMEPAGE_ENABLED, HIDE_TAGS_WITH_ONE_MEDIA } from '@/app/config';
 import { DialogDescription, DialogTitle } from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import InsightsIndicatorDot from '@/admin/insights/InsightsIndicatorDot';
 import { MediaSetCategories } from '@/category';
 import { formatCameraText } from '@/camera';
 import { formatFocalLength } from '@/focal';
-import { formatRecipe } from '@/recipe';
+
 import IconLens from '../components/icons/IconLens';
 import { formatLensText } from '@/lens';
 import IconTag from '../components/icons/IconTag';
 import IconCamera from '../components/icons/IconCamera';
 import IconMedia from '../components/icons/IconMedia';
-import IconRecipe from '../components/icons/IconRecipe';
+
 import IconFocalLength from '../components/icons/IconFocalLength';
 import IconFilm from '../components/icons/IconFilm';
 import IconLock from '../components/icons/IconLock';
@@ -197,15 +196,17 @@ function CommandKContents({
   lenses,
   albums,
   tags: _tags,
-  recipes,
+
   films,
   focalLengths,
+  extraGroups = [],
   categories,
   studios,
   performers,
   contentTypes,
   footer,
 }: CommandKClientProps) {
+  const { groups, enabled, label: groupLabel } = useGroups();
   const pathname = usePathname();
   const sortQuery = useMediaSortQuery();
 
@@ -225,26 +226,24 @@ function CommandKContents({
     photosCountHidden = 0,
     uploadsCount,
     tagsCount,
-    recipesCount,
+
     insightsIndicatorStatus,
-    isGridHighDensity,
     isWideGrid,
     areZoomControlsShown,
-    areMediaMatted,
+
     areAdminDebugToolsEnabled,
     shouldShowBaselineGrid,
     shouldDebugImageFallbacks,
     shouldDebugInsights,
-    shouldDebugRecipeOverlays,
+
     setIsCommandKOpen: setIsOpen,
     setShouldShowBaselineGrid,
-    setIsGridHighDensity,
     setIsWideGrid,
     setAreZoomControlsShown,
-    setAreMediaMatted,
+
     setShouldDebugImageFallbacks,
     setShouldDebugInsights,
-    setShouldDebugRecipeOverlays,
+
   } = useAppState();
 
   const {
@@ -261,7 +260,7 @@ function CommandKContents({
     isAscending,
     isTakenAt,
     isUploadedAt,
-    isColor,
+
     isShuffle,
     descendingLabel,
     ascendingLabel,
@@ -269,7 +268,7 @@ function CommandKContents({
     pathAscending,
     pathTakenAt,
     pathUploadedAt,
-    pathColor,
+
     pathShuffle,
     pathClearSort,
   } = useMemo(
@@ -660,12 +659,12 @@ function CommandKContents({
   }, [_tags, photosCountHidden, queryLive]);
 
   const categorySections: CommandKSection[] = useMemo(() =>
-    CATEGORY_VISIBILITY
+    groups.map(group => group.id)
       .filter(category => category !== 'recents')
       .map(category => {
         switch (category) {
           case 'years': return {
-            heading: appText.category.yearPlural,
+            heading: groupLabel('years', appText.category.yearPlural),
             accessory: <IconYear size={14} />,
             items: years.map(({ year, count }) => ({
               label: year,
@@ -675,7 +674,7 @@ function CommandKContents({
             })),
           };
           case 'cameras': return {
-            heading: appText.category.cameraPlural,
+            heading: groupLabel('cameras', appText.category.cameraPlural),
             accessory: <IconCamera size={14} />,
             items: cameras.map(({ camera, count }) => ({
               label: formatCameraText(camera),
@@ -685,7 +684,7 @@ function CommandKContents({
             })),
           };
           case 'lenses': return {
-            heading: appText.category.lensPlural,
+            heading: groupLabel('lenses', appText.category.lensPlural),
             accessory: <IconLens size={14} className="translate-y-[0.5px]" />,
             items: lenses.map(({ lens, count }) => ({
               label: formatLensText(lens, 'medium'),
@@ -696,7 +695,7 @@ function CommandKContents({
             })),
           };
           case 'albums': return {
-            heading: appText.category.albumPlural,
+            heading: groupLabel('albums', appText.category.albumPlural),
             accessory: <IconAlbum size={14} />,
             items: albums.map(({ album, count }) => ({
               label: album.title,
@@ -706,7 +705,7 @@ function CommandKContents({
             })),
           };
           case 'tags': return {
-            heading: appText.category.tagPlural,
+            heading: groupLabel('tags', appText.category.tagPlural),
             accessory: <IconTag
               size={13}
               className="translate-x-[1px] translate-y-[0.75px]"
@@ -732,21 +731,9 @@ function CommandKContents({
               path: pathForTag(tag),
             })),
           };
-          case 'recipes': return {
-            heading: appText.category.recipePlural,
-            accessory: <IconRecipe
-              size={15}
-              className="translate-x-[-1px]"
-            />,
-            items: recipes.map(({ recipe, count }) => ({
-              label: formatRecipe(recipe),
-              annotation: formatCount(count),
-              annotationAria: formatCountDescriptive(count),
-              path: pathForRecipe(recipe),
-            })),
-          };
+
           case 'films': return {
-            heading: appText.category.filmPlural,
+            heading: groupLabel('films', appText.category.filmPlural),
             accessory: <IconFilm size={14} />,
             items: films.map(({ film, count }) => ({
               label: labelForFilm(film).medium,
@@ -756,7 +743,7 @@ function CommandKContents({
             })),
           };
           case 'focal-lengths': return {
-            heading: appText.category.focalLengthPlural,
+            heading: groupLabel('focal-lengths', appText.category.focalLengthPlural),
             accessory: <IconFocalLength className="text-[14px]" />,
             items: focalLengths.map(({ focal, count }) => ({
               label: formatFocalLength(focal),
@@ -769,14 +756,13 @@ function CommandKContents({
       })
       .filter(Boolean) as CommandKSection[]
   , [
+    groups, groupLabel,
     appText,
-    recentsStatus,
     years,
     cameras,
     lenses,
     albums,
     tags,
-    recipes,
     films,
     focalLengths,
   ]);
@@ -789,59 +775,69 @@ function CommandKContents({
         className="translate-x-[1px] translate-y-[0.75px]"
       />,
       items: categories
-        .filter(({ category }) => matchesSearchText(`Categories ${category} ${formatMediaStringEntity(category)}`, queryLive))
+        .filter(({ category }) => matchesSearchText(`${groupLabel('categories', 'Categories')} Categories ${category} ${formatMediaStringEntity(category)}`, queryLive))
         .map(({ category, count }) => ({
           explicitKey: category,
           label: formatMediaStringEntity(category),
           keywords: [category, formatMediaStringEntity(category)],
-        annotation: formatCount(count),
-        annotationAria: formatCountDescriptive(count),
-        path: pathForCategory(category),
+          annotation: formatCount(count),
+          annotationAria: formatCountDescriptive(count),
+          path: pathForCategory(category),
         })),
     },
     {
       heading: 'Studios',
       accessory: <IconAlbum size={14} />,
       items: studios
-        .filter(({ studio }) => matchesSearchText(`Studios ${studio}`, queryLive))
+        .filter(({ studio }) => matchesSearchText(`${groupLabel('studios', 'Studios')} Studios ${studio}`, queryLive))
         .map(({ studio, count }) => ({
           explicitKey: studio,
           label: studio,
           keywords: [studio],
-        annotation: formatCount(count),
-        annotationAria: formatCountDescriptive(count),
-        path: pathForStudio(studio),
+          annotation: formatCount(count),
+          annotationAria: formatCountDescriptive(count),
+          path: pathForStudio(studio),
         })),
     },
     {
       heading: 'Performers',
       accessory: <FaRegUserCircle size={14} />,
       items: performers
-        .filter(({ performer }) => matchesSearchText(`Performers ${performer}`, queryLive))
+        .filter(({ performer }) => matchesSearchText(`${groupLabel('performers', 'Performers')} Performers ${performer}`, queryLive))
         .map(({ performer, count }) => ({
           explicitKey: performer,
           label: performer,
           keywords: [performer],
-        annotation: formatCount(count),
-        annotationAria: formatCountDescriptive(count),
-        path: pathForPerformer(performer),
+          annotation: formatCount(count),
+          annotationAria: formatCountDescriptive(count),
+          path: pathForPerformer(performer),
         })),
     },
     {
       heading: 'Content Types',
       accessory: <CgFileDocument size={14} />,
       items: contentTypes
-        .filter(({ contentType }) => matchesSearchText(`Content Types ${contentType} ${formatMediaStringEntity(contentType)}`, queryLive))
+        .filter(({ contentType }) => matchesSearchText(`${groupLabel('content-types', 'Content types')} Content Types ${contentType} ${formatMediaStringEntity(contentType)}`, queryLive))
         .map(({ contentType, count }) => ({
           explicitKey: contentType,
           label: formatMediaStringEntity(contentType),
           keywords: [contentType, formatMediaStringEntity(contentType)],
-        annotation: formatCount(count),
-        annotationAria: formatCountDescriptive(count),
-        path: pathForContentType(contentType),
+          annotation: formatCount(count),
+          annotationAria: formatCountDescriptive(count),
+          path: pathForContentType(contentType),
         })),
     },
-  ], [categories, studios, performers, contentTypes, queryLive]);
+  ].map((section, index) => ({ ...section, heading: groupLabel(['categories', 'studios', 'performers', 'content-types'][index], section.heading) }))
+    .filter(section => groups.some(group => group.label === section.heading))
+    .concat(groups.filter(group => group.source === 'custom').map(group => ({
+      heading: group.label, accessory: <Folder size={14} />,
+      items: (extraGroups.find(set => set.id === group.id)?.items ?? [])
+        .filter(item => matchesSearchText(`${group.label} ${item.value}`, queryLive))
+        .map(item => ({ explicitKey: item.value, label: item.value, annotation: formatCount(item.count),
+          annotationAria: formatCountDescriptive(item.count), keywords: [item.value], path: item.path })),
+    }))), [categories, studios, performers, contentTypes, queryLive, groups, groupLabel, extraGroups]);
+  const groupSections = [...categorySections, ...librarySections].sort((a, b) =>
+    groups.findIndex(group => group.label === a.heading) - groups.findIndex(group => group.label === b.heading));
 
   const clientSections: CommandKSection[] = [{
     heading: appText.theme.theme,
@@ -875,16 +871,6 @@ function CommandKContents({
           areZoomControlsShown,
         ),
         renderToggle(
-          'Media Matting',
-          setAreMediaMatted,
-          areMediaMatted,
-        ),
-        renderToggle(
-          'High Density Grid',
-          setIsGridHighDensity,
-          isGridHighDensity,
-        ),
-        renderToggle(
           'Image Fallbacks',
           setShouldDebugImageFallbacks,
           shouldDebugImageFallbacks,
@@ -898,11 +884,6 @@ function CommandKContents({
           'Insights Debugging',
           setShouldDebugInsights,
           shouldDebugInsights,
-        ),
-        renderToggle(
-          'Recipe Overlays',
-          setShouldDebugRecipeOverlays,
-          shouldDebugRecipeOverlays,
         ),
       ],
     });
@@ -930,13 +911,7 @@ function CommandKContents({
     annotation: renderCheck(isUploadedAt),
   }];
 
-  if (COLOR_SORT_ENABLED) {
-    sortItems.push({
-      label: appText.sort.byColor,
-      action: selectOrderedSort(pathColor),
-      annotation: renderCheck(isColor),
-    });
-  }
+
 
   sortItems.push({
     label: appText.sort.shuffle,
@@ -993,17 +968,17 @@ function CommandKContents({
     })));
   }
   const quickAccessItems: CommandKItem[] = [];
-  if (isUserSignedIn) {
+  if (isUserSignedIn && enabled('favourites')) {
     quickAccessItems.push({
-      label: <span className="inline-flex items-center gap-2"><IconFavs size={14} aria-hidden />Favorites</span>,
+      label: <span className="inline-flex items-center gap-2"><IconFavs size={14} aria-hidden />{groupLabel('favourites', 'Favorites')}</span>,
       explicitKey: 'favorites',
       keywords: ['favorites liked saved'],
       path: PATH_FAVORITES,
     });
   }
-  if (recentsStatus) {
+  if (recentsStatus && enabled('recents')) {
     quickAccessItems.push({
-      label: <span className="inline-flex items-center gap-2"><IconRecents size={14} aria-hidden />{appText.category.recentPlural}</span>,
+      label: <span className="inline-flex items-center gap-2"><IconRecents size={14} aria-hidden />{groupLabel('recents', appText.category.recentPlural)}</span>,
       explicitKey: 'recents',
       keywords: ['recent uploads'],
       annotation: formatCount(recentsStatus.count),
@@ -1105,13 +1080,7 @@ function CommandKContents({
         path: PATH_ADMIN_TAGS,
       });
     }
-    if (recipesCount) {
-      adminSection.items.push({
-        label: `${appText.admin.manageRecipes} (${recipesCount})`,
-        annotation: <IconLock narrow />,
-        path: PATH_ADMIN_RECIPES,
-      });
-    }
+
     adminSection.items.push({
       label: isSelectingMedia
         ? appText.admin.selectMediaExit
@@ -1181,227 +1150,226 @@ function CommandKContents({
   }
 
   return (
-      <Modal
-        anchor='top'
-        className="rounded-[12px]!"
-        onClose={() => setIsOpen?.(false)}
-        noPadding
-        fast
-        disablePortal
-      >
-        <VisuallyHidden.Root>
-          <DialogTitle>{DIALOG_TITLE}</DialogTitle>
-          <DialogDescription>{DIALOG_DESCRIPTION}</DialogDescription>
-        </VisuallyHidden.Root>
-        <div className={clsx(
-          'flex items-center justify-center gap-2',
-          'py-1 px-4.5',
-          'rounded-none bg-transparent',
-          'border-b border-b-gray-400/25 dark:border-b-gray-800',
-        )}>
-          <Command.Input
-            ref={refInput}
-            value={queryLiveRaw}
-            onValueChange={value => {
-              setQueryLiveRaw(value);
-              updateMask();
-            }}
-            className={clsx(
-              'h-9 min-h-0 min-w-0 grow p-0 text-[1rem] sm:text-base',
-              'focus:ring-0',
-              'border-0 shadow-none focus:border-transparent',
-              'bg-transparent rounded-none',
-              'placeholder:text-gray-400/80',
-              'dark:placeholder:text-gray-700',
-              'focus:outline-hidden',
-              isPending && 'opacity-20',
-            )}
-            placeholder={appText.cmdk.placeholder}
-            disabled={isPending}
-          />
-          {isLoading && !isPending
-            ? <span className="translate-y-[2px]">
-              <Spinner size={16} className="-mr-1" />
-            </span>
-            : <span>
-              <LoaderButton
-                className={clsx(
-                  'h-auto! py-1 mr-[-9px]',
-                  'px-1',
-                  'text-[12px]',
-                  'text-gray-400/90 dark:text-gray-700',
-                )}
-                onClick={() => {
-                  if (queryLiveRaw) {
-                    setQueryLiveRaw('');
-                    updateMask();
-                  } else {
-                    setIsOpen?.(false);
-                  }
-                }}
-              >
-                {queryLiveRaw
-                  ? <IoClose size={17} className="text-dim" />
-                  : <>
-                    <span className="sm:hidden">
-                      <IoClose size={17} className="text-dim" />
-                    </span>
-                    <span className="max-sm:hidden mx-0.5">
-                      ESC
-                    </span>
-                  </>}
-              </LoaderButton>
-            </span>}
-        </div>
-        <Command.List
-          ref={refScroll}
-          onScroll={event => {
+    <Modal
+      anchor='top'
+      className="rounded-[12px]!"
+      onClose={() => setIsOpen?.(false)}
+      noPadding
+      fast
+      disablePortal
+    >
+      <VisuallyHidden.Root>
+        <DialogTitle>{DIALOG_TITLE}</DialogTitle>
+        <DialogDescription>{DIALOG_DESCRIPTION}</DialogDescription>
+      </VisuallyHidden.Root>
+      <div className={clsx(
+        'flex items-center justify-center gap-2',
+        'py-1 px-4.5',
+        'rounded-none bg-transparent',
+        'border-b border-b-gray-400/25 dark:border-b-gray-800',
+      )}>
+        <Command.Input
+          ref={refInput}
+          value={queryLiveRaw}
+          onValueChange={value => {
+            setQueryLiveRaw(value);
             updateMask();
-            const list = event.currentTarget;
-            if (
-              list.scrollHeight - list.scrollTop - list.clientHeight < 160
-            ) {
-              loadMoreMediaSearchResults();
-            }
           }}
-          className="overflow-y-auto"
-          style={{ ...styleMask, maxHeight }}
-        >
-          <div className="flex flex-col pt-2 pb-3 px-3 gap-2">
-            <Command.Empty className="mt-1 px-2 text-dim text-[0.9rem] pb-0.5">
-              {isLoading
-                ? appText.cmdk.searching
-                : searchError
-                  ? 'Unable to load search results.'
-                  : appText.cmdk.noResults}
-            </Command.Empty>
-            {(searchError || actionError) && <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 px-2 text-sm text-error"
+          className={clsx(
+            'h-9 min-h-0 min-w-0 grow p-0 text-[1rem] sm:text-base',
+            'focus:ring-0',
+            'border-0 shadow-none focus:border-transparent',
+            'bg-transparent rounded-none',
+            'placeholder:text-gray-400/80',
+            'dark:placeholder:text-gray-700',
+            'focus:outline-hidden',
+            isPending && 'opacity-20',
+          )}
+          placeholder={appText.cmdk.placeholder}
+          disabled={isPending}
+        />
+        {isLoading && !isPending
+          ? <span className="translate-y-[2px]">
+            <Spinner size={16} className="-mr-1" />
+          </span>
+          : <span>
+            <LoaderButton
+              className={clsx(
+                'h-auto! py-1 mr-[-9px]',
+                'px-1',
+                'text-[12px]',
+                'text-gray-400/90 dark:text-gray-700',
+              )}
+              onClick={() => {
+                if (queryLiveRaw) {
+                  setQueryLiveRaw('');
+                  updateMask();
+                } else {
+                  setIsOpen?.(false);
+                }
+              }}
             >
-              <span>{actionError
-                ? 'Unable to complete that command.'
-                : 'Unable to load search results.'}</span>
-              {searchError && <button
-                type="button"
-                className="underline underline-offset-3"
-                disabled={isLoading}
-                onClick={retrySearch}
-                onKeyDown={stopCommandItemActivation}
-              >
-                Try again
-              </button>}
-            </div>}
-            {(quickAccessSection.items.length > 0
-              ? [quickAccessSection]
-              : [])
-              .concat(isUserSearch ? queriedSections : mediaQueriedSections)
-              .concat(categorySections)
-              .concat(librarySections)
-              .concat(sortSection)
-              .concat(sectionPages)
-              .concat(adminSection)
-              .concat(clientSections)
-              .filter(({ items }) => items.length > 0)
-              .map(({ heading, accessory, items }) =>
-                <Command.Group
-                  key={heading}
-                  heading={<div className={clsx(
-                    'flex items-center',
-                    'px-2 py-1',
-                    'text-xs font-medium text-dim tracking-wider',
-                    isPending && 'opacity-20',
-                  )}>
-                    {accessory &&
+              {queryLiveRaw
+                ? <IoClose size={17} className="text-dim" />
+                : <>
+                  <span className="sm:hidden">
+                    <IoClose size={17} className="text-dim" />
+                  </span>
+                  <span className="max-sm:hidden mx-0.5">
+                    ESC
+                  </span>
+                </>}
+            </LoaderButton>
+          </span>}
+      </div>
+      <Command.List
+        ref={refScroll}
+        onScroll={event => {
+          updateMask();
+          const list = event.currentTarget;
+          if (
+            list.scrollHeight - list.scrollTop - list.clientHeight < 160
+          ) {
+            loadMoreMediaSearchResults();
+          }
+        }}
+        className="overflow-y-auto"
+        style={{ ...styleMask, maxHeight }}
+      >
+        <div className="flex flex-col pt-2 pb-3 px-3 gap-2">
+          <Command.Empty className="mt-1 px-2 text-dim text-[0.9rem] pb-0.5">
+            {isLoading
+              ? appText.cmdk.searching
+              : searchError
+                ? 'Unable to load search results.'
+                : appText.cmdk.noResults}
+          </Command.Empty>
+          {(searchError || actionError) && <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 px-2 text-sm text-error"
+          >
+            <span>{actionError
+              ? 'Unable to complete that command.'
+              : 'Unable to load search results.'}</span>
+            {searchError && <button
+              type="button"
+              className="underline underline-offset-3"
+              disabled={isLoading}
+              onClick={retrySearch}
+              onKeyDown={stopCommandItemActivation}
+            >
+              Try again
+            </button>}
+          </div>}
+          {(quickAccessSection.items.length > 0
+            ? [quickAccessSection]
+            : [])
+            .concat(isUserSearch ? queriedSections : mediaQueriedSections)
+            .concat(groupSections)
+            .concat(sortSection)
+            .concat(sectionPages)
+            .concat(adminSection)
+            .concat(clientSections)
+            .filter(({ items }) => items.length > 0)
+            .map(({ heading, accessory, items }) =>
+              <Command.Group
+                key={heading}
+                heading={<div className={clsx(
+                  'flex items-center',
+                  'px-2 py-1',
+                  'text-xs font-medium text-dim tracking-wider',
+                  isPending && 'opacity-20',
+                )}>
+                  {accessory &&
                       <div className="w-5">{accessory}</div>}
-                    {heading}
-                  </div>}
-                  className={clsx(
-                    'uppercase',
-                    'select-none',
-                  )}
-                >
-                  {items.map(({
-                    label,
-                    explicitKey,
-                    keywords,
-                    accessory,
-                    annotation,
-                    annotationAria,
-                    path,
-                    action,
-                  }) => {
-                    const key = `${heading} ${explicitKey ?? label}`;
-                    return <CommandKItem
-                      key={key}
-                      label={label}
-                      value={key}
-                      keywords={keywords}
-                      onSelect={() => {
-                        if (action) {
-                          setActionError(false);
-                          shouldCloseAfterWaiting.current = false;
-                          let result: void | boolean | Promise<void | boolean>;
-                          try {
-                            result = action();
-                          } catch (error) {
+                  {heading}
+                </div>}
+                className={clsx(
+                  'uppercase',
+                  'select-none',
+                )}
+              >
+                {items.map(({
+                  label,
+                  explicitKey,
+                  keywords,
+                  accessory,
+                  annotation,
+                  annotationAria,
+                  path,
+                  action,
+                }) => {
+                  const key = `${heading} ${explicitKey ?? label}`;
+                  return <CommandKItem
+                    key={key}
+                    label={label}
+                    value={key}
+                    keywords={keywords}
+                    onSelect={() => {
+                      if (action) {
+                        setActionError(false);
+                        shouldCloseAfterWaiting.current = false;
+                        let result: void | boolean | Promise<void | boolean>;
+                        try {
+                          result = action();
+                        } catch (error) {
+                          console.error(error);
+                          setActionError(true);
+                          return;
+                        }
+                        if (result instanceof Promise) {
+                          setKeyWaiting(key);
+                          setIsWaitingForAction(true);
+                          result.then(shouldClose => {
+                            shouldCloseAfterWaiting.current =
+                              shouldClose === true;
+                          }).catch(error => {
                             console.error(error);
+                            shouldCloseAfterWaiting.current = false;
                             setActionError(true);
-                            return;
-                          }
-                          if (result instanceof Promise) {
-                            setKeyWaiting(key);
-                            setIsWaitingForAction(true);
-                            result.then(shouldClose => {
-                              shouldCloseAfterWaiting.current =
-                                shouldClose === true;
-                            }).catch(error => {
-                              console.error(error);
-                              shouldCloseAfterWaiting.current = false;
-                              setActionError(true);
-                            }).finally(() => {
-                              setIsWaitingForAction(false);
-                            });
-                          } else if (result !== false && !path) {
-                            setIsOpen?.(false);
-                          }
+                          }).finally(() => {
+                            setIsWaitingForAction(false);
+                          });
+                        } else if (result !== false && !path) {
+                          setIsOpen?.(false);
                         }
-                        if (path) {
-                          if (path !== pathname) {
-                            setKeyWaiting(key);
-                            shouldCloseAfterWaiting.current = true;
-                            startTransition(() => router.push(path));
-                          } else {
-                            setIsOpen?.(false);
-                          }
+                      }
+                      if (path) {
+                        if (path !== pathname) {
+                          setKeyWaiting(key);
+                          shouldCloseAfterWaiting.current = true;
+                          startTransition(() => router.push(path));
+                        } else {
+                          setIsOpen?.(false);
                         }
-                      }}
-                      accessory={accessory}
-                      annotation={annotation}
-                      annotationAria={annotationAria}
-                      loading={key === keyWaiting}
-                      disabled={isPending && key !== keyWaiting}
-                    />;
-                  })}
-                </Command.Group>)}
-            {footer && !queryLive &&
+                      }
+                    }}
+                    accessory={accessory}
+                    annotation={annotation}
+                    annotationAria={annotationAria}
+                    loading={key === keyWaiting}
+                    disabled={isPending && key !== keyWaiting}
+                  />;
+                })}
+              </Command.Group>)}
+          {footer && !queryLive &&
               <div className={clsx(
                 'text-center text-base text-dim pt-1',
                 'pb-2',
               )}>
                 {footer}
               </div>}
-          </div>
-          {hasMoreMediaSearchResults && !hasMoreSearchError && <button
-            type="button"
-            className="mb-3 ml-5 text-sm hover:underline disabled:opacity-50"
-            disabled={isLoading || isPending}
-            onClick={() => loadMoreMediaSearchResults()}
-            onKeyDown={stopCommandItemActivation}
-          >
-            {appText.utility.loadMore}
-          </button>}
-        </Command.List>
-      </Modal>
+        </div>
+        {hasMoreMediaSearchResults && !hasMoreSearchError && <button
+          type="button"
+          className="mb-3 ml-5 text-sm hover:underline disabled:opacity-50"
+          disabled={isLoading || isPending}
+          onClick={() => loadMoreMediaSearchResults()}
+          onKeyDown={stopCommandItemActivation}
+        >
+          {appText.utility.loadMore}
+        </button>}
+      </Command.List>
+    </Modal>
   );
 }

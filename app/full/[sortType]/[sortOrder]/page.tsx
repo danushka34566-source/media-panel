@@ -11,14 +11,14 @@ import { getShuffleFeedSeed } from '@/media/sort/shuffle-feed';
 
 export const maxDuration = 60;
 
-const getMediaPage = cache((sortBy: SortBy, sortWithPriority: boolean, shuffleSeed?: string) =>
-  getMediaPageCached(getFeedQueryOptions({ isGrid: false, sortBy, sortWithPriority, shuffleSeed })));
+const getMediaPage = cache((sortBy: SortBy,  shuffleSeed?: string) =>
+  getMediaPageCached(getFeedQueryOptions({ isGrid: false, sortBy,  shuffleSeed })));
 
 export async function generateMetadata({
   params,
 }: SortProps): Promise<Metadata> {
-  const { sortBy, sortWithPriority } = await getSortOptionsFromParams(params);
-  const { photos } = await getMediaPage(sortBy, sortWithPriority, await getShuffleFeedSeed(sortBy))
+  const { sortBy } = await getSortOptionsFromParams(params);
+  const { photos } = await getMediaPage(sortBy,  await getShuffleFeedSeed(sortBy))
     .catch(() => ({ photos: [], hasMore: false }));
   return generateOgImageMetaForMedia(photos);
 }
@@ -28,7 +28,7 @@ export default async function FullPageSort({ params }: SortProps) {
   const shuffleSeed = await getShuffleFeedSeed(sortOptions.sortBy);
   const { photos, hasMore, shuffleAfterId } = await getMediaPage(
     sortOptions.sortBy,
-    sortOptions.sortWithPriority,
+
     shuffleSeed,
   );
 
@@ -38,9 +38,9 @@ export default async function FullPageSort({ params }: SortProps) {
         photos,
         photosCount: hasMore ? photos.length + 1 : photos.length,
         initialHasMore: hasMore,
-          initialShuffleAfterId: shuffleAfterId,
+        initialShuffleAfterId: shuffleAfterId,
         ...sortOptions,
-          shuffleSeed,
+        shuffleSeed,
       }} />
       : <MediaEmptyState />
   );

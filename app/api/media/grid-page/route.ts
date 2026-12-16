@@ -12,13 +12,14 @@ const fields = z.object({
   offset: z.number().int().nonnegative().max(2_147_483_647),
   limit: z.number().int().min(1).max(GRID_METADATA_PAGE_SIZE),
   sortBy: z.enum(SORT_BY_OPTIONS.map(({ sortBy }) => sortBy)).optional(),
-  sortWithPriority: z.boolean().optional(),
+
   shuffleSeed: z.string().refine(isShuffleSeed).optional(),
   shuffleAfterId: z.string().min(1).max(128).optional(),
   excludeFromFeeds: z.boolean().optional(),
   excludeIds: z.array(z.string().max(128)).max(100).optional(),
   query: text.optional(),
   album: z.object({ id: text, slug: text, title: text }).optional(),
+  group: z.object({ id: z.string().regex(/^custom-[a-z0-9-]{1,64}$/), value: z.string().min(1).max(100) }).optional(),
   category: text.optional(),
   contentType: text.optional(),
   performer: text.optional(),
@@ -28,7 +29,7 @@ const fields = z.object({
   camera: camera.optional(),
   lens: camera.optional(),
   tag: text.optional(),
-  recipe: text.optional(),
+
   film: text.optional(),
   focal: z.number().finite().optional(),
 }).refine(options => options.sortBy === 'shuffle'
@@ -48,12 +49,23 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (options.data.group) {
+      const { getGroupCatalog } = await import('@/groups/server');
+      const requested = options.data.group;
+      const catalog = await getGroupCatalog();
+      const group = catalog.groups.find(group => group.id === requested.id && group.source === 'custom' && group.enabled && !group.removed);
+      if (!group) {
+        return NextResponse.json({ error: 'Group not found' }, { status: 404, headers: privateResponse });
+      }
+      // Scope is authoritative on the server, including subsequent pages.
+      Object.assign(options.data.group, { scope: group.scope });
+    }
     const page = view === 'full'
       ? await getMediaPageCached({
         offset: options.data.offset,
         limit: options.data.limit,
         sortBy: options.data.sortBy,
-        sortWithPriority: options.data.sortWithPriority,
+
         shuffleSeed: options.data.shuffleSeed,
         shuffleAfterId: options.data.shuffleAfterId,
         excludeFromFeeds: true,

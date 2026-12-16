@@ -34,7 +34,7 @@ export default function MediaGridContainer({
   initialHasMore,
   initialShuffleAfterId,
   sortBy,
-  sortWithPriority,
+
   shuffleSeed,
   excludeFromFeeds,
   query,
@@ -48,7 +48,7 @@ export default function MediaGridContainer({
   initialHasMore?: boolean
   initialShuffleAfterId?: string
   sortBy?: SortBy
-  sortWithPriority?: boolean
+
   excludeFromFeeds?: boolean
   query?: string
   header?: ReactNode
@@ -79,7 +79,7 @@ export default function MediaGridContainer({
               initialOffset: photos.length,
               initialShuffleAfterId,
               sortBy,
-              sortWithPriority,
+
               shuffleSeed,
               excludeFromFeeds,
               query,

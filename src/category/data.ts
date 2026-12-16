@@ -1,24 +1,16 @@
+import { getExtraGroupData } from '@/groups/data';
+import { getGroupCatalogSafe } from '@/groups/server';
 import {
   getMediaMeta,
   getUniqueCameras,
   getUniqueFilms,
   getUniqueFocalLengths,
   getUniqueLenses,
-  getUniqueRecipes,
+
   getUniqueTags,
   getUniqueYears,
 } from '@/media/query';
-import {
-  SHOW_FILMS,
-  SHOW_FOCAL_LENGTHS,
-  SHOW_LENSES,
-  SHOW_RECIPES,
-  SHOW_CAMERAS,
-  SHOW_TAGS,
-  SHOW_YEARS,
-  SHOW_RECENTS,
-  SHOW_ALBUMS,
-} from '@/app/config';
+
 import { createLensKey } from '@/lens';
 import { sortTagsByCount } from '@/tag';
 import { sortCategoriesByCount } from '@/category';
@@ -33,81 +25,68 @@ export const NULL_CATEGORY_DATA: CategoryData = {
   cameras: [],
   lenses: [],
   tags: [],
-  recipes: [],
+
   films: [],
   focalLengths: [],
   albums: [],
+  extraGroups: [],
 };
 
 export const getDataForCategories = () => Promise.all([
-  SHOW_RECENTS
-    ? getMediaMeta({ recent: true })
-      .then(({ count, dateRange }) => count && dateRange
-        ? [{
-          count,
-          lastModified: new Date(dateRange?.end ?? ''),
-        }] : undefined)
-      .catch(() => [])
-    : undefined,
-  SHOW_YEARS
-    ? getUniqueYears()
-      .catch(() => [])
-    : undefined,
-  SHOW_CAMERAS
-    ? getUniqueCameras()
-      .then(sortCategoriesByCount)
-      .catch(() => [])
-    : undefined,
-  SHOW_LENSES
-    ? getUniqueLenses()
-      .then(sortCategoriesByCount)
-      .catch(() => [])
-    : undefined,
-  SHOW_TAGS
-    ? getUniqueTags()
-      .then(sortTagsByCount)
-      .catch(() => [])
-    : undefined,
-  SHOW_RECIPES
-    ? getUniqueRecipes()
-      .then(sortCategoriesByCount)
-      .catch(() => [])
-    : undefined,
-  SHOW_FILMS
-    ? getUniqueFilms()
-      .then(sortCategoriesByCount)
-      .catch(() => [])
-    : undefined,
-  SHOW_FOCAL_LENGTHS
-    ? getUniqueFocalLengths()
-      .then(sortFocalLengths)
-      .catch(() => [])
-    : undefined,
-  SHOW_ALBUMS
-    ? getAlbumsWithMeta()
-      .catch(() => [])
-    : undefined,
+  getGroupCatalogSafe(),
+  getExtraGroupData().catch(() => []),
+  getMediaMeta({ recent: true })
+    .then(({ count, dateRange }) => count && dateRange
+      ? [{
+        count,
+        lastModified: new Date(dateRange?.end ?? ''),
+      }] : undefined)
+    .catch(() => []),
+  getUniqueYears()
+    .catch(() => []),
+  getUniqueCameras()
+    .then(sortCategoriesByCount)
+    .catch(() => []),
+  getUniqueLenses()
+    .then(sortCategoriesByCount)
+    .catch(() => []),
+  getUniqueTags()
+    .then(sortTagsByCount)
+    .catch(() => []),
+  getUniqueFilms()
+    .then(sortCategoriesByCount)
+    .catch(() => []),
+  getUniqueFocalLengths()
+    .then(sortFocalLengths)
+    .catch(() => []),
+  getAlbumsWithMeta()
+    .catch(() => []),
 ]).then(([
+  catalog,
+  extraGroups,
   recents = [],
   years = [],
   cameras = [],
   lenses = [],
   tags = [],
-  recipes = [],
+
   films = [],
   focalLengths = [],
   albums = [],
-]) => ({
-  recents,
-  years,
-  cameras,
-  lenses,
-  tags,
-  recipes,
-  films,
-  focalLengths,
-  albums,
-}));
+]) => {
+  const enabled = (id: string) => catalog.groups.some(group => group.id === id && group.enabled && !group.removed);
+  return ({
+    recents: enabled('recents') ? recents : [],
+    years: enabled('years') ? years : [],
+    cameras: enabled('cameras') ? cameras : [],
+    lenses: enabled('lenses') ? lenses : [],
+    tags: enabled('tags') ? tags : [],
+
+    films: enabled('films') ? films : [],
+    focalLengths: enabled('focal-lengths') ? focalLengths : [],
+    albums: enabled('albums') ? albums : [],
+    extraGroups,
+  }); });
 
 export const getCountsForCategories = (data: CategoryData) => {
   const {
@@ -117,7 +96,7 @@ export const getCountsForCategories = (data: CategoryData) => {
     lenses,
     albums,
     tags,
-    recipes,
+
     films,
     focalLengths,
   } = data;
@@ -146,10 +125,7 @@ export const getCountsForCategories = (data: CategoryData) => {
       acc[tag.tag] = tag.count;
       return acc;
     }, {} as Record<string, number>),
-    recipes: recipes.reduce((acc, recipe) => {
-      acc[recipe.recipe] = recipe.count;
-      return acc;
-    }, {} as Record<string, number>),
+
     films: films.reduce((acc, film) => {
       acc[film.film] = film.count;
       return acc;

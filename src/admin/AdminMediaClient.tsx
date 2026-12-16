@@ -12,7 +12,7 @@ import { pluralize } from '@/utility/string';
 import IconBroom from '@/components/icons/IconBroom';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
-import SyncColorButton from '@/media/color/SyncColorButton';
+
 import AdminPagination from './AdminPagination';
 import ErrorNote from '@/components/ErrorNote';
 import { useRouter } from 'next/navigation';
@@ -27,20 +27,20 @@ export default function AdminMediaClient({
   photos,
   photosCount,
   photosCountNeedsSync,
-  hasAiTextGeneration,
+
   pageNumber,
   pageSize,
   timezone,
-  debugColorData,
+
 }: {
   photos: Media[] | undefined
   photosCount: number | undefined
   photosCountNeedsSync: number | undefined
-  hasAiTextGeneration: boolean
+
   pageNumber: number
   pageSize: number
   timezone: Timezone
-  debugColorData?: boolean
+
 }) {
   const { uploadState: { isUploading } } = useAppState();
   const appText = useAppText();
@@ -59,10 +59,9 @@ export default function AdminMediaClient({
     <AppGrid
       contentMain={
         <div className="space-y-4">
-          {(debugColorData || hasUpdates) &&
+          {hasUpdates &&
           <div className="flex justify-end gap-4">
-            {debugColorData &&
-              <SyncColorButton />}
+
             {hasUpdates &&
               <PathLoaderButton
                 path={PATH_ADMIN_MEDIA_UPDATES}
@@ -113,9 +112,8 @@ export default function AdminMediaClient({
           {photos && <div className="space-y-[6px] sm:space-y-[10px]">
             <AdminMediaTable
               photos={photos}
-              hasAiTextGeneration={hasAiTextGeneration}
+
               timezone={timezone}
-              debugColorData={debugColorData}
             />
             {photosCount !== undefined && <AdminPagination
               page={pageNumber}

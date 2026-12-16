@@ -63,7 +63,7 @@ export default async function SearchPage({
       initialShuffleAfterId={shuffleAfterId}
       query={query}
       sortBy={sortOptions.sortBy}
-      sortWithPriority={sortOptions.sortWithPriority}
+
       shuffleSeed={shuffleSeed}
       excludeFromFeeds
       header={

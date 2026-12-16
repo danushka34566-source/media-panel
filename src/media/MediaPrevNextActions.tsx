@@ -53,7 +53,7 @@ export default function MediaPrevNextActions({
   navigation,
   deferredNavigation,
   className,
-  hasAiTextGeneration,
+
   sortBy,
   shuffleSeed,
   query,
@@ -64,7 +64,7 @@ export default function MediaPrevNextActions({
   navigation?: AdjacentMediaNavigation
   deferredNavigation?: Promise<AdjacentMediaNavigation>
   className?: string
-  hasAiTextGeneration: boolean
+
   sortBy?: SortBy
   shuffleSeed?: string
   query?: string
@@ -260,7 +260,7 @@ export default function MediaPrevNextActions({
         case KEY_COMMANDS.sync:
           if (canEdit && photo) {
             void confirmDialog?.({
-              description: syncMediaConfirmText(photo, hasAiTextGeneration),
+              description: syncMediaConfirmText(photo),
               confirmLabel: 'Sync',
               tone: 'danger',
             }).then(didConfirm => {
@@ -289,7 +289,7 @@ export default function MediaPrevNextActions({
     downloadFileName,
     syncMedia,
     deleteMedia,
-    hasAiTextGeneration,
+
     confirmDialog,
   ]);
   useKeydownHandler({ onKeyDown });

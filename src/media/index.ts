@@ -1,10 +1,11 @@
+import type { GroupAssignments } from '@/groups';
 import { formatFocalLength } from '@/focal';
 import { photoHasFilmData } from '@/film';
 import {
   SHOW_EXIF_DATA,
   SHOW_FILMS,
   SHOW_LENSES,
-  SHOW_RECIPES,
+
 } from '@/app/config';
 import { ABSOLUTE_PATH_HOME_IMAGE } from '@/app/path';
 import { formatDate, formatDateFromPostgresString } from '@/utility/date';
@@ -18,10 +19,10 @@ import { capitalize, parameterize } from '@/utility/string';
 import camelcaseKeys from 'camelcase-keys';
 import { isBefore } from 'date-fns';
 import type { Metadata } from 'next';
-import { FujifilmRecipe } from '@/platforms/fujifilm/recipe';
+
 import { MediaUpdateStatus, generateMediaUpdateStatus } from './update';
 import { AppTextState } from '@/i18n/state';
-import { MediaColorData } from './color/client';
+
 export { getDisplayTranscodeStatus } from './processing-status';
 
 const normalizeStoredText = (value?: string | null) => {
@@ -108,7 +109,7 @@ export interface MediaExif {
   latitude?: number
   longitude?: number
   film?: string
-  recipeData?: string
+
   takenAt?: string
   takenAtNaive?: string
   // Media meta potentially located in EXIF/XMP data
@@ -119,6 +120,7 @@ export interface MediaExif {
 
 // Raw db insert
 export interface MediaDbInsert extends MediaExif {
+  customGroups?: GroupAssignments
   id: string
   url: string
   extension: string
@@ -141,11 +143,11 @@ export interface MediaDbInsert extends MediaExif {
   caption?: string
   semanticDescription?: string
   tags?: string[]
-  recipeTitle?: string
+
   locationName?: string
-  colorData?: string
-  colorSort?: number
-  priorityOrder?: number
+
+
+
   excludeFromFeeds?: boolean
   hidden?: boolean
   takenAt: string
@@ -168,7 +170,7 @@ export interface MediaDb extends
 }
 
 // Parsed db response
-export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
+export interface Media extends MediaDb {
   mediaType: MediaType
   categories: string[]
   studio?: string
@@ -193,8 +195,8 @@ export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
   exposureCompensationFormatted?: string
   takenAtNaiveFormatted: string
   tags: string[]
-  recipeData?: FujifilmRecipe
-  colorData?: MediaColorData
+
+
   updateStatus?: MediaUpdateStatus
   missingStorageError?: string
 }
@@ -262,6 +264,9 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
   ) as unknown as MediaDb;
+  for (const field of ['recipeTitle', 'recipeData', 'colorData', 'colorSort', 'priorityOrder']) {
+    delete (photoDb as unknown as Record<string, unknown>)[field];
+  }
   const mediaType = (photoDb.mediaType ?? 'photo') as MediaType;
   const dimensions = {
     mediaWidth: photoDb.mediaWidth != null ? Number(photoDb.mediaWidth) : undefined,
@@ -280,7 +285,7 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
       mediaType,
       transcodeStatus,
       title: normalizeStoredText(photoDb.title),
-      colorData: photoDb.colorData || undefined,
+
       categories: [],
       performers: [],
       contentType: [],
@@ -326,18 +331,8 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
       formatExposureCompensation(photoDb.exposureCompensation),
     takenAtNaiveFormatted:
       formatDateFromPostgresString(photoDb.takenAtNaive),
-    recipeData: photoDb.recipeData
-      // Legacy check on escaped, string-based JSON
-      ? typeof photoDb.recipeData === 'string'
-        ? parseJsonSafely<FujifilmRecipe | undefined>(
-          photoDb.recipeData,
-          undefined,
-        )
-        : photoDb.recipeData
-      : undefined,
-    colorData: photoDb.colorData
-      ? photoDb.colorData
-      : undefined,
+
+
     updateStatus: generateMediaUpdateStatus(photoDb),
   } as Media;
 };
@@ -363,8 +358,8 @@ export const convertMediaToMediaDbInsert = (
   performers: normalizeStoredArray(photo.performers),
   contentType: normalizeStoredArray(photo.contentType),
   takenAt: photo.takenAt.toISOString(),
-  recipeData: JSON.stringify(photo.recipeData),
-  colorData: JSON.stringify(photo.colorData),
+
+
 });
 
 export const descriptionForMedia = (
@@ -588,8 +583,7 @@ const photoHasCameraData = (photo: Media) =>
 const photoHasLensData = (photo: Media) =>
   Boolean(photo.lensModel);
 
-const photoHasRecipeData = (photo: Media) =>
-  Boolean(photo.recipeData);
+
 
 const photoHasExifData = (photo: Media) =>
   Boolean(photo.focalLength) ||
@@ -608,10 +602,7 @@ export const shouldShowLensDataForMedia = (photo: Media) =>
   SHOW_LENSES &&
   photoHasLensData(photo);
 
-export const shouldShowRecipeDataForMedia = (photo: Media) =>
-  SHOW_EXIF_DATA &&
-  SHOW_RECIPES &&
-  photoHasRecipeData(photo);
+
 
 export const shouldShowFilmDataForMedia = (photo: Media) =>
   SHOW_EXIF_DATA &&
@@ -633,7 +624,6 @@ export const getKeywordsForMedia = (photo: Media) =>
     photo.lensMake,
     photo.lensModel,
     photo.film,
-    photo.recipeTitle,
     photo.locationName,
     photo.extension,
     photo.mediaType,

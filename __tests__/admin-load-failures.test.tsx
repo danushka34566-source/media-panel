@@ -20,6 +20,8 @@ import { getSiteAccessSettings } from '../src/auth/site-access';
 import { SITE_ACCESS_SETTINGS_DEFAULTS } from '../src/auth/site-access-schema';
 
 const mockRefresh = jest.fn();
+jest.mock('../src/groups/server', () => ({ getGroupCatalog: async () => undefined }));
+jest.mock('../src/groups/GroupSettings', () => () => null);
 
 jest.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined }),
@@ -59,7 +61,7 @@ jest.mock('../src/components/primitives/PathLoaderButton', () =>
     return <a href={path}>{children}</a>;
   },
 );
-jest.mock('../src/media/color/SyncColorButton', () => () => null);
+
 jest.mock('../src/utility/usePrefersReducedMotion', () => () => true);
 jest.mock('../src/admin/AdminProcessingTable', () => () => null);
 jest.mock('../src/admin/config/AdminAppConfigurationClient', () => () => null);

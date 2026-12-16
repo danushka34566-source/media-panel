@@ -1,19 +1,4 @@
 import { Media } from '@/media';
-
-export const syncMediaConfirmText = (
-  photo: Media,
-  hasAiTextGeneration: boolean,
-  onlySyncColorData?: boolean,
-) => {
-  const confirmText = ['Sync'];
-  if (photo.title) { confirmText.push(`"${photo.title}"`); }
-  if (onlySyncColorData) {
-    confirmText.push('color data?');
-  } else {
-    confirmText.push('data from original image file?');
-    if (hasAiTextGeneration) { confirmText.push(
-      'AI text will be generated for undefined fields.'); }
-  }
-  confirmText.push('This action cannot be undone.');
-  return confirmText.join(' ');
-};
+export const syncMediaConfirmText = (photo: Media) =>
+  ['Sync', photo.title ? '\u0022' + photo.title + '\u0022' : undefined,
+    'data from original image file?', 'This action cannot be undone.'].filter(Boolean).join(' ');
