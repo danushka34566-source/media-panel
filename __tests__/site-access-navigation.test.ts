@@ -19,7 +19,7 @@ it('refreshes the home page and cached auth screens after changing visibility', 
   form.set('newRegistrationsEnabled', 'on');
   await expect(saveSiteAccessSettingsAction({}, form)).resolves.toEqual({ saved: true });
   expect(saveSiteAccessSettings).toHaveBeenCalledWith({
-    siteVisibility: 'private', newRegistrationsEnabled: true, loginVerificationRequired: false,
+    siteVisibility: 'private', newRegistrationsEnabled: true, loginVerificationRequired: false, registrationApprovalRequired: false,
   });
   expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
 });

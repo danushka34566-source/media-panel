@@ -7,7 +7,8 @@ export const getAuthCallbackPath = (value: unknown) => {
   if (!callback) { return; }
   const pathname = decodeURIComponent(callback.split(/[?#]/, 1)[0])
     .replace(/\/+$/, '');
-  if (pathname === PATH_SIGN_IN || pathname === PATH_VERIFY_LOGIN) { return; }
+  if (pathname === PATH_SIGN_IN || pathname.startsWith(`${PATH_SIGN_IN}/`) ||
+      pathname === PATH_VERIFY_LOGIN) { return; }
   return callback;
 };
 

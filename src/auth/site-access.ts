@@ -1,7 +1,8 @@
 import 'server-only';
 
-import { query } from '@/platforms/postgres';
-import { SUPERADMIN_EXISTS_SQL, hasSuperAdmin } from './users';
+import { query, withPostgresTransaction } from '@/platforms/postgres';
+import { SUPERADMIN_EXISTS_SQL, hasSuperAdmin, ensureAuthTables } from './users';
+import { REGISTRATION_POLICY_LOCK, PendingRegistrationsError } from './registration-policy';
 import { getRequestSetupState } from './request-page-access';
 import {
   SITE_ACCESS_SETTINGS_DEFAULTS,
@@ -73,12 +74,20 @@ export const saveSiteAccessSettings = async (
   settings: SiteAccessSettings,
 ) => {
   await ensureSiteAccessSettingsTable();
-  await query(`
+  await ensureAuthTables();
+  await withPostgresTransaction(async client => {
+    await client.query(REGISTRATION_POLICY_LOCK);
+    if (!settings.registrationApprovalRequired) {
+      const { rows } = await client.query("SELECT 1 FROM auth_users WHERE registration_approval='pending' LIMIT 1");
+      if (rows.length) throw new PendingRegistrationsError();
+    }
+    await client.query(`
     INSERT INTO site_access_configuration (key, value, updated_at)
     VALUES
       ('siteVisibility', $1, now()),
       ('newRegistrationsEnabled', $2, now()),
-      ('loginVerificationRequired', $3, now())
+      ('loginVerificationRequired', $3, now()),
+      ('registrationApprovalRequired', $4, now())
     ON CONFLICT (key) DO UPDATE SET
       value=EXCLUDED.value,
       updated_at=now()
@@ -86,7 +95,9 @@ export const saveSiteAccessSettings = async (
     settings.siteVisibility,
     String(settings.newRegistrationsEnabled),
     String(settings.loginVerificationRequired),
+    String(settings.registrationApprovalRequired),
   ]);
+  });
   settingsCache = {
     settings,
     expiresAt: Date.now() + SETTINGS_CACHE_MS,

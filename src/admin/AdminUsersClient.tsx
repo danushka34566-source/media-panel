@@ -35,6 +35,9 @@ import SriLankaMobileInput from '@/components/SriLankaMobileInput';
 import AdminPagination from './AdminPagination';
 import { PATH_ADMIN_USERS } from '@/app/path';
 import { goBackOrReplace } from '@/utility/back-navigation';
+import { UsersRound } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import RegistrationApprovalDialog from './users/RegistrationApprovalDialog';
 
 const badgeClassName = (value: string) => clsx(
   'shrink-0 rounded-sm px-[5px] py-[3px]',
@@ -55,13 +58,14 @@ function UserStatusToggle({
   const [isPending, startTransition] = useTransition();
   const isActive = user.status === 'active';
   const nextStatus = isActive ? 'disabled' : 'active';
-  const label = isCurrentUser
+  const awaitingApproval = user.registrationApproval === 'pending';
+  const label = awaitingApproval ? `${user.name} is awaiting registration approval` : isCurrentUser
     ? 'You cannot disable your own account'
     : `${isActive ? 'Disable' : 'Enable'} ${user.name}`;
   return (
     <button
       type="button"
-      disabled={isCurrentUser || isPending}
+      disabled={isCurrentUser || isPending || awaitingApproval}
       onClick={() => startTransition(async () => {
         const formData = new FormData();
         formData.set('id', user.id);
@@ -206,7 +210,8 @@ function UserEditor({
             {user &&
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <span className={badgeClassName(user.role)}>{user.role}</span>
-                <span className={badgeClassName(user.status)}>{user.status}</span>
+                <span className={badgeClassName(user.registrationApproval === 'pending' ? 'pending' : user.status)}>
+                  {user.registrationApproval === 'pending' ? 'Pending approval' : user.status}</span>
                 {isCurrentUser &&
                   <span className={badgeClassName('current')}>you</span>}
               </div>}
@@ -465,6 +470,7 @@ export default function AdminUsersClient({
   currentUserRole,
   editorUser,
   creatingUser,
+  approvalRequired = false,
 }: {
   users: AppUser[]
   totalUsers: number
@@ -474,8 +480,10 @@ export default function AdminUsersClient({
   currentUserRole?: string
   editorUser?: AppUser
   creatingUser: boolean
+  approvalRequired?: boolean
 }) {
   const router = useRouter();
+  const [approvalOpen, setApprovalOpen] = useState(false);
   const listPath = pageNumber <= 1
     ? PATH_ADMIN_USERS
     : `${PATH_ADMIN_USERS}?page=${pageNumber}`;
@@ -502,6 +510,10 @@ export default function AdminUsersClient({
     <AppGrid
       contentMain={
         <>
+          {approvalRequired && <div className="mb-4 flex justify-end">
+            <Button variant="outline" onClick={() => setApprovalOpen(true)}>
+              <UsersRound data-icon="inline-start" />Pending approvals</Button>
+          </div>}
           {users.length === 0
             ? <div className="text-sm text-dim">No users.</div>
             : <AdminTable>
@@ -529,8 +541,8 @@ export default function AdminUsersClient({
                         {user.role}
                       </span>
                       {user.status !== 'active' &&
-                      <span className={badgeClassName(user.status)}>
-                        {user.status}
+                      <span className={badgeClassName(user.registrationApproval === 'pending' ? 'pending' : user.status)}>
+                        {user.registrationApproval === 'pending' ? 'Pending approval' : user.status}
                       </span>}
                     </div>
                   </div>
@@ -574,6 +586,7 @@ export default function AdminUsersClient({
               currentUserRole={currentUserRole}
               onClose={closeEditor}
             />}
+          {approvalRequired && <RegistrationApprovalDialog open={approvalOpen} onOpenChange={setApprovalOpen} />}
         </>
       }
     />

@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import SignInPage from '../app/sign-in/page';
 import SignUpPage from '../app/sign-up/page';
 import VerifyLoginPage from '../app/verify-login/page';
-import { VerifyEmailForm } from '@/auth/AuthFlowForms';
+import { VerifyEmailForm, PasswordResetForm } from '@/auth/AuthFlowForms';
 import {
   completePendingSignInVerificationAction,
   confirmProfileEmailChangeAction,
@@ -18,7 +18,7 @@ import {
 } from '@/auth/actions';
 import { isSessionAuthorized } from '@/auth/api';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
-import { getPageAccessForAuthorization } from '@/auth/site-access';
+import { getPageAccessForAuthorization, getSiteAccessSettingsForAuthorization } from '@/auth/site-access';
 import { VerificationCodeCooldownError } from '@/auth/login-verification';
 import AuthHomeLink from '@/auth/AuthHomeLink';
 import { Children, isValidElement } from 'react';
@@ -91,6 +91,7 @@ jest.mock('../src/app/path', () => ({
   PATH_ROOT: '/',
   PATH_SETUP: '/setup',
   PATH_SIGN_IN: '/sign-in',
+  PATH_SIGN_IN_ERROR: '/sign-in/error',
   PATH_PROFILE: '/profile',
   PATH_VERIFY_LOGIN: '/verify-login',
   isPathProtected: (pathname: string) => pathname.startsWith('/admin') ||
@@ -121,11 +122,12 @@ jest.mock('../src/i18n/state/server', () => ({
 jest.mock('../src/utility/usePrefersReducedMotion', () => () => true);
 jest.mock('../src/auth/site-access', () => ({
   getPageAccessForAuthorization: jest.fn(),
-  getSiteAccessSettingsForAuthorization: async () => ({
+  getSiteAccessSettingsForAuthorization: jest.fn(async () => ({
     siteVisibility: 'public',
     newRegistrationsEnabled: true,
+    registrationApprovalRequired: false,
     loginVerificationRequired: false,
-  }),
+  })),
 }));
 jest.mock('../src/auth/users', () => ({
   createSmsVerificationCode: jest.fn(),
@@ -164,6 +166,7 @@ const openPageAccess = {
   hasSuperAdmin: true,
   siteAccess: {
     siteVisibility: 'public', newRegistrationsEnabled: true,
+    registrationApprovalRequired: false,
     loginVerificationRequired: false,
   },
 } as const;
@@ -233,7 +236,9 @@ beforeEach(() => {
   jest.mocked(completeProfileEmailChange).mockReset();
   jest.mocked(getGoogleAccountLink).mockReset();
   jest.mocked(getGoogleSignInState).mockReset();
+  jest.mocked(upsertGoogleUser).mockReset();
   jest.mocked(getPageAccessForAuthorization).mockReset().mockResolvedValue(openPageAccess);
+  jest.mocked(getSiteAccessSettingsForAuthorization).mockReset().mockResolvedValue(openPageAccess.siteAccess);
   jest.mocked(getUserLoginVerificationOptions).mockReset()
     .mockResolvedValue({ authenticator: false, sms: false });
   jest.mocked(getUserMediaSortBy).mockReset();
@@ -604,6 +609,24 @@ it('replaces stale verification delivery status and clears the entered code', as
   expect(codeField().value).toBe('');
 });
 
+it('submits the displayed verification email and code through the native form', () => {
+  render(<VerifyEmailForm initialEmail="pending@example.com" />);
+  fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '123456' } });
+  const form = screen.getByRole('button', { name: 'Verify account' }).closest('form')!;
+  const data = new FormData(form);
+  expect(data.get('email')).toBe('pending@example.com');
+  expect(data.get('code')).toBe('123456');
+});
+
+it('includes the email, code and new password in the reset form submission', () => {
+  render(<PasswordResetForm initialEmail="pending@example.com" codeSent />);
+  fireEvent.change(screen.getByLabelText('Reset code'), { target: { value: '123456' } });
+  fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'NewPassword123' } });
+  const form = screen.getByRole('button', { name: 'Reset password' }).closest('form')!;
+  const data = new FormData(form);
+  expect([data.get('email'), data.get('code'), data.get('password')]).toEqual(['pending@example.com', '123456', 'NewPassword123']);
+});
+
 const profileEmail = 'current@example.com';
 const requestedProfileEmail = 'new@example.com';
 const emailChangeForm = () => {
@@ -699,6 +722,30 @@ it.each(['active', 'disabled'] as const)('checks the matching %s Google account'
   })).resolves.toBe(status === 'active');
   expect(lookup).toHaveBeenCalledWith('google-id', profileEmail);
   expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it('routes closed Google registrations to the shared sign-in design', async () => {
+  jest.mocked(getGoogleSignInState).mockResolvedValue({ installed: true, account: null });
+  jest.mocked(getSiteAccessSettingsForAuthorization).mockResolvedValue({ ...openPageAccess.siteAccess, newRegistrationsEnabled: false });
+  await expect(googleCallback({ user: {},
+    account: { provider: 'google', type: 'oidc', providerAccountId: 'new-google' },
+    profile: { email: 'new@example.test', email_verified: true, sub: 'new-google' },
+  })).resolves.toBe('/sign-in/error?error=RegistrationDisabled');
+  expect(upsertGoogleUser).not.toHaveBeenCalled();
+  expect((jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).pages?.error).toBe('/sign-in/error');
+});
+
+it('does not establish a Google session for a new or existing pending registration', async () => {
+  jest.mocked(getGoogleSignInState).mockResolvedValueOnce({ installed: true, account: null });
+  jest.mocked(upsertGoogleUser).mockResolvedValueOnce({ status: 'disabled', registrationApproval: 'pending' } as AppUser);
+  const attempt = { user: {}, account: { provider: 'google', type: 'oidc' as const, providerAccountId: 'new-google' },
+    profile: { email: 'new@example.test', email_verified: true, sub: 'new-google' } };
+  await expect(googleCallback(attempt)).resolves.toBe('/sign-in/error?error=ApprovalPending');
+  jest.mocked(upsertGoogleUser).mockClear();
+  jest.mocked(getGoogleSignInState).mockResolvedValueOnce({ installed: true,
+    account: { id: 'pending', email: 'new@example.test', status: 'disabled', registration_approval: 'pending', google_sub: 'new-google', google_linked: true, email_verified: true } });
+  await expect(googleCallback(attempt)).resolves.toBe('/sign-in/error?error=ApprovalPending');
+  expect(upsertGoogleUser).not.toHaveBeenCalled();
 });
 
 it('does not start a second login challenge after a verified Google connection',async()=>{

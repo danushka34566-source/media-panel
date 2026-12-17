@@ -35,6 +35,14 @@ const runProxy = (url: string, method = 'GET', cookieNames: string[] = []) => {
     undefined as unknown as NextResponse) as unknown as { status: number };
 };
 
+it('keeps only the public sign-in error screen independent of session validation', async () => {
+  env.MEDIA_PANEL_LOCAL_AUTH_BYPASS = '0';
+  expect(runProxy('https://panel.example/sign-in/error?error=Configuration', 'GET', ['authjs.session-token']).status).toBe(200);
+  expect(auth).not.toHaveBeenCalled();
+  await runProxy('https://panel.example/sign-in/error', 'POST');
+  expect(auth).toHaveBeenCalledTimes(1);
+});
+
 it('denies admin pages and write-capable NextAuth APIs in local audit mode', () => {
   env.NODE_ENV = 'development';
   env.MEDIA_PANEL_LOCAL_AUTH_BYPASS = '1';

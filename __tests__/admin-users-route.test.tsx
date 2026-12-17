@@ -12,6 +12,9 @@ jest.mock('../src/app/path', () => ({
   PATH_ADMIN_USERS: '/admin/users',
 }));
 jest.mock('../src/admin/AdminUsersClient', () => () => null);
+jest.mock('../src/auth/site-access', () => ({
+  getSiteAccessSettingsForAuthorization: async () => ({ registrationApprovalRequired: false }),
+}));
 
 const validId = 'c157baf9-e5f6-448a-a816-ec57c975cf74';
 

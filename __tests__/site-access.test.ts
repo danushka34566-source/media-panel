@@ -22,6 +22,7 @@ describe('site access configuration', () => {
     })).toEqual({
       siteVisibility: 'private',
       newRegistrationsEnabled: false,
+      registrationApprovalRequired: false,
       loginVerificationRequired: true,
     });
   });
@@ -30,6 +31,7 @@ describe('site access configuration', () => {
     expect(SITE_ACCESS_SETTINGS_SECURE_FALLBACK).toEqual({
       siteVisibility: 'private',
       newRegistrationsEnabled: false,
+      registrationApprovalRequired: true,
       loginVerificationRequired: true,
     });
   });

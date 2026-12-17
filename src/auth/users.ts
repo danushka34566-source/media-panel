@@ -20,6 +20,10 @@ import {
   VerificationCodeCooldownError,
 } from './login-verification';
 import type { SortBy } from '@/media/sort';
+import {
+  readRegistrationPolicy, REGISTRATION_POLICY_LOCK,
+  RegistrationClosedError, RegistrationApprovalPendingError,
+} from './registration-policy';
 
 export { hashPassword, passwordMatches } from './password';
 
@@ -41,6 +45,7 @@ export type AppUser = {
   username?: string
   role: UserRole
   status: UserStatus
+  registrationApproval?: 'pending' | 'approved' | 'rejected'
   emailVerified: boolean
   googleLinked: boolean
   hasPassword: boolean
@@ -72,6 +77,7 @@ type UserRow = {
   has_password?: boolean
   role: UserRole
   status: UserStatus
+  registration_approval?: 'pending' | 'approved' | 'rejected' | null
   email_verified: boolean
   google_linked: boolean
   google_sub: string | null
@@ -117,7 +123,8 @@ const reserveVerificationRequest = async (
   const { rowCount } = await client.query(`
     UPDATE ${AUTH_USERS_TABLE}
     SET ${timestamp}=now()
-    WHERE id=$1 AND status='active' AND ($3::boolean OR NOT email_verified)
+    WHERE id=$1 AND (status='active' OR (NOT $3::boolean AND registration_approval='pending'))
+      AND ($3::boolean OR NOT email_verified)
       AND (
         ${timestamp} IS NULL OR
         ${timestamp} <= now() - $2::int * interval '1 second'
@@ -143,6 +150,8 @@ export const ensureAuthTables = async () => {
       password_hash TEXT,
       role TEXT NOT NULL DEFAULT 'user',
       status TEXT NOT NULL DEFAULT 'active',
+      registration_approval TEXT CHECK (registration_approval IN ('pending','approved','rejected')
+        AND (registration_approval <> 'pending' OR (status='disabled' AND role='user'))),
       email_verified BOOLEAN NOT NULL DEFAULT FALSE,
       google_linked BOOLEAN NOT NULL DEFAULT FALSE,
       google_sub TEXT UNIQUE,
@@ -172,6 +181,8 @@ export const ensureAuthTables = async () => {
 
     ALTER TABLE ${AUTH_USERS_TABLE}
       ADD COLUMN IF NOT EXISTS name_manually_set BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS registration_approval TEXT CHECK (registration_approval IN ('pending','approved','rejected')
+        AND (registration_approval <> 'pending' OR (status='disabled' AND role='user'))),
       ADD COLUMN IF NOT EXISTS first_name TEXT,
       ADD COLUMN IF NOT EXISTS last_name TEXT,
       ADD COLUMN IF NOT EXISTS profile_image_url TEXT,
@@ -194,6 +205,9 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS wide_grid_enabled BOOLEAN,
       ADD COLUMN IF NOT EXISTS video_preview_mode TEXT NOT NULL DEFAULT 'smart',
       ADD COLUMN IF NOT EXISTS media_sort_by TEXT;
+
+    CREATE INDEX IF NOT EXISTS auth_users_registration_pending_idx
+      ON ${AUTH_USERS_TABLE} (created_at, id) WHERE registration_approval='pending';
 
     CREATE OR REPLACE FUNCTION protect_last_active_superadmin()
     RETURNS TRIGGER AS $$
@@ -314,6 +328,7 @@ const mapUser = (row: UserRow): AppUser => ({
   username: row.username ?? undefined,
   role: row.role,
   status: row.status,
+  registrationApproval: row.registration_approval ?? undefined,
   emailVerified: row.email_verified,
   googleLinked: row.google_linked,
   hasPassword: row.has_password ?? Boolean(row.password_hash),
@@ -367,7 +382,7 @@ const generateCode = () =>
   String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
 const publicFields = `
-  id, name, first_name, last_name, name_manually_set, email, username, role, status,
+  id, name, first_name, last_name, name_manually_set, email, username, role, status, registration_approval,
   email_verified, google_linked,
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
@@ -377,7 +392,7 @@ const publicFields = `
 `;
 
 const userListFields = `
-  id, name, first_name, last_name, name_manually_set, email, username, role, status,
+  id, name, first_name, last_name, name_manually_set, email, username, role, status, registration_approval,
   email_verified, google_linked,
   profile_image_url, mobile_number, mobile_verified, two_factor_enabled,
   totp_enabled, totp_last_used_counter,
@@ -748,13 +763,13 @@ export const findUserByIdentifier = async (identifier: string) => {
 
 type GoogleSignInState = {
   installed: boolean
-  account: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'google_linked' | 'status' | 'email_verified'> | null
+  account: Pick<UserRow, 'id' | 'email' | 'google_sub' | 'google_linked' | 'status' | 'email_verified' | 'registration_approval'> | null
 };
 
 const GOOGLE_SIGN_IN_STATE_SQL = `
   SELECT ${SUPERADMIN_EXISTS_SQL} AS installed, (
     SELECT row_to_json(account) FROM (
-      SELECT id, email, google_sub, google_linked, status, email_verified
+      SELECT id, email, google_sub, google_linked, status, email_verified, registration_approval
       FROM ${AUTH_USERS_TABLE}
       WHERE google_sub=$1 OR email=$2
       ORDER BY (google_sub IS NOT DISTINCT FROM $1) DESC
@@ -786,6 +801,7 @@ export const createUser = async ({
   mobileNumber,
   mobileVerified = false,
   twoFactorEnabled = false,
+  selfRegistration = false,
 }: {
   name: string
   firstName?: string
@@ -802,15 +818,17 @@ export const createUser = async ({
   mobileNumber?: string
   mobileVerified?: boolean
   twoFactorEnabled?: boolean
+  selfRegistration?: boolean
 }) => {
   await ensureAuthTables();
-  const { rows } = await query<UserRow>(`
+  const insert = async (execute: typeof query, approvalRequired = false) => {
+    const { rows } = await execute<UserRow>(`
     INSERT INTO ${AUTH_USERS_TABLE} (
       id, name, email, username, password_hash, role, status,
       email_verified, google_linked, google_sub, profile_image_url,
-      mobile_number, mobile_verified, two_factor_enabled, first_name, last_name
+      mobile_number, mobile_verified, two_factor_enabled, first_name, last_name, registration_approval
     ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
     )
     RETURNING ${publicFields}
   `, [
@@ -820,7 +838,7 @@ export const createUser = async ({
     username?.trim() || null,
     password ? hashPassword(password) : null,
     role,
-    status,
+    approvalRequired ? 'disabled' : status,
     emailVerified,
     googleLinked,
     googleSub ?? null,
@@ -830,8 +848,18 @@ export const createUser = async ({
     twoFactorEnabled,
     firstName ?? null,
     lastName ?? null,
+    approvalRequired ? 'pending' : null,
   ]);
-  return mapUser(rows[0]);
+    return mapUser(rows[0]);
+  };
+  if (!selfRegistration) return insert(query);
+  return withPostgresTransaction(async client => {
+    await client.query(REGISTRATION_POLICY_LOCK);
+    const policy = await readRegistrationPolicy(client);
+    if (!policy.newRegistrationsEnabled) throw new RegistrationClosedError();
+    const execute: typeof query = (statement, values = []) => client.query(statement, values);
+    return insert(execute, policy.registrationApprovalRequired);
+  });
 };
 
 export const upsertGoogleUser = async ({
@@ -863,7 +891,7 @@ export const upsertGoogleUser = async ({
   return withPostgresTransaction(async client => {
     // Serializes first-run password and Google setup across app instances.
     // Exactly one request can claim the initial super-admin role.
-    await client.query(`LOCK TABLE ${AUTH_USERS_TABLE} IN EXCLUSIVE MODE`);
+    await client.query(`${REGISTRATION_POLICY_LOCK}; LOCK TABLE ${AUTH_USERS_TABLE} IN EXCLUSIVE MODE`);
     const normalizedEmail = normalizeEmail(email);
     // Read again under the setup lock. The preliminary OAuth check took place
     // before this transaction and cannot authorize an account update.
@@ -968,18 +996,19 @@ export const upsertGoogleUser = async ({
       return mapUser(rows[0]);
     }
 
-    if (!allowNewUser && !isInitialSuperAdmin) {
-      throw new Error('New account registrations are disabled');
-    }
+    if (!allowNewUser && !isInitialSuperAdmin) throw new RegistrationClosedError();
+    const policy = isInitialSuperAdmin ? undefined : await readRegistrationPolicy(client);
+    if ((!allowNewUser || !policy?.newRegistrationsEnabled) && !isInitialSuperAdmin) throw new RegistrationClosedError();
+    const approvalRequired = !isInitialSuperAdmin && Boolean(policy?.registrationApprovalRequired);
 
     const { rows } = await client.query<UserRow>(`
       INSERT INTO ${AUTH_USERS_TABLE} (
         id, name, name_manually_set, email, password_hash, role, status,
         email_verified, google_linked, google_sub, profile_image_url,
-        mobile_verified, two_factor_enabled, first_name, last_name
+        mobile_verified, two_factor_enabled, first_name, last_name, registration_approval
       ) VALUES (
-        $1, $2, FALSE, $3, NULL, $4, 'active', TRUE, TRUE, $5, $6,
-        FALSE, FALSE, $7, $8
+          $1, $2, FALSE, $3, NULL, $4, $9, TRUE, TRUE, $5, $6,
+          FALSE, FALSE, $7, $8, $10
       )
       RETURNING ${publicFields}
     `, [
@@ -991,6 +1020,8 @@ export const upsertGoogleUser = async ({
       profileImageUrl ?? null,
       firstName ?? null,
       lastName ?? null,
+        approvalRequired ? 'disabled' : 'active',
+        approvalRequired ? 'pending' : null,
     ]);
     return mapUser(rows[0]);
   });
@@ -999,9 +1030,10 @@ export const upsertGoogleUser = async ({
 export const verifyPassword = async (identifier: string, password: string) => {
   const row = await findUserByIdentifier(identifier);
   if (!row || !row.password_hash) { return undefined; }
-  if (row.status !== 'active') { return undefined; }
+  if (row.status !== 'active' && row.registration_approval !== 'pending') { return undefined; }
   if (!row.email_verified && !row.google_linked) { return undefined; }
   if (!passwordMatches(password, row.password_hash)) { return undefined; }
+  if (row.registration_approval === 'pending') throw new RegistrationApprovalPendingError();
   if (!row.password_hash.startsWith('scrypt$')) {
     await query(`
       UPDATE ${AUTH_USERS_TABLE}

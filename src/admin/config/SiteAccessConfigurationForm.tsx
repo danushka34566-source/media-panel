@@ -8,6 +8,10 @@ import {
   type SiteAccessSettingsActionState,
 } from '@/auth/site-access-actions';
 import ConfigToggle from './ConfigToggle';
+import RegistrationApprovalDialog from '@/admin/users/RegistrationApprovalDialog';
+import { getPendingRegistrationsAction } from '@/auth/registration-approval-actions';
+import { Switch } from '@/components/ui/switch';
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field';
 
 const initialState: SiteAccessSettingsActionState = {};
 
@@ -16,8 +20,14 @@ export default function SiteAccessConfigurationForm({
 }: {
   settings: SiteAccessSettings
 }) {
+  const [approvalRequired, setApprovalRequired] = useState(settings.registrationApprovalRequired);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [state, action, isPending] = useActionState(
-    saveSiteAccessSettingsAction,
+    async (previous: SiteAccessSettingsActionState, data: FormData) => {
+      const result = await saveSiteAccessSettingsAction(previous, data);
+      if (result.reviewRequired) { setApprovalRequired(true); setReviewOpen(true); }
+      return result;
+    },
     initialState,
   );
   const [registrationsEnabled, setRegistrationsEnabled] = useState(
@@ -26,8 +36,22 @@ export default function SiteAccessConfigurationForm({
   const [loginVerificationRequired, setLoginVerificationRequired] = useState(
     settings.loginVerificationRequired,
   );
+  const [checkingApproval, setCheckingApproval] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const changeApproval = async (enabled: boolean) => {
+    setReviewError('');
+    if (enabled) { setApprovalRequired(true); return; }
+    setCheckingApproval(true);
+    try {
+      const review = await getPendingRegistrationsAction();
+      if (review.total) setReviewOpen(true);
+      else setApprovalRequired(false);
+    } catch { setReviewError('Could not check pending registrations. Try again before turning approval off.'); }
+    finally { setCheckingApproval(false); }
+  };
 
-  return <form action={action} className="space-y-5">
+  return <><form action={action} className="space-y-5">
+    <input type="hidden" name="registrationApprovalRequired" value={String(approvalRequired)} />
     <div className="overflow-hidden rounded-lg border-medium">
       <label className="grid gap-2.5 px-3 py-3.5 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center sm:px-4">
         <span className="min-w-0">
@@ -68,22 +92,30 @@ export default function SiteAccessConfigurationForm({
           checked={registrationsEnabled}
           onChange={setRegistrationsEnabled}
         />
+        {registrationsEnabled && <Field orientation="horizontal" className="justify-between gap-4 border-t border-border py-4"
+          data-disabled={isPending || checkingApproval || undefined}>
+          <FieldContent><FieldLabel htmlFor="registration-approval">Admin approval required</FieldLabel>
+            <FieldDescription>New accounts wait for an administrator to approve access, including Google sign-ups.</FieldDescription>
+          </FieldContent>
+          <Switch id="registration-approval" checked={approvalRequired} disabled={isPending || checkingApproval}
+            onCheckedChange={enabled => void changeApproval(enabled)} />
+        </Field>}
       </div>
     </div>
 
     <div className="flex min-h-10 flex-col gap-3 border-t border-medium pt-4 sm:flex-row sm:items-center sm:justify-between">
       <span
-        role={state.error ? 'alert' : 'status'}
+        role={state.error || reviewError ? 'alert' : 'status'}
         className={clsx(
           'min-h-5 text-sm',
-          state.error ? 'text-red-600' : 'text-dim',
+          state.error || reviewError ? 'text-destructive' : 'text-dim',
         )}
       >
-        {state.error || (state.saved ? 'Site access settings saved' : '')}
+        {reviewError || (state.reviewRequired && !approvalRequired ? '' : state.error) || (state.saved ? 'Site access settings saved' : '')}
       </span>
       <button
         type="submit"
-        disabled={isPending}
+        disabled={isPending || checkingApproval}
         className={clsx(
           'inline-flex h-9 items-center justify-center rounded-lg bg-invert px-4',
           'text-sm font-medium text-invert transition-opacity',
@@ -93,5 +125,8 @@ export default function SiteAccessConfigurationForm({
         {isPending ? 'Saving...' : 'Save access settings'}
       </button>
     </div>
-  </form>;
+  </form>
+    <RegistrationApprovalDialog open={reviewOpen} onOpenChange={setReviewOpen} disabling
+      onReviewed={() => setApprovalRequired(false)} />
+  </>;
 }

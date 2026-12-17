@@ -102,6 +102,8 @@ import { getAuthCallbackPath } from './redirects';
 import { isVerifiedSession } from './session';
 import { VerificationCodeCooldownError } from './login-verification';
 import { publicProfile } from './profile-types';
+import { RegistrationApprovalPendingError } from './registration-policy';
+import { signInErrorPath } from './sign-in-errors';
 
 const requireGoogleAuth = () => {
   if (!isGoogleAuthConfigured()) {
@@ -214,6 +216,7 @@ export const signInAction = async (
     }
     await signInWithVerifiedPassword(formData, identifier, password, dbUser);
   } catch (error) {
+    if (error instanceof RegistrationApprovalPendingError) redirect(signInErrorPath('ApprovalPending'));
     if (
       `${error}`.includes(KEY_CREDENTIALS_SIGN_IN_ERROR) || 
       `${error}`.includes(KEY_CREDENTIALS_SIGN_IN_ERROR_URL) ||
@@ -417,7 +420,7 @@ export const signUpAction = async (
     }
     const availabilityError = await accountFieldError('email', email) || await accountFieldError('username', username);
     if (availabilityError) return availabilityError;
-    const user = await createUser({ ...profile, email, username, password });
+    const user = await createUser({ ...profile, email, username, password, selfRegistration: true });
     let deliverySucceeded = false;
     try {
       const code = await createVerificationCode(user.id, user.email, 'signup');
@@ -452,7 +455,9 @@ export const verifyEmailAction = async (
     const email = formValue(formData, 'email').toLowerCase();
     const code = formValue(formData, 'code');
     const userId = await verifyCode(email, code, 'signup');
-    await updateUser(userId, { emailVerified: true }, email);
+    const user = await updateUser(userId, { emailVerified: true }, email);
+    if (user.registrationApproval === 'pending') redirect(signInErrorPath('ApprovalPending'));
+    if (user.registrationApproval === 'rejected') redirect(signInErrorPath('AccessDenied'));
     await signIn('credentials', {
       email,
       password: formValue(formData, 'password'),
@@ -477,7 +482,7 @@ export const resendSignUpVerificationAction = async (
     after(async () => {
       try {
         const user = await findUserByEmail(email);
-        if (!user || user.email_verified || user.status !== 'active') { return; }
+        if (!user || user.email_verified || (user.status !== 'active' && user.registration_approval !== 'pending')) { return; }
         const code = await createVerificationCode(user.id, user.email, 'signup');
         await sendVerificationEmail({
           userId: user.id,
@@ -830,6 +835,9 @@ export const saveUserAction = async (formData: FormData) =>
     if (id) {
       const existingUser = await findUserById(id);
       if (!existingUser) { return 'User not found'; }
+      if (existingUser.registrationApproval === 'pending' && (status === 'active' || role !== 'user')) {
+        return 'Review this registration in Pending approvals first.';
+      }
       if (!canManageRole(actor.role, existingUser.role) ||
           !canManageRole(actor.role, role)) {
         return 'Insufficient permissions for this role';
@@ -888,6 +896,7 @@ export const setUserStatusAction = async (formData: FormData) => {
     if (id === actor.id) { throw new Error('You cannot disable your own account'); }
     const target = await findUserById(id);
     if (!target) { throw new Error('User not found'); }
+    if (target.registrationApproval === 'pending') throw new Error('Review this registration in Pending approvals first.');
     if (!canManageRole(actor.role, target.role)) {
       throw new Error('Insufficient permissions for this role');
     }

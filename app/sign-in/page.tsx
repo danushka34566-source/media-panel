@@ -9,6 +9,7 @@ import { getPageAccessForAuthorization } from '@/auth/site-access';
 import { KEY_CALLBACK_URL } from '@/auth';
 import { getAuthCallbackPath, pathForAuthCallback } from '@/auth/redirects';
 import { isLocalAuthBypassRequested } from '@/auth/local-audit-bypass';
+import { signInErrorPath } from '@/auth/sign-in-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +50,7 @@ export default async function SignInPage({ searchParams }: {
   }
 
   const siteAccessSettings = pageAccess.siteAccess;
+  if (typeof query.error === 'string') redirect(signInErrorPath(query.error, query[KEY_CALLBACK_URL]));
   
   return (
     <AuthPageShell className="auth-entry-page">

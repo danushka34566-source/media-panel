@@ -5,6 +5,7 @@ import { isVerifiedSession } from '@/auth/session';
 import AdminUsersClient from '@/admin/AdminUsersClient';
 import { getAdminPageNumber } from '@/admin/pagination';
 import { redirect } from 'next/navigation';
+import { getSiteAccessSettingsForAuthorization } from '@/auth/site-access';
 import {
   PATH_ACCESS_DENIED,
   PATH_ADMIN_USERS,
@@ -35,13 +36,14 @@ export default async function AdminUsersPage({
   const requestedUser = Array.isArray(params.user) ? params.user[0] : params.user;
   const selectedId = requestedUser?.length === 36 &&
     USER_ID_PATTERN.test(requestedUser) ? requestedUser : undefined;
-  const [userPage, selectedUser] = await Promise.all([
+  const [userPage, selectedUser, siteAccess] = await Promise.all([
     getUsersPage(
       USERS_PAGE_SIZE,
       offset,
       session.user.role === 'superadmin' ? undefined : ['user'],
     ),
     selectedId ? findUserById(selectedId) : undefined,
+    getSiteAccessSettingsForAuthorization(),
   ]);
   const pageCount = Math.max(1, Math.ceil(userPage.total / USERS_PAGE_SIZE));
   if (pageNumber > pageCount) {
@@ -76,6 +78,7 @@ export default async function AdminUsersPage({
       currentUserRole={session?.user?.role}
       editorUser={initialEditorUser}
       creatingUser={params.create === 'true' && !selectedId}
+      approvalRequired={siteAccess.registrationApprovalRequired}
     />
   );
 }

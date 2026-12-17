@@ -38,7 +38,7 @@ function RegistrationField({ label, error, message, ...input }: ComponentProps<'
   const description = `${input.id}-status`;
   return <Field data-invalid={Boolean(error) || undefined}>
     <FieldLabel htmlFor={input.id}>{label}</FieldLabel>
-    <Input {...input}
+    <Input {...input} name={input.name ?? input.id}
       aria-invalid={error ? true : undefined} aria-describedby={error || message ? description : undefined} />
     {(error || message) && <FieldDescription id={description} role="status" aria-live="polite"
       className={clsx(error && 'text-destructive')}>{error || message}</FieldDescription>}

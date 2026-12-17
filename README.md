@@ -2,6 +2,8 @@
 
 See [Groups and processing configuration](docs/groups-configuration.md) for
 managing built-in/custom groups and the service setup dialogs.
+See [Registration and approval](docs/account-registration.md) for optional
+administrator review of new accounts.
 
 ### A private home for your photos and videos
 

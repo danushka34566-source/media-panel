@@ -8,6 +8,7 @@ import {
   PATH_PROFILE,
   PATH_ROOT,
   PATH_SIGN_IN,
+  PATH_SIGN_IN_ERROR,
   PATH_SETUP,
   PATH_VERIFY_LOGIN,
   PREFIX_TAG,
@@ -58,6 +59,8 @@ import {
   isLocalAuthBypassRequested,
 } from './local-audit-bypass';
 import { getAccessBootstrapConfig } from '@/access/config';
+import { signInErrorPath } from './sign-in-errors';
+import { RegistrationClosedError } from './registration-policy';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -219,10 +222,23 @@ const nextAuth = NextAuth({
       if (!installed) {
         return isGoogleSuperAdminSetup();
       }
-      if (existing) { return existing.status !== 'disabled'; }
+      if (existing?.registration_approval === 'pending') return signInErrorPath('ApprovalPending');
+      if (existing) { return existing.status === 'active'; }
       const { newRegistrationsEnabled } =
         await getSiteAccessSettingsForAuthorization();
-      return newRegistrationsEnabled;
+      if (!newRegistrationsEnabled) return signInErrorPath('RegistrationDisabled');
+      try {
+        const created = await upsertGoogleUser({
+          googleSub, email, name: profile.name ?? email.split('@')[0],
+          givenName: profile.given_name, familyName: profile.family_name,
+          profileImageUrl: typeof profile.picture === 'string' ? profile.picture : undefined,
+          allowNewUser: true,
+        });
+        return created.registrationApproval === 'pending' ? signInErrorPath('ApprovalPending') : true;
+      } catch (error) {
+        if (error instanceof RegistrationClosedError) return signInErrorPath('RegistrationDisabled');
+        throw error;
+      }
     },
     async jwt({ token, user, account, profile }) {
       try {
@@ -260,6 +276,7 @@ const nextAuth = NextAuth({
             expectedLinkUserId: link?.userId,
             startLoginVerification: !link,
           });
+          if (appUser.status !== 'active') throw new Error('Account is not active');
           if (link) { await clearGoogleAccountLink(); }
           if (allowInitialSuperAdmin) {
             await clearGoogleSuperAdminSetup();
@@ -480,6 +497,7 @@ const nextAuth = NextAuth({
   },
   pages: {
     signIn: '/sign-in',
+    error: PATH_SIGN_IN_ERROR,
   },
 });
 

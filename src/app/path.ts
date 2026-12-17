@@ -14,6 +14,7 @@ export const PATH_FULL                  = '/full';
 export const PATH_ADMIN                 = '/admin';
 export const PATH_API                   = '/api';
 export const PATH_SIGN_IN               = '/sign-in';
+export const PATH_SIGN_IN_ERROR         = '/sign-in/error';
 export const PATH_SETUP                 = '/setup';
 export const PATH_ACCESS_DENIED         = '/access-denied';
 export const PATH_VERIFY_LOGIN          = '/verify-login';

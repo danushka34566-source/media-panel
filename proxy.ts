@@ -43,6 +43,11 @@ export function proxy(req: NextRequest, res:NextResponse) {
   }
   // Grid pagination follows the same site visibility and session rules as
   // the grid page. Other API routes enforce their own authorization.
+  // The public failure screen must remain readable when session validation
+  // itself is unavailable, including with a stale session cookie.
+  if (['GET', 'HEAD'].includes(req.method) && req.nextUrl.pathname === '/sign-in/error') {
+    return NextResponse.next();
+  }
   if (isApiRequest && req.nextUrl.pathname !== '/api/media/grid-page') {
     return NextResponse.next();
   }

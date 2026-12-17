@@ -4,8 +4,10 @@ import SiteAccessConfigurationForm from '@/admin/config/SiteAccessConfigurationF
 import { getSiteAccessSettings, saveSiteAccessSettings } from '@/auth/site-access';
 import { saveSiteAccessSettingsAction } from '@/auth/site-access-actions';
 import { SITE_ACCESS_SETTINGS_DEFAULTS } from '@/auth/site-access-schema';
+jest.mock('@/auth/registration-approval-actions', () => ({ getPendingRegistrationsAction: jest.fn(async () => ({ users: [], total: 0 })), reviewRegistrationsAction: jest.fn() }));
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock('../src/app/path', () => ({
   PATH_ROOT: '/',
 }));
@@ -123,6 +125,7 @@ it.each(['RESEND_FROM_EMAIL', 'RESEND_FROM'] as const)(
     expect(saveSiteAccessSettings).toHaveBeenCalledWith({
       siteVisibility: 'private',
       newRegistrationsEnabled: false,
+      registrationApprovalRequired: false,
       loginVerificationRequired: true,
     });
     expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
@@ -135,6 +138,7 @@ it('saves settings with verification disabled without email configuration', asyn
   expect(saveSiteAccessSettings).toHaveBeenCalledWith({
     siteVisibility: 'private',
     newRegistrationsEnabled: false,
+    registrationApprovalRequired: false,
     loginVerificationRequired: false,
   });
 });
@@ -150,6 +154,7 @@ it('saves unrelated changes without testing mail when verification is already on
   expect(saveSiteAccessSettings).toHaveBeenCalledWith({
     siteVisibility: 'private',
     newRegistrationsEnabled: false,
+    registrationApprovalRequired: false,
     loginVerificationRequired: true,
   });
 });

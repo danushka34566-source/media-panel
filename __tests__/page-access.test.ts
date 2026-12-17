@@ -3,10 +3,12 @@ const mockQuery = jest.fn();
 const mockHasAdmin = jest.fn();
 jest.mock('../src/platforms/postgres', () => ({
   query: (...args: unknown[]) => mockQuery(...args),
+  withPostgresTransaction: (run: (client: unknown) => unknown) => run({ query: mockQuery }),
 }));
 jest.mock('../src/auth/users', () => ({
   SUPERADMIN_EXISTS_SQL: 'EXISTS (SELECT 1 FROM auth_users)',
   hasSuperAdmin: () => mockHasAdmin(),
+  ensureAuthTables: async () => {},
 }));
 
 let access: typeof import('../src/auth/site-access');
@@ -101,6 +103,7 @@ it('retains an admin save when an older policy read finishes afterward', async (
   const pending = access.getPageAccessForAuthorization();
   const updated = {
     siteVisibility: 'private', newRegistrationsEnabled: false,
+    registrationApprovalRequired: false,
     loginVerificationRequired: true,
   } as const;
   await access.saveSiteAccessSettings(updated);
