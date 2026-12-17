@@ -3,7 +3,7 @@ import 'server-only';
 import { query } from '@/platforms/postgres';
 import { safelyQuery } from '@/db/query';
 import { getGroupCatalog, getGroupCatalogSafe } from './server';
-import { groupPath, visibleGroups } from '.';
+import { groupPath, visibleGroups, groupMediaScope } from '.';
 import { getUniqueCategories, getUniqueStudiosWithMeta, getUniquePerformersWithMeta,
   getUniqueVideoContentTypesWithMeta } from '@/media/query';
 import { pathForCategory, pathForStudio, pathForPerformer, pathForContentType } from '@/app/path';
@@ -30,9 +30,15 @@ export async function getCustomGroupValues(includeHidden = false) {
 }
 
 export async function getExtraGroupData(): Promise<GroupValueSet[]> {
-  const [catalog, custom, categories, studios, performers, contentTypes] = await Promise.all([
-    getGroupCatalogSafe(), getCustomGroupValues(), getUniqueCategories(),
-    getUniqueStudiosWithMeta(), getUniquePerformersWithMeta(), getUniqueVideoContentTypesWithMeta(),
+  const catalog = await getGroupCatalogSafe();
+  const load = <T>(id: string, read: (scope?: 'photo' | 'video') => Promise<T[]>): Promise<T[]> => {
+    const scope = groupMediaScope(catalog, id);
+    return scope === 'none' ? Promise.resolve([]) : read(scope === 'both' ? undefined : scope);
+  };
+  const [custom, categories, studios, performers, contentTypes] = await Promise.all([
+    getCustomGroupValues(), load('categories', getUniqueCategories),
+    load('studios', getUniqueStudiosWithMeta), load('performers', getUniquePerformersWithMeta),
+    load('content-types', getUniqueVideoContentTypesWithMeta),
   ]);
   return [
     ...custom,

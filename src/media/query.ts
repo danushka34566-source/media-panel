@@ -761,13 +761,14 @@ export const getMediaMostRecentUpdate = async () =>
   `.then(({ rows }) => rows[0] ? rows[0].updated_at as Date : undefined)
   , 'getMediaMostRecentUpdate');
 
-export const getUniqueCameras = async () =>
+export const getUniqueCameras = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT make||' '||model as camera, make, model,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     AND trim(make) <> ''
     AND trim(model) <> ''
     GROUP BY make, model
@@ -782,7 +783,7 @@ export const getUniqueCameras = async () =>
     })))
   , 'getUniqueCameras');
 
-export const getUniqueLenses = async () =>
+export const getUniqueLenses = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT lens_make||' '||lens_model as lens,
       lens_make, lens_model,
@@ -790,6 +791,7 @@ export const getUniqueLenses = async () =>
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     AND trim(lens_model) <> ''
     GROUP BY lens_make, lens_model
     ORDER BY lens ASC
@@ -802,13 +804,14 @@ export const getUniqueLenses = async () =>
       })))
   , 'getUniqueLenses');
 
-export const getUniqueTags = async () =>
+export const getUniqueTags = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT unnest(tags) as tag,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     GROUP BY tag
     ORDER BY tag ASC
   `.then(({ rows }): Tags => rows.map(({ tag, count, last_modified }) => ({
@@ -818,13 +821,14 @@ export const getUniqueTags = async () =>
     })))
   , 'getUniqueTags');
 
-export const getUniqueCategories = async () =>
+export const getUniqueCategories = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT unnest(categories) as category,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     AND categories IS NOT NULL
     GROUP BY category
     ORDER BY category ASC
@@ -849,13 +853,14 @@ export const getUniqueStudios = async () =>
         .filter((studio): studio is string => Boolean(studio)))
   , 'getUniqueStudios');
 
-export const getUniqueStudiosWithMeta = async () =>
+export const getUniqueStudiosWithMeta = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT studio,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     AND studio IS NOT NULL
     AND trim(studio) <> ''
     GROUP BY studio
@@ -886,7 +891,7 @@ export const getUniquePerformers = async () =>
         .filter((performer): performer is string => Boolean(performer)))
   , 'getUniquePerformers');
 
-export const getUniquePerformersWithMeta = async () =>
+export const getUniquePerformersWithMeta = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT performer,
       COUNT(*),
@@ -895,6 +900,7 @@ export const getUniquePerformersWithMeta = async () =>
       SELECT UNNEST(performers) AS performer, updated_at
       FROM media
       WHERE hidden IS NOT TRUE
+      AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
       AND performers IS NOT NULL
     ) performer_rows
     WHERE performer IS NOT NULL
@@ -930,7 +936,7 @@ export const getUniqueVideoContentTypes = async () =>
       .sort((a, b) => a.localeCompare(b)))
   , 'getUniqueVideoContentTypes');
 
-export const getUniqueVideoContentTypesWithMeta = async () =>
+export const getUniqueVideoContentTypesWithMeta = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql<{
     content_type: unknown
     updated_at: Date
@@ -938,6 +944,7 @@ export const getUniqueVideoContentTypesWithMeta = async () =>
     SELECT content_type, updated_at
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     AND content_type IS NOT NULL
   `.then(({ rows }) => {
       const contentTypes = new Map<string, {
@@ -975,7 +982,7 @@ export const getUniqueVideoContentTypesWithMeta = async () =>
 
 
 
-export const getUniqueYears = async () =>
+export const getUniqueYears = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT
       DISTINCT EXTRACT(YEAR FROM taken_at) AS year,
@@ -983,6 +990,7 @@ export const getUniqueYears = async () =>
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     GROUP BY year
     ORDER BY year DESC
   `.then(({ rows }): Years => rows.map(({ year, count, last_modified }) => ({
@@ -997,13 +1005,14 @@ export const getUniqueYears = async () =>
 
 
 
-export const getUniqueFilms = async () =>
+export const getUniqueFilms = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT film,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE AND film IS NOT NULL
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     GROUP BY film
     ORDER BY film ASC
   `.then(({ rows }): Films => rows
@@ -1014,13 +1023,14 @@ export const getUniqueFilms = async () =>
       })))
   , 'getUniqueFilms');
 
-export const getUniqueFocalLengths = async () =>
+export const getUniqueFocalLengths = async (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT DISTINCT focal_length,
       COUNT(*),
       MAX(updated_at) as last_modified
     FROM media
     WHERE hidden IS NOT TRUE AND focal_length IS NOT NULL
+    AND (${mediaScope ?? null}::text IS NULL OR media_type=${mediaScope ?? null})
     GROUP BY focal_length
     ORDER BY focal_length ASC
   `.then(({ rows }): FocalLengths => rows
@@ -1081,6 +1091,7 @@ const getMediaListResult = (
   gridPage?: 'initial' | 'background',
 ) =>
   safelyQuery(async () => {
+    options = await (await import('@/groups/query')).withGroupScopes(options);
     const shouldMergeVirtualVideos = optionsSupportVirtualStorageVideos(options);
     const pageLimit = includeLookahead ? options.limit : undefined;
     const dbOptions = shouldMergeVirtualVideos
@@ -1191,6 +1202,7 @@ export const getMediaNearId = async (
   projection: 'full' | 'cards' = 'full',
 ) =>
   safelyQuery(async () => {
+    options = await (await import('@/groups/query')).withGroupScopes(options);
     if (
       isVirtualStorageVideoId(photoId) ||
       optionsSupportVirtualStorageVideos(options)
@@ -1442,6 +1454,7 @@ export const retryStaleProcessing = async (minutes: number) =>
 
 export const getMediaMeta = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
+    options = await (await import('@/groups/query')).withGroupScopes(options);
     let sql = `
       WITH deduped AS (
         SELECT DISTINCT ON (p.url) p.*
@@ -1503,6 +1516,7 @@ export const getMediaMeta = (options: MediaQueryOptions = {}) =>
 
 export const getMediaTypeCounts = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
+    options = await (await import('@/groups/query')).withGroupScopes(options);
     let baseSql = `
       WITH deduped AS (
         SELECT DISTINCT ON (p.url) p.*

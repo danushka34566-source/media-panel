@@ -20,7 +20,7 @@ export default async function FavoritesPage() {
 
   const ids = await getUserFavoriteMediaIds(session.user.id);
   const photos = ids.length
-    ? await getMediaNoStore({ ids, limit: ids.length })
+    ? await getMediaNoStore({ ids, limit: ids.length, builtinGroup: 'favourites' })
     : [];
   const appText = await getAppText();
 

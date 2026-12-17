@@ -2,6 +2,7 @@
 
 import { useGroups } from '@/groups/GroupProvider';
 import CustomGroupFields from '@/groups/CustomGroupFields';
+import { GROUP_FOR_MEDIA_FIELD } from '@/groups';
 /* eslint-disable react-hooks/set-state-in-effect */
 
 
@@ -291,7 +292,7 @@ export default function MediaForm({
     useAppState();
 
   const appText = useAppText();
-  const { label: groupLabel } = useGroups();
+  const { label: groupLabel, enabled: groupEnabled } = useGroups();
   const [categoryOptions, setCategoryOptions] = useState<string[]>(
     uniqueCategories.map(({ category }) => category),
   );
@@ -651,6 +652,8 @@ export default function MediaForm({
     hideIfEmpty?: boolean,
     shouldHide?: FormMeta['shouldHide'],
   ) => {
+    const group = GROUP_FOR_MEDIA_FIELD[key];
+    if (group && !groupEnabled(group, formData.mediaType || initialMediaForm.mediaType || 'photo')) return true;
     if (
       key === 'favorite' &&
       type === 'edit'
@@ -667,7 +670,7 @@ export default function MediaForm({
       return (
         (key === 'subtitles' && !hasSubtitleManager) ||
         (hideIfEmpty && !formData[key]) ||
-        shouldHide?.(formData, changedFormKeys)
+          (!group && shouldHide?.(formData, changedFormKeys))
       );
     }
   };
@@ -745,6 +748,7 @@ export default function MediaForm({
     hasSubtitleManager,
     excludeFields,
     visibleSectionNames,
+    groupEnabled,
   ]);
 
   const hiddenFields = useMemo(() =>
@@ -758,7 +762,7 @@ export default function MediaForm({
         (
           Boolean(
             visibleSectionNames && !visibleSectionNames.includes(section),
-          ) || (
+          ) || (GROUP_FOR_MEDIA_FIELD[key] && isFieldHidden(key, hideIfEmpty, shouldHide)) || (
             type === 'hidden' &&
             !isFieldHidden(key, hideIfEmpty, shouldHide)
           )
@@ -770,6 +774,7 @@ export default function MediaForm({
     hasSubtitleManager,
     excludeFields,
     visibleSectionNames,
+    groupEnabled,
   ]);
 
   const ref = useRef<HTMLDivElement>(null);

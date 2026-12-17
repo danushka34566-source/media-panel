@@ -28,6 +28,20 @@ export const BUILTIN_GROUPS: MediaGroup[] = [
 export const visibleGroups = (catalog: GroupCatalog) =>
   catalog.groups.filter(group => group.enabled && !group.removed);
 
+export const GROUP_FOR_MEDIA_FIELD: Readonly<Record<string, string>> = {
+  tags: 'tags', categories: 'categories', studio: 'studios', performers: 'performers',
+  contentType: 'content-types', albums: 'albums', film: 'films', make: 'cameras', model: 'cameras',
+  lensMake: 'lenses', lensModel: 'lenses', focalLength: 'focal-lengths', focalLengthIn35MmFormat: 'focal-lengths',
+};
+
+export const groupAllowsMedia = (group: MediaGroup, mediaType: string) =>
+  group.enabled && !group.removed && (group.scope === 'both' || group.scope === mediaType);
+
+export const groupMediaScope = (catalog: GroupCatalog, id: string) => {
+  const group = catalog.groups.find(group => group.id === id);
+  return group?.enabled && !group.removed ? group.scope : 'none';
+};
+
 export const groupPath = (group: Pick<MediaGroup, 'slug'>, value: string) =>
   `/group/${encodeURIComponent(group.slug)}/${encodeURIComponent(value)}`;
 
@@ -67,12 +81,15 @@ export function validateGroupCatalog(input: unknown, current: GroupCatalog): Med
     const label = typeof candidate.label === 'string' ? candidate.label.trim().normalize('NFC') : '';
     const builtin = BUILTIN_GROUPS.find(group => group.id === id);
     const old = current.groups.find(group => group.id === id);
+    if (builtin && (label !== (old?.label ?? builtin.label) || removed)) {
+      throw new Error('Built-in group names are fixed and built-in groups cannot be removed.');
+    }
     if (typeof id !== 'string' || !label || label.length > 50 ||
       /[\u0000-\u001f]/.test(label) || typeof slug !== 'string' ||
       !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 64 ||
       !['both', 'photo', 'video'].includes(scope) || typeof enabled !== 'boolean' ||
       typeof removed !== 'boolean' || (source !== 'builtin' && source !== 'custom') ||
-      (builtin ? source !== 'builtin' || slug !== builtin.slug || scope !== builtin.scope
+      (builtin ? source !== 'builtin' || slug !== builtin.slug
         : source !== 'custom' || !/^custom-[a-z0-9-]{1,64}$/.test(id)) ||
       (old && (old.source !== source || old.slug !== slug)) || ids.has(id) ||
       slugs.has(slug) || labels.has(label.toLowerCase())) {

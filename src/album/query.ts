@@ -73,13 +73,16 @@ export const deleteAlbum = (id: string) =>
     DELETE FROM albums WHERE id=${id}
   `, 'deleteAlbum');
 
-export const getAlbumsWithMeta = () =>
+export const getAlbumsWithMeta = (mediaScope?: 'photo' | 'video') =>
   safelyQuery(() => sql`
     SELECT 
       a.*,
       COALESCE(COUNT(ap.media_id), 0) as count
     FROM albums a
     LEFT JOIN album_media ap ON a.id = ap.album_id
+    LEFT JOIN media scope_media ON scope_media.id = ap.media_id
+    WHERE (${mediaScope ?? null}::text IS NULL OR
+      (scope_media.media_type=${mediaScope ?? null} AND scope_media.hidden IS NOT TRUE))
     GROUP BY a.id
     ORDER BY a.created_at DESC
   `.then(({ rows }): Albums => rows.map(({

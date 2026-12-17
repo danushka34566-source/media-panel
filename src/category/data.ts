@@ -1,5 +1,6 @@
 import { getExtraGroupData } from '@/groups/data';
 import { getGroupCatalogSafe } from '@/groups/server';
+import { groupMediaScope } from '@/groups';
 import {
   getMediaMeta,
   getUniqueCameras,
@@ -32,34 +33,40 @@ export const NULL_CATEGORY_DATA: CategoryData = {
   extraGroups: [],
 };
 
-export const getDataForCategories = () => Promise.all([
-  getGroupCatalogSafe(),
+export const getDataForCategories = async () => {
+  const catalog = await getGroupCatalogSafe();
+  const load = <T>(id: string, read: (scope?: 'photo' | 'video') => Promise<T[]>): Promise<T[]> => {
+    const scope = groupMediaScope(catalog, id);
+    return scope === 'none' ? Promise.resolve([]) : read(scope === 'both' ? undefined : scope);
+  };
+  return Promise.all([
+  Promise.resolve(catalog),
   getExtraGroupData().catch(() => []),
-  getMediaMeta({ recent: true })
+  load('recents', scope => getMediaMeta({ recent: true, mediaScope: scope })
     .then(({ count, dateRange }) => count && dateRange
       ? [{
         count,
         lastModified: new Date(dateRange?.end ?? ''),
-      }] : undefined)
+      }] : []))
     .catch(() => []),
-  getUniqueYears()
+  load('years', getUniqueYears)
     .catch(() => []),
-  getUniqueCameras()
+  load('cameras', getUniqueCameras)
     .then(sortCategoriesByCount)
     .catch(() => []),
-  getUniqueLenses()
+  load('lenses', getUniqueLenses)
     .then(sortCategoriesByCount)
     .catch(() => []),
-  getUniqueTags()
+  load('tags', getUniqueTags)
     .then(sortTagsByCount)
     .catch(() => []),
-  getUniqueFilms()
+  load('films', getUniqueFilms)
     .then(sortCategoriesByCount)
     .catch(() => []),
-  getUniqueFocalLengths()
+  load('focal-lengths', getUniqueFocalLengths)
     .then(sortFocalLengths)
     .catch(() => []),
-  getAlbumsWithMeta()
+  load('albums', getAlbumsWithMeta)
     .catch(() => []),
 ]).then(([
   catalog,
@@ -87,6 +94,7 @@ export const getDataForCategories = () => Promise.all([
     albums: enabled('albums') ? albums : [],
     extraGroups,
   }); });
+};
 
 export const getCountsForCategories = (data: CategoryData) => {
   const {

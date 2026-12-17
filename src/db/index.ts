@@ -68,6 +68,8 @@ export type MediaQueryOptions = {
   excludeFromFeeds?: boolean
   hidden?: 'exclude' | 'include' | 'only'
   includeMissingStorageStatus?: boolean
+  mediaScope?: 'both' | 'photo' | 'video' | 'none'
+  builtinGroup?: 'favourites'
 } & Omit<MediaSetCategory, 'camera' | 'lens' | 'album'> & {
   camera?: Partial<Camera>
   lens?: Partial<Lens>
@@ -116,6 +118,12 @@ export const getWheresFromOptions = (
   const wheres = [] as string[];
   const wheresValues = [] as (string | number | readonly string[])[];
   let valuesIndex = initialValuesIndex;
+
+  if (options.mediaScope === 'none') wheres.push('FALSE');
+  else if (options.mediaScope && options.mediaScope !== 'both') {
+    wheres.push(`media_type=$${valuesIndex++}`);
+    wheresValues.push(options.mediaScope);
+  }
 
   switch (hidden) {
     case 'exclude':

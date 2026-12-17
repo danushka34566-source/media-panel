@@ -14,7 +14,7 @@ export const saveGroupsAction = async (catalog: GroupCatalog) =>
   runAuthenticatedAdminServerAction(async () => {
     try {
       const saved = await saveGroupCatalog(catalog);
-      revalidateAllKeysAndPaths();
+      revalidateAllKeysAndPaths(true);
       revalidatePath('/', 'layout');
       return { catalog: saved };
     } catch (error) {

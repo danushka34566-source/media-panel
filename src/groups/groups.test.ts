@@ -1,7 +1,7 @@
 /** @jest-environment ./test/pglite-environment.cjs */
 import type { PGlite } from '@electric-sql/pglite';
 import { BUILTIN_GROUPS, GroupCatalog, MediaGroup, parseGroupAssignments } from '.';
-import { ensureGroupConfiguration, getGroupCatalog, saveGroupCatalog } from './server';
+import { ensureGroupConfiguration, getGroupCatalog, saveGroupCatalog, defaultGroupCatalog } from './server';
 import { getCustomGroupValues } from './data';
 import { changeCustomGroupValueAction, saveGroupsAction } from './actions';
 import { getWheresFromOptions } from '@/db';
@@ -52,16 +52,22 @@ it('lists every supported built-in and secures the configuration table', async (
   expect(result.rows[0]).toEqual({ relrowsecurity: true });
 });
 
-it('renames, reorders, removes and restores built-ins without changing their sources', async () => {
+it('retains built-in defaults when no legacy visibility list is configured', () => {
+  const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_CATEGORY_VISIBILITY: '' });
+  try { expect(defaultGroupCatalog().groups).toEqual(BUILTIN_GROUPS); } finally { env.restore(); }
+});
+
+it('reorders built-ins and controls availability without changing names or removing them', async () => {
   let catalog = await getGroupCatalog();
   catalog.groups.reverse();
-  catalog.groups = catalog.groups.map(group => group.id === 'tags' ? { ...group, label: 'Topics', removed: true } : group);
+  catalog.groups = catalog.groups.map(group => group.id === 'tags' ? { ...group, scope: 'photo', enabled: false } : group);
   catalog = await saveGroupCatalog(catalog);
   expect(catalog.groups[0].id).toBe('favourites');
-  expect(catalog.groups.find(group => group.id === 'tags')).toMatchObject({ label: 'Topics', enabled: false, removed: true });
+  expect(catalog.groups.find(group => group.id === 'tags')).toMatchObject({ label: 'Tags', scope: 'photo', enabled: false, removed: false });
   const restored = await saveGroupCatalog({ ...catalog, groups: catalog.groups.map(group => group.id === 'tags'
-    ? { ...group, enabled: true, removed: false } : group) });
+    ? { ...group, enabled: true, scope: 'video' } : group) });
   expect(restored.groups.find(group => group.id === 'tags')?.enabled).toBe(true);
+  expect((await getGroupCatalog()).groups.find(group => group.id === 'tags')?.scope).toBe('video');
 });
 
 it('rejects ambiguous names, duplicate addresses and changes to built-in sources', async () => {
@@ -71,8 +77,27 @@ it('rejects ambiguous names, duplicate addresses and changes to built-in sources
     await expect(saveGroupCatalog({ ...catalog, groups: [...catalog.groups, change] } as GroupCatalog)).rejects.toThrow();
   }
   await expect(saveGroupCatalog({ ...catalog, groups: catalog.groups.map(group => group.id === 'tags'
-    ? { ...group, scope: 'photo' } : group) })).rejects.toThrow();
+    ? { ...group, scope: 'invalid' } : group) } as GroupCatalog)).rejects.toThrow();
   expect((await getGroupCatalog()).revision).toBe(0);
+});
+
+it('rejects built-in renaming, removal, omission and identity changes', async () => {
+  const catalog = await getGroupCatalog();
+  for (const patch of [{ label: 'Topics' }, { removed: true }, { slug: 'topics' }, { source: 'custom' }]) {
+    await expect(saveGroupCatalog({ ...catalog, groups: catalog.groups.map(group => group.id === 'tags'
+      ? { ...group, ...patch } : group) } as GroupCatalog)).rejects.toThrow();
+  }
+  await expect(saveGroupCatalog({ ...catalog, groups: catalog.groups.filter(group => group.id !== 'tags') })).rejects.toThrow();
+});
+
+it('retains legacy renamed/removed built-ins without exposing or deleting their metadata', async () => {
+  const groups = BUILTIN_GROUPS.map(group => group.id === 'tags'
+    ? { ...group, label: 'Topics', removed: true } : group);
+  await mockQuery('UPDATE media_group_configuration SET groups=$1::jsonb', [JSON.stringify(groups)]);
+  const catalog = await getGroupCatalog();
+  expect(catalog.groups.find(group => group.id === 'tags')).toMatchObject({ label: 'Topics', removed: false, enabled: false });
+  await saveGroupCatalog(catalog);
+  expect((await getGroupCatalog()).groups.find(group => group.id === 'tags')?.label).toBe('Topics');
 });
 
 it('detects simultaneous configuration edits instead of losing an update', async () => {

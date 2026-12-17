@@ -3,15 +3,19 @@
 Open **Admin → Configuration → Groups** with configuration permission. The list
 includes all built-in/custom groups, including disabled and removed entries.
 
-- Rename, reorder, show/hide, remove and restore groups.
+- Reorder and show/hide built-in groups. Their names, sources and addresses are fixed, and they cannot be removed.
+- Rename, remove and restore custom groups.
+- Edit any group to enable photos, videos or both. Turning both off disables the group.
 - Add custom groups for photos, videos or both.
 - Use **Values** for manual groups. Custom values can be renamed or removed
   across the library; automatic groups retain their original metadata source.
 
-Removing a group preserves its media and assignments. Built-in names and URLs
-remain independent: changing a label preserves the source and existing links.
+Removing a custom group preserves its media and assignments. Legacy built-in
+labels are retained; previously removed built-ins become disabled permanent definitions.
 Custom addresses use `/group/{slug}/{value}` and survive label changes.
-Built-in visibility controls browsing rather than deleting editor metadata.
+Availability controls browsing, counts, pagination and editor fields. Hidden editor
+fields retain saved metadata when other fields are edited. Administrative value
+management retains access to all previously assigned values.
 
 Custom fields appear in media Details, including desktop upload drafts. Values
 survive registration and remain editable afterwards. Sidebar, search and mobile

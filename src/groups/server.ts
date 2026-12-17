@@ -31,7 +31,7 @@ export const ensureGroupConfiguration = () => ready ??= query(GROUP_CONFIGURATIO
   }).catch(error => { ready = undefined; throw error; });
 
 export const defaultGroupCatalog = (): GroupCatalog => {
-  const legacy = process.env.NEXT_PUBLIC_CATEGORY_VISIBILITY;
+  const legacy = process.env.NEXT_PUBLIC_CATEGORY_VISIBILITY?.trim() || undefined;
   const keys = legacy?.split(',').map(key => key.trim());
   const groups = BUILTIN_GROUPS.map(group => ({ ...group,
     enabled: keys && !['categories', 'studios', 'performers', 'content-types', 'favourites']
@@ -48,8 +48,14 @@ export async function getGroupCatalog(): Promise<GroupCatalog> {
   await ensureGroupConfiguration();
   const { rows } = await query('SELECT revision, groups FROM media_group_configuration WHERE id=TRUE');
   const row = rows[0];
+  if (!row.groups.length) return { ...defaultGroupCatalog(), revision: row.revision };
+  // Older releases allowed built-in removal. Retain its hidden state while
+  // restoring a permanent definition, so existing media and labels survive.
+  const stored = row.groups.map((group: GroupCatalog['groups'][number]) =>
+    BUILTIN_GROUPS.some(builtin => builtin.id === group.id) && group.removed
+      ? { ...group, removed: false, enabled: false } : group);
   return { revision: row.revision,
-    groups: row.groups.length ? validateGroupCatalog(row.groups, defaultGroupCatalog()) : defaultGroupCatalog().groups };
+    groups: validateGroupCatalog(stored, { revision: row.revision, groups: stored }) };
 }
 
 export const getGroupCatalogSafe = () => getGroupCatalog().catch(() => defaultGroupCatalog());

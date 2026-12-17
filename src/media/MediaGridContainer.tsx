@@ -15,6 +15,7 @@ import {
 import { GRID_SPACE_CLASSNAME } from '@/components';
 import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
+import { useGroupCatalog } from '@/groups/GroupProvider';
 
 function MediaGridScrollRestoration({ cacheKey, feedComplete, query, feedRef, shuffleSeed }: {
   cacheKey: string
@@ -57,6 +58,11 @@ export default function MediaGridContainer({
 } & ComponentProps<typeof MediaGrid>) {
   const hasMore = initialHasMore ?? count > photos.length;
   const feedRef = useRef<HTMLDivElement>(null);
+  const { revision } = useGroupCatalog();
+  const filtered = cacheKey === 'personal-favorites' ||
+    ['recent', 'year', 'camera', 'lens', 'album', 'tag', 'category', 'studio', 'performer',
+      'contentType', 'film', 'focal', 'group'].some(key => Boolean(categories[key as keyof typeof categories]));
+  const resolvedCacheKey = filtered ? `${cacheKey}:groups:${revision}` : cacheKey;
 
   return (
     <AppGrid
@@ -73,8 +79,8 @@ export default function MediaGridContainer({
         <div ref={feedRef} className={GRID_SPACE_CLASSNAME} data-shuffle-feed={shuffleSeed}>
           {hasMore
             ?
-            <MediaGridInfinite key={`${cacheKey}:${shuffleSeed ?? sortBy ?? ''}`} {...{
-              cacheKey,
+            <MediaGridInfinite key={`${resolvedCacheKey}:${shuffleSeed ?? sortBy ?? ''}`} {...{
+              cacheKey: resolvedCacheKey,
               initialPhotos: photos,
               initialOffset: photos.length,
               initialShuffleAfterId,
@@ -93,12 +99,12 @@ export default function MediaGridContainer({
               sortBy,
               query,
               ...categories,
-              navigationScope: `${cacheKey}:${shuffleSeed ?? sortBy ?? ''}`,
+              navigationScope: `${resolvedCacheKey}:${shuffleSeed ?? sortBy ?? ''}`,
               animate: categories.animate !== false,
             }} />}
         </div>
         <MediaGridScrollRestoration
-          cacheKey={cacheKey} feedComplete={!hasMore} query={query} feedRef={feedRef} shuffleSeed={shuffleSeed}
+          cacheKey={resolvedCacheKey} feedComplete={!hasMore} query={query} feedRef={feedRef} shuffleSeed={shuffleSeed}
         />
       </div>}
       contentSide={sidebar}

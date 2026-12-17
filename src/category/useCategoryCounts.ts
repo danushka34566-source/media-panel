@@ -5,14 +5,16 @@ import { useAppState } from '@/app/AppState';
 import { Album } from '@/album';
 import useSWR from 'swr';
 import { SWR_KEYS } from '@/swr';
+import { useGroupCatalog } from '@/groups/GroupProvider';
 const loadCategoryCounts = () => import('./actions')
   .then(({ getCountsForCategoriesCachedAction }) => getCountsForCategoriesCachedAction());
 
 export default function useCategoryCounts(needsCount: boolean) {
   const { hasLoadedWithAnimations } = useAppState();
+  const { revision } = useGroupCatalog();
   // Count labels share the same cache and fetch only when a link needs them.
   const { data: categoriesWithCounts } = useSWR(
-    needsCount && hasLoadedWithAnimations ? SWR_KEYS.GET_COUNTS_FOR_CATEGORIES : null,
+    needsCount && hasLoadedWithAnimations ? [SWR_KEYS.GET_COUNTS_FOR_CATEGORIES, revision] : null,
     loadCategoryCounts,
     { revalidateIfStale: false },
   );

@@ -59,7 +59,7 @@ export default function GroupSettings({ initialCatalog }: { initialCatalog?: Gro
       })}><Plus data-icon="inline-start" />Add group</Button>
       </div>
       <p className="text-sm text-muted-foreground max-w-lg">Choose the groups people can browse.
-        Rename and arrange built-in groups, or add your own for photos and videos.</p>
+        Arrange built-in groups, choose their media availability, or add your own.</p>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}
       {' '}<Button size="sm" variant="ghost" onClick={() => window.location.reload()}>Reload</Button></p>}
@@ -72,8 +72,7 @@ export default function GroupSettings({ initialCatalog }: { initialCatalog?: Gro
             <span className={`min-w-0 break-words ${group.removed ? 'text-muted-foreground line-through' : 'font-medium'}`}>{group.label}</span>
             <Badge variant="secondary">{group.removed ? 'Removed' : group.source === 'builtin' ? 'Built-in' : 'Custom'}</Badge>
           </div>
-          <span className="text-xs text-muted-foreground">{group.source === 'builtin'
-            ? `Source: ${group.id.replaceAll('-', ' ')}`
+          <span className="text-xs text-muted-foreground">{!group.enabled ? 'Disabled'
             : group.scope === 'both' ? 'Photos and videos' : group.scope === 'photo' ? 'Photos' : 'Videos'}</span>
         </div>
         {!group.removed && <Switch checked={group.enabled} disabled={pending}
@@ -90,18 +89,20 @@ export default function GroupSettings({ initialCatalog }: { initialCatalog?: Gro
               aria-label={`Move ${group.label} down`} onClick={() => move(index, 1)}><ArrowDown /></Button>
             <Button variant="ghost" size="icon-sm" disabled={pending}
               aria-label={`Edit ${group.label}`} onClick={() => setEditing({ ...group })}><Pencil /></Button>
-            <Button variant="ghost" size="icon-sm" disabled={pending}
-              aria-label={`Remove ${group.label}`} onClick={() => setRemoving(group)}><Trash2 /></Button>
+            {group.source === 'custom' && <Button variant="ghost" size="icon-sm" disabled={pending}
+              aria-label={`Remove ${group.label}`} onClick={() => setRemoving(group)}><Trash2 /></Button>}
           </>}
         </div>
       </li>)}
     </ul>
-    <p className="text-xs text-muted-foreground">Changes apply to browsing groups. Removing or hiding a group
-      preserves its media and assignments. Automatic groups still use their original metadata.</p>
+    <p className="text-xs text-muted-foreground">Built-in names and sources are fixed. Disabling a group or removing a custom group
+      preserves its media and assignments.</p>
     <Dialog open={Boolean(editing)} onOpenChange={open => { if (!open && !pending) { setEditing(undefined); } }}>
       <DialogContent><DialogHeader>
         <DialogTitle>{editing && catalog.groups.some(group => group.id === editing.id) ? 'Edit group' : 'Add a group'}</DialogTitle>
-        <DialogDescription>Give your group a clear name. Existing links keep their address when renamed.</DialogDescription>
+        <DialogDescription>{editing?.source === 'builtin'
+          ? 'Built-in names and sources are fixed. Choose where this group is available.'
+          : 'Give your group a clear name and choose where it is available. Existing links keep their address when renamed.'}</DialogDescription>
       </DialogHeader>
       {editing && <form onSubmit={event => {
         event.preventDefault();
@@ -113,17 +114,19 @@ export default function GroupSettings({ initialCatalog }: { initialCatalog?: Gro
       }} className="flex flex-col gap-5">
         <FieldGroup>
           <Field><FieldLabel htmlFor="group-name">Name</FieldLabel>
-            <Input id="group-name" value={editing.label} maxLength={50} required autoFocus disabled={pending}
+            <Input id="group-name" value={editing.label} maxLength={50} required autoFocus={editing.source === 'custom'} disabled={pending || editing.source === 'builtin'}
               onChange={event => setEditing({ ...editing, label: event.target.value })} /></Field>
-          {editing.source === 'custom' && <Field><FieldLabel htmlFor="group-scope">Available for</FieldLabel>
-              <ToggleGroup id="group-scope" variant="outline" size="sm" disabled={pending}
-                value={[editing.scope]} onValueChange={values => {
-                  if (values[0]) { setEditing({ ...editing, scope: values[0] as MediaGroup['scope'] }); }
+          <Field><FieldLabel htmlFor="group-scope">Available for</FieldLabel>
+              <ToggleGroup id="group-scope" variant="outline" size="sm" disabled={pending} multiple
+                value={editing.enabled ? editing.scope === 'both' ? ['photo', 'video'] : [editing.scope] : []} onValueChange={values => {
+                  setEditing({ ...editing, enabled: values.length > 0,
+                    scope: values.length === 2 ? 'both' : values[0] === 'photo' ? 'photo' : values[0] === 'video' ? 'video' : editing.scope });
                 }} aria-label="Available media types">
-                <ToggleGroupItem value="both">Both</ToggleGroupItem>
                 <ToggleGroupItem value="photo">Photos</ToggleGroupItem>
                 <ToggleGroupItem value="video">Videos</ToggleGroupItem>
-              </ToggleGroup></Field>}
+              </ToggleGroup>
+              <p className="text-xs text-muted-foreground">Enable either or both. Turning both off disables this group.</p>
+            </Field>
         </FieldGroup>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter><Button type="button" variant="outline" disabled={pending} onClick={() => setEditing(undefined)}>Cancel</Button>
