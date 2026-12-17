@@ -60,7 +60,7 @@ it('shows a form error and leaves verification disabled without a key', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Save access settings' }));
 
   const alert = await screen.findByRole('alert');
-  expect(alert.textContent).toContain('Set RESEND_API_KEY');
+  expect(alert.textContent).toContain('Configure email delivery in panel settings');
   expect(fetchMock).not.toHaveBeenCalled();
   expect(saveSiteAccessSettings).not.toHaveBeenCalled();
   expect(revalidatePath).not.toHaveBeenCalled();

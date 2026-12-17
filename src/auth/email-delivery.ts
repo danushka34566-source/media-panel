@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { runtimeConfiguration } from '@/configuration/runtime';
 
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 const RESEND_TEST_RECIPIENT = 'delivered@resend.dev';
@@ -11,12 +12,13 @@ type EmailMessage = {
   html?: string
 };
 
-const getResendConfiguration = () => ({
-  apiKey: process.env.RESEND_API_KEY?.trim(),
-  from: process.env.RESEND_FROM_EMAIL?.trim() ||
-    process.env.RESEND_FROM?.trim() ||
-    'Media Panel <onboarding@resend.dev>',
-});
+const getResendConfiguration = async () => {
+  const values = await runtimeConfiguration();
+  return {
+    apiKey: values.PANEL_EMAIL_ENABLED === '1' ? values.RESEND_API_KEY?.trim() : undefined,
+    from: values.RESEND_FROM_EMAIL?.trim() || 'Media Panel <onboarding@resend.dev>',
+  };
+};
 
 const postResendEmail = (
   apiKey: string,
@@ -34,7 +36,7 @@ const postResendEmail = (
 });
 
 export const sendAuthEmail = async (message: EmailMessage) => {
-  const { apiKey, from } = getResendConfiguration();
+  const { apiKey, from } = await getResendConfiguration();
   if (!apiKey) { throw new Error('Email verification is not configured'); }
   const response = await postResendEmail(
     apiKey, from, {
@@ -47,9 +49,9 @@ export const sendAuthEmail = async (message: EmailMessage) => {
 };
 
 export const getLoginVerificationEmailError = async () => {
-  const { apiKey, from } = getResendConfiguration();
+  const { apiKey, from } = await getResendConfiguration();
   if (!apiKey) {
-    return 'Set RESEND_API_KEY before enabling sign-in verification.';
+    return 'Configure email delivery in panel settings before enabling sign-in verification.';
   }
 
   const sender = (from.match(/<([^<>]+)>$/)?.[1] ?? from).trim();

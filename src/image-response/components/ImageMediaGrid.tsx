@@ -3,6 +3,7 @@
 import { Media, getMediaPosterUrl, isVideoMedia } from '@/media';
 import { NextImageSize } from '@/platforms/next-image';
 import { IS_PREVIEW } from '@/app/config';
+import { privateRuntimeSettings } from '@/configuration/private-runtime';
 import {
   doAllMediaHaveOptimizedFiles,
   getOptimizedMediaUrl,
@@ -84,6 +85,7 @@ export default async function ImageMediaGrid({
         imageUrl: photo.url,
         size: nextImageWidth,
         addBypassSecret: IS_PREVIEW,
+        bypassSecret: IS_PREVIEW ? (await privateRuntimeSettings()).VERCEL_AUTOMATION_BYPASS_SECRET : undefined,
         compatibilityMode: !doOptimizedFilesExist,
       }),
     };

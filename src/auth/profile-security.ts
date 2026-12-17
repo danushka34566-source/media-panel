@@ -48,6 +48,7 @@ import {
   type SecurityMethod,
 } from './profile-types';
 import { isGoogleAuthConfigured } from './config';
+import { runtimeConfiguration } from '@/configuration/runtime';
 
 type RP = { origin: string; rpId: string; name: string };
 type Grant = { hash: string; pending: string | null; verified: boolean };
@@ -177,19 +178,20 @@ async function fingerprint(
   );
   return digest(JSON.stringify([row, keys.rows]));
 }
-const delivery = () => ({
-  emailAvailable: Boolean(process.env.RESEND_API_KEY?.trim()),
-  smsAvailable: Boolean(
-    (process.env.TEXTLK_API_TOKEN || process.env.TEXT_LK_API_TOKEN)?.trim(),
-  ),
-});
+const delivery = async () => {
+  const settings = await runtimeConfiguration();
+  return {
+    emailAvailable: settings.PANEL_EMAIL_ENABLED === '1' && Boolean(settings.RESEND_API_KEY?.trim()),
+    smsAvailable: settings.PANEL_SMS_ENABLED === '1' && Boolean(settings.TEXTLK_API_TOKEN?.trim()),
+  };
+};
 export async function profileSecurityState(
   user: AppUser,
   rp: RP,
   client?: Pick<PoolClient, 'query'>,
 ): Promise<ProfileSecurityState> {
   const passkeys = await getUserPasskeys(user.id, client),
-    providers = delivery();
+    providers = await delivery();
   const methods: SecurityMethod[] = [];
   if (passkeys.some((key) => key.rpId === rp.rpId)) methods.push('passkey');
   if (user.totpEnabled && user.totpSecret) methods.push('authenticator');
@@ -492,7 +494,7 @@ export async function checkRemainingFactors(
   if (
     remove === 'passkey' &&
     !user.hasPassword &&
-    !(user.googleLinked && isGoogleAuthConfigured()) &&
+    !(user.googleLinked && await isGoogleAuthConfigured()) &&
     !otherKeys
   )
     error(
@@ -664,9 +666,9 @@ export async function changeProfileSecurity(
             );
           if (intent === 'email' && (await findUserByEmail(target, client)))
             error('This email address is already in use.', 409);
-          if (intent === 'email' && !delivery().emailAvailable)
+          if (intent === 'email' && !(await delivery()).emailAvailable)
             error('Email verification is not enabled on this panel.');
-          if (intent === 'mobile' && !delivery().smsAvailable)
+          if (intent === 'mobile' && !(await delivery()).smsAvailable)
             error('SMS verification is not enabled on this panel.');
           const otp = code();
           try {

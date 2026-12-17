@@ -1,9 +1,10 @@
 {
   "name": "media-panel",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "node --env-file-if-exists=.env.dev node_modules/next/dist/bin/next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start",
+    "config:migrate": "node configuration/migrate.cjs",
     "upload:folder": "python tools/media-panel-folder-uploader/upload_folder.py",
     "lint": "eslint .",
     "test": "jest --watch --transformIgnorePatterns 'node_modules/(?!my-library-dir)/'",

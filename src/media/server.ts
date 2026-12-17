@@ -5,6 +5,7 @@ import {
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 import { mapWithConcurrency } from '@/utility/concurrency';
+import { fetchWithBypass } from '@/platforms/vercel';
 import { getStorageUrlsForMedia } from './storage';
 
 import {
@@ -248,7 +249,7 @@ const blurImage = async (image: ArrayBuffer) =>
 
 
 export const blurImageFromUrl = async (url: string) => 
-  fetch(decodeURIComponent(url))
+  fetchWithBypass(decodeURIComponent(url))
     .then(res => res.arrayBuffer())
     .then(buffer => blurImage(buffer))
     .catch(e => {

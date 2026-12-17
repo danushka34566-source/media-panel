@@ -3,7 +3,7 @@ import {
   POSTGRES_PROVIDER,
   POSTGRES_SSL_ENABLED,
 } from '@/app/config';
-import { removeParamsFromUrl } from '@/utility/url';
+import { databaseOptions } from '../../configuration/bootstrap.cjs';
 import { Pool, type PoolClient, type PoolConfig, type QueryResultRow } from 'pg';
 import { installSupabaseTableSecuritySql } from
   '../../workers/backend-orchestrator/src/supabase-table-security.mjs';
@@ -23,20 +23,11 @@ const poolOptions: PoolConfig = {
   ...(usesSupabaseTransactionPool && {
     idleTimeoutMillis: SUPABASE_TRANSACTION_POOL_IDLE_MS,
   }),
-  ...ACTIVE_POSTGRES_URL && {
-    connectionString: removeParamsFromUrl(
-      ACTIVE_POSTGRES_URL,
-      ['sslmode'],
-    ),
-  },
-  // Supabase transaction poolers can present a certificate chain that Node's
-  // bundled CA store cannot validate. Keep the connection encrypted while
-  // accepting that provider-specific chain. Neon continues to use strict TLS.
-  ...POSTGRES_SSL_ENABLED && {
-    ssl: POSTGRES_PROVIDER === 'supabase'
-      ? { rejectUnauthorized: false }
-      : true,
-  },
+  ...ACTIVE_POSTGRES_URL && (() => {
+    const { connectionString, ssl } = databaseOptions({ ...process.env,
+      DATABASE_URL: ACTIVE_POSTGRES_URL, DISABLE_POSTGRES_SSL: POSTGRES_SSL_ENABLED ? '0' : '1' });
+    return { connectionString, ssl };
+  })(),
 };
 
 const createPool = () => {

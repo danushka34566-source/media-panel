@@ -135,8 +135,8 @@ function describeJob(job: Job) {
   };
 }
 
-function storageForJob(job: Job) {
-  const active = desktopUploadStorage();
+async function storageForJob(job: Job) {
+  const active = await desktopUploadStorage();
   if (!active || active !== job.storage) {
     throw new UploadError(409, 'storage_changed', 'The panel storage configuration changed.');
   }
@@ -152,7 +152,7 @@ async function getJob(client: Pick<PoolClient, 'query'>, owner: string, id: stri
 }
 
 export async function createJob(owner: string, input: Input) {
-  const storage = desktopUploadStorage();
+  const storage = await desktopUploadStorage();
   if (!storage) throw new UploadError(409, 'storage_unavailable', 'Desktop upload is unavailable.');
   await schema();
   return withPostgresTransaction(async client => {
@@ -195,7 +195,7 @@ export async function signPart(owner: string, id: string, { asset: name, number,
   const transfer = await withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
     if (job.status !== 'pending') throw new UploadError(409, 'upload_closed', 'This upload is closed.');
-    const storage = storageForJob(job);
+    const storage = await storageForJob(job);
     const asset = describeAsset(job);
     const multipart = asset.size > MULTIPART_THRESHOLD;
     const count = multipart ? Math.ceil(asset.size / PART_SIZE) : 1;
@@ -235,7 +235,7 @@ export async function completeJob(owner: string, id: string, input: Registration
     if (job.status !== 'pending') throw new UploadError(409, 'upload_closed', 'This upload is closed.');
     const asset = describeAsset(job);
     const result = await finalizeAsset(
-      storageForJob(job), asset, job.multipart.source, orderedParts(asset, input.source),
+      await storageForJob(job), asset, job.multipart.source, orderedParts(asset, input.source),
     );
     if (result?.size !== asset.size || !result.url) {
       throw new UploadError(409, 'missing_asset', 'Storage has not confirmed the complete file.');
@@ -258,7 +258,7 @@ export async function registerJob(owner: string, id: string, deviceId?: string) 
     if (job.status !== 'uploaded' || !job.object_url) {
       throw new UploadError(409, 'upload_not_complete', 'Complete the upload before registration.');
     }
-    storageForJob(job);
+    await storageForJob(job);
     const permission = await client.query(`
       SELECT id FROM auth_users WHERE id=$1 AND status='active' AND role IN ('admin','superadmin') FOR SHARE
     `, [owner]);
@@ -416,7 +416,7 @@ export async function cancelJob(owner: string, id: string) {
 }
 
 export async function cleanExpiredUploads() {
-  const storage = desktopUploadStorage();
+  const storage = await desktopUploadStorage();
   if (!storage) return;
   await schema();
   await query(`
@@ -438,9 +438,9 @@ export async function cleanExpiredUploads() {
   });
 }
 
-export function scheduleUploadCleanup() {
+export async function scheduleUploadCleanup() {
   const runtime = globalThis as typeof globalThis & { nileframeUploadsCleanup?: boolean };
-  if (runtime.nileframeUploadsCleanup || !desktopUploadStorage()) return;
+  if (runtime.nileframeUploadsCleanup || !await desktopUploadStorage()) return;
   runtime.nileframeUploadsCleanup = true;
   async function run() {
     try { await cleanExpiredUploads(); }

@@ -86,7 +86,7 @@ export default function StaticOptimizationForm({
         state.error ? 'text-red-600' : 'text-dim',
       )}>
         {state.error || (state.saved
-          ? 'Static optimization settings saved.'
+          ? 'Saved. Rebuild and redeploy to apply the selected generation settings.'
           : `${enabledCount} of ${OPTIONS.length} options enabled`)}
       </span>
       <button

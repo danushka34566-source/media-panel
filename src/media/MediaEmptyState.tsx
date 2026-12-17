@@ -1,7 +1,7 @@
 import Container from '@/components/Container';
 import AppGrid from '@/components/AppGrid';
 import {
-  IS_APP_READY,
+  HAS_DATABASE,
 } from '@/app/config';
 import AuthHeading from '@/auth/AuthHeading';
 import { revalidatePath } from 'next/cache';
@@ -12,16 +12,19 @@ import { getAppText } from '@/i18n/state/server';
 import { auth } from '@/auth/server';
 import { isVerifiedSession } from '@/auth/session';
 import { hasCapability } from '@/auth/permissions';
+import { storageAvailability } from '@/configuration/private-runtime';
 
 export default async function MediaEmptyState() {
   const [appText, session] = await Promise.all([getAppText(), auth()]);
+  const storage = await storageAvailability();
+  const isAppReady = HAS_DATABASE && (storage.drive || storage.r2);
   const canManageConfiguration = isVerifiedSession(session) && hasCapability(
     session?.user?.role,
     'manage-configuration',
   );
   // Only an administrator opening an incomplete installation needs the
   // configuration diagnostics and their processing/storage dependencies.
-  const AdminAppConfiguration = !IS_APP_READY && canManageConfiguration
+  const AdminAppConfiguration = !isAppReady && canManageConfiguration
     ? (await import('@/admin/config/AdminAppConfiguration')).default
     : undefined;
 
@@ -33,7 +36,7 @@ export default async function MediaEmptyState() {
           className="min-h-[20rem] sm:min-h-[30rem] px-8"
           padding="loose"
         >
-          <AuthHeading brand title={!IS_APP_READY
+          <AuthHeading brand title={!isAppReady
               ? appText.onboarding.setupIncomplete
               : appText.onboarding.setupComplete} />
           {AdminAppConfiguration

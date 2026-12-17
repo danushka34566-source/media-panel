@@ -105,8 +105,8 @@ import { publicProfile } from './profile-types';
 import { RegistrationApprovalPendingError } from './registration-policy';
 import { signInErrorPath } from './sign-in-errors';
 
-const requireGoogleAuth = () => {
-  if (!isGoogleAuthConfigured()) {
+const requireGoogleAuth = async () => {
+  if (!await isGoogleAuthConfigured()) {
     throw new Error('Google sign-in is not configured');
   }
 };
@@ -289,7 +289,7 @@ export const setupSuperAdminAction = async (
     await signIn('credentials', {
       email,
       password,
-      redirectTo: PATH_ADMIN,
+      redirectTo: '/admin/configuration/setup',
     });
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
@@ -552,7 +552,7 @@ export const confirmPasswordResetAction = async (
 };
 
 export const signInWithGoogleAction = async (formData: FormData) => {
-  requireGoogleAuth();
+  await requireGoogleAuth();
   const callbackUrl = getAuthCallbackPath(
     formValue(formData, KEY_CALLBACK_URL),
   ) ?? PATH_ROOT;
@@ -561,12 +561,12 @@ export const signInWithGoogleAction = async (formData: FormData) => {
 };
 
 export const setupWithGoogleAction = async (_prev: string | undefined, formData: FormData) => {
-  requireGoogleAuth();
+  await requireGoogleAuth();
   if (await hasSuperAdmin()) { redirect(PATH_SIGN_IN); }
   if (!await verifyPanelSetupCode(formValue(formData, 'setupCode'))) { return 'Check the setup code and try again'; }
   await beginGoogleSuperAdminSetup();
   try {
-    await signIn('google', { redirectTo: PATH_ROOT }, { prompt: 'select_account' });
+    await signIn('google', { redirectTo: '/admin/configuration/setup' }, { prompt: 'select_account' });
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
     await clearGoogleSuperAdminSetup();
@@ -577,7 +577,7 @@ export const setupWithGoogleAction = async (_prev: string | undefined, formData:
 export const linkGoogleAccountAction = async (formData?: FormData) => {
   const user = await getCurrentUser();
   if (!user?.emailVerified) { throw new Error('Verify your email address first'); }
-  requireGoogleAuth();
+  await requireGoogleAuth();
   const proof=String(formData?.get('securityProof') ?? '');
   if(!proof)throw new Error('Open Profile and verify your identity before connecting Google.');
   const { passkeyBinding, passkeyConfiguration } = await import('./passkey-http');

@@ -6,8 +6,9 @@ let mockIsReady = true;
 const mockLoadDiagnostics = jest.fn();
 
 jest.mock('../src/app/config', () => ({
-  get IS_APP_READY() { return mockIsReady; },
+  HAS_DATABASE: true,
 }));
+jest.mock('../src/configuration/private-runtime', () => ({ storageAvailability: async () => ({ drive: mockIsReady, r2: false }) }));
 jest.mock('../src/auth/server', () => ({ auth: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 jest.mock('../src/i18n/state/server', () => ({ getAppText: jest.fn() }));

@@ -3,6 +3,7 @@ import { ImageResponse } from 'next/og';
 import { JSX } from 'react';
 import { IS_PREVIEW } from '@/app/config';
 import { getOptimizedMediaUrl } from '@/media/storage';
+import { privateRuntimeSettings } from '@/configuration/private-runtime';
 
 const isNextImageReadyBasedOnMedia = async (
   photos: Media[],
@@ -12,6 +13,7 @@ const isNextImageReadyBasedOnMedia = async (
     imageUrl: getMediaThumbnailUrl(photos[0]),
     size: 640,
     addBypassSecret: IS_PREVIEW,
+    bypassSecret: IS_PREVIEW ? (await privateRuntimeSettings()).VERCEL_AUTOMATION_BYPASS_SECRET : undefined,
   }))
     .then(response => response.ok)
     .catch(() => false);

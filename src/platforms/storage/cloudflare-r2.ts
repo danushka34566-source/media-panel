@@ -10,6 +10,7 @@ import {
 import { StorageListResponse, generateStorageId } from '.';
 import { removeUrlProtocol } from '@/utility/url';
 import { formatBytes } from '@/utility/number';
+import { privateRuntimeSettings } from '@/configuration/private-runtime';
 
 const CLOUDFLARE_R2_BUCKET =
   process.env.NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET ?? '';
@@ -17,10 +18,6 @@ const CLOUDFLARE_R2_ACCOUNT_ID =
   process.env.NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID ?? '';
 const CLOUDFLARE_R2_PUBLIC_DOMAIN =
   removeUrlProtocol(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN) ?? '';
-const CLOUDFLARE_R2_ACCESS_KEY =
-  process.env.CLOUDFLARE_R2_ACCESS_KEY ?? '';
-const CLOUDFLARE_R2_SECRET_ACCESS_KEY =
-  process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY ?? '';
 const CLOUDFLARE_R2_ENDPOINT = CLOUDFLARE_R2_ACCOUNT_ID
   ? `https://${CLOUDFLARE_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
   : undefined;
@@ -36,9 +33,10 @@ export const CLOUDFLARE_R2_BASE_URL_PRIVATE =
 export const cloudflareR2Client = (options?: { requestChecksumCalculation: 'WHEN_REQUIRED' }) => new S3Client({
   region: 'auto',
   endpoint: CLOUDFLARE_R2_ENDPOINT,
-  credentials: {
-    accessKeyId: CLOUDFLARE_R2_ACCESS_KEY,
-    secretAccessKey: CLOUDFLARE_R2_SECRET_ACCESS_KEY,
+  credentials: async () => {
+    const values = await privateRuntimeSettings();
+    return { accessKeyId: values.CLOUDFLARE_R2_ACCESS_KEY ?? '',
+      secretAccessKey: values.CLOUDFLARE_R2_SECRET_ACCESS_KEY ?? '' };
   },
   ...options,
 });

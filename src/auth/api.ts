@@ -1,11 +1,8 @@
 import { auth } from './server';
 import { hasCapability, type AuthCapability } from './permissions';
 import { isVerifiedSession } from './session';
-
-const AUTOMATION_SHARED_SECRET =
-  process.env.AUTOMATION_API_SECRET ??
-  process.env.CLOUDFLARE_WORKER_SHARED_SECRET ??
-  '';
+import { runtimeConfiguration } from '@/configuration/runtime';
+import { timingSafeEqual } from 'node:crypto';
 
 const getBearerToken = (authorization?: string | null) => {
   if (!authorization) { return undefined; }
@@ -26,7 +23,9 @@ export const isAutomationApiAuthorized = async (
 ) => {
   if (await isSessionAuthorized(capability)) { return true; }
 
-  if (!AUTOMATION_SHARED_SECRET) { return false; }
+  const secret = (await runtimeConfiguration()).AUTOMATION_API_SECRET;
+  if (!secret) { return false; }
   const bearerToken = getBearerToken(request.headers.get('authorization'));
-  return bearerToken === AUTOMATION_SHARED_SECRET;
+  return Boolean(bearerToken && Buffer.byteLength(bearerToken) === Buffer.byteLength(secret) &&
+    timingSafeEqual(Buffer.from(bearerToken), Buffer.from(secret)));
 };

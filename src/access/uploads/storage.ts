@@ -3,7 +3,8 @@ import {
   DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { CURRENT_STORAGE, HAS_CLOUDFLARE_R2_STORAGE, HAS_DRIVE_STORAGE } from '@/app/config';
+import { CURRENT_STORAGE } from '@/app/config';
+import { storageAvailability } from '@/configuration/private-runtime';
 import { cloudflareR2Client, CLOUDFLARE_R2_BASE_URL_PUBLIC } from '@/platforms/storage/cloudflare-r2';
 import {
   driveCreatePresignedUpload, driveDelete, driveFinalizeUpload, driveKeyFromUrl,
@@ -18,9 +19,10 @@ const bucket = () => process.env.NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET ?? '';
 const r2 = cloudflareR2Client;
 const urlTtl = 15 * 60;
 
-export function desktopUploadStorage(): UploadStorage | undefined {
-  if (CURRENT_STORAGE === 'drive' && HAS_DRIVE_STORAGE) return 'drive';
-  if (CURRENT_STORAGE === 'cloudflare-r2' && HAS_CLOUDFLARE_R2_STORAGE &&
+export async function desktopUploadStorage(): Promise<UploadStorage | undefined> {
+  const storage = await storageAvailability();
+  if (CURRENT_STORAGE === 'drive' && storage.drive) return 'drive';
+  if (CURRENT_STORAGE === 'cloudflare-r2' && storage.r2 &&
       CLOUDFLARE_R2_BASE_URL_PUBLIC) return 'cloudflare-r2';
 }
 

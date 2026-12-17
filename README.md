@@ -51,9 +51,9 @@ added as your library grows.
 
 - [Requirements](#requirements)
 - [Local setup](#local-setup)
-- [Main environment variables](#main-required-environment-variables)
+- [Managed configuration](#managed-configuration)
 - [Database and storage](#database-setup-neon-or-supabase)
-- [Admin configuration](#admin-panel-configuration-map)
+- [Configuration behavior](docs/database-configuration.md)
 - [Media lifecycle](#media-lifecycle-and-worker-states)
 - [Uploading and video processing](#uploading-media)
 - [Worker deployment](#deploying-the-cloudflare-registration-worker)
@@ -120,375 +120,76 @@ and on a private installation. Their text describes the self-hosted service;
 operators should review it for their identity, contact details, providers and
 local requirements before publishing an installation.
 
-Never commit `.env`. Use different long random values for `AUTH_SECRET`, the
-orchestrator secret, the processor secret, and automation secrets.
+The only required panel environment value is `DATABASE_URL`. The first build
+imports existing application environment settings into protected PostgreSQL
+configuration, retains the current authentication secret, or creates one securely.
+After owner verification, `/admin/configuration/setup` provides the configuration
+flow. The same fields remain editable under **Admin ? Configuration**.
 
 ### Run the panel with Docker
 
-Configure `.env` using the settings below. For the image build, create an
-optional `.env.docker` containing the `NEXT_PUBLIC_*` settings you need and
-`DRIVE_STORAGE_BASE_URL` if you use Drive. Next.js embeds these values in the
-build. Keep database URLs, API keys, and other credentials in `.env` for runtime.
+Supply the database URL as a BuildKit secret for the build and as an environment
+value at runtime. Builds need database connectivity because browser and image
+configuration are compiled from the database.
 
 ```bash
-docker build -t media-panel .
-docker run --rm --env-file .env -p 3000:3000 media-panel
+docker build --secret id=DATABASE_URL,env=DATABASE_URL -t media-panel .
+docker run --rm -e DATABASE_URL -p 3000:3000 media-panel
 ```
 
-The container serves the panel on port 3000. Rebuild the image when you change
-`.env.docker`. Deploy the registration Worker and any backend processors
-separately if your setup uses them.
+Alternatively, a local ignored `.env.docker` file may contain the database URL for
+an existing build pipeline. Keep it out of source control and container runtime
+layers. Do not pass credentials as Docker build arguments. Runtime configuration
+is read from the database; build-dependent changes show **Rebuild & redeploy
+required** until a matching build is running.
 
-The Docker build defaults to one Next.js worker and one static page at a time.
-Set the `MEDIA_PANEL_BUILD_WORKERS` build argument to change this concurrency.
-To set a V8 heap limit for the build, pass
-`--build-arg NODE_OPTIONS=--max-old-space-size=768`. In Coolify, set
-`NODE_OPTIONS` as a build-only variable. The heap limit applies per Node.js
-process. A build can hit that limit and fail while the host still has spare
-memory, and native compiler allocations count separately.
+### Transition an existing installation
 
-For Coolify Railpack, set `MEDIA_PANEL_BUILD_WORKERS=1` as a build-only variable.
-Add the build-only `NODE_OPTIONS` value if the Node.js heap also needs a limit.
-Railpack generates its own build plan, so the Dockerfile defaults only apply
-to the Dockerfile build strategy.
-
-For a deployment server that becomes unresponsive during builds, configure a
-[Coolify build server](https://coolify.io/docs/core/infrastructure/servers/build-servers)
-or deploy a [prebuilt image](https://coolify.io/docs/applications/deployments/docker-image)
-from a registry. This moves compilation off the server that runs the site.
-
-### Main required environment variables
-
-For the panel itself, start with these values:
-
-```env
-NEXT_PUBLIC_DOMAIN=https://your-panel.example.com
-AUTH_SECRET=generate-a-long-random-secret
-POSTGRES_URL=postgresql://user:password@host/database?sslmode=require
+```bash
+pnpm config:migrate --env-file .env.production --dry-run
+pnpm config:migrate --env-file .env.production
+pnpm config:migrate --env-file .env.dev --dry-run
+pnpm config:migrate --env-file .env.dev
 ```
 
-Configure exactly one complete storage provider. Drive takes priority when its
-four main values are present:
+Migration is additive and idempotent. It imports configuration without changing
+accounts, media, roles or existing integration tables. Existing database values
+win on later runs, including intentionally cleared credentials. Output contains
+only a target fingerprint and verification metadata, never credentials. Keep the
+old environment securely until migration and the new deployment are verified.
 
-```env
-DRIVE_STORAGE_BASE_URL=https://your-drive.example.com/storage
-DRIVE_STORAGE_API_KEY=your-drive-project-api-key
-NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID=your-drive-project-id
-NEXT_PUBLIC_DRIVE_STORAGE_BUCKET=your-bucket
-```
-
-If using Cloudflare R2 instead, leave the Drive values unset and configure:
-
-```env
-CLOUDFLARE_R2_ACCESS_KEY=your-r2-access-key
-CLOUDFLARE_R2_SECRET_ACCESS_KEY=your-r2-secret-key
-NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID=your-cloudflare-account-id
-NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET=your-bucket
-NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN=https://your-public-r2-domain.example.com
-```
-
-The registration Worker additionally needs these values available to its
-deployment bootstrap and panel connection:
-
-```env
-MEDIA_PANEL_BASE_URL=https://your-panel.example.com
-BACKEND_ORCHESTRATOR_BASE_URL=https://your-orchestrator.workers.dev
-BACKEND_ORCHESTRATOR_SHARED_SECRET=another-long-random-secret
-```
-
-The optional video processor needs:
-
-```env
-BACKEND_PROCESSOR_SHARED_SECRET=a-separate-long-random-secret
-```
-
-### Environment files and their variables
-
-These are the variables currently present in the checked-out environment
-files. Values are intentionally omitted from the README.
-
-#### Root `.env` - Media Panel
-
-```env
-# Main panel, authentication, and database
-NEXT_PUBLIC_DOMAIN=
-NEXT_PUBLIC_META_TITLE=
-AUTH_SECRET=
-POSTGRES_URL=
-
-# Drive storage used by the current panel setup
-DRIVE_STORAGE_BASE_URL=
-DRIVE_STORAGE_API_KEY=
-NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID=
-NEXT_PUBLIC_DRIVE_STORAGE_BUCKET=
-
-# Worker connection and automation
-BACKEND_ORCHESTRATOR_BASE_URL=
-BACKEND_ORCHESTRATOR_SHARED_SECRET=
-BACKEND_PROCESSOR_SHARED_SECRET=
-AUTOMATION_API_SECRET=
-
-# Current media/performance options
-NEXT_PUBLIC_UNIQUE_MEDIA_NAMES=
-NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA=
-NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_CATEGORIES=
-
-# Optional services currently configured in this file
-AUTH_GOOGLE_ID=
-AUTH_GOOGLE_SECRET=
-RESEND_API_KEY=
-RESEND_FROM_EMAIL=
-
-# Optional SMS verification; Text.lk is the current gateway integration
-TEXTLK_API_TOKEN=
-TEXTLK_SENDER_ID=
-```
-
-For a new setup, the main required root values are `NEXT_PUBLIC_DOMAIN`,
-`AUTH_SECRET`, `POSTGRES_URL`, and one complete storage provider. The Worker
-variables are needed when registration is enabled. Google login and Resend are
-optional. Text.lk is the current SMS gateway used by the built-in SMS
-verification flow:
-
-```env
-TEXTLK_API_TOKEN=your-textlk-api-token
-TEXTLK_SENDER_ID=your-sender-id
-```
-
-SMS is optional; email verification remains available without it. If you
-prefer another SMS provider, replace the provider request in
-`src/auth/users.ts` and adjust the corresponding environment variable names,
-request format, sender configuration, and error handling for that provider.
-
-#### `workers/backend-orchestrator/.env`
-
-```env
-MEDIA_PANEL_BASE_URL=
-BACKEND_ORCHESTRATOR_SHARED_SECRET=
-```
-
-These are used by the panel-assisted Wrangler deployment. Production Worker
-runtime secrets are supplied by the panel deployment configuration.
-
-#### `workers/backend-processor/.env`
-
-This file is not currently present in the checkout. Create it from
-[`workers/backend-processor/.env.example`](workers/backend-processor/.env.example):
-
-```env
-BACKEND_ORCHESTRATOR_BASE_URL=
-BACKEND_PROCESSOR_SHARED_SECRET=
-```
-
-The remaining supported defaults are documented in [`.env.example`](.env.example).
-Do not copy unrelated or legacy values into a deployment without checking the
-current Admin Configuration page and source.
-
-### First-run order
-
-1. Create PostgreSQL and a storage provider.
-2. Create `.env` from `.env.example` and set only the required values for the
-   provider you selected.
-3. Start the panel and finish `/setup` to create the first super-admin.
-4. Open **Admin -> Configuration** and complete **Storage**, **Authentication**,
-   and **Processing**. The panel creates its required application tables on
-   demand; do not manually invent a schema for a fresh installation.
-5. Upload one small test image and confirm it appears in the library before
-   uploading a larger folder.
-6. Deploy the Backend Orchestrator and confirm `/health`, `/status`, and the
-   Admin **Processing** page.
-7. Start the optional Backend Processor only after registration is healthy and
-   video processing is enabled for the features you need.
-
-The first test should cover the complete lifecycle: upload, registration,
-library display, playback, metadata editing, and deletion. Keep the original
-test file until the deletion queue reports completion.
-
-### What creates the database schema
-
-The panel and orchestrator use idempotent `CREATE TABLE IF NOT EXISTS` setup
-for their own runtime tables. The core media, album, authentication, subtitle,
-processing-configuration, application-configuration, upload-registration,
-registration-status, activity-log, scan-lease, registered-file-map, and
-deletion-queue tables are created or upgraded when the corresponding feature is
-used. Older installations can run migrations automatically when a known schema
-error is detected.
-
-This is not a substitute for backups or a migration review. Do not delete
-tables to fix an application error, and do not run destructive SQL against a
-production database without a verified backup.
+`pnpm dev` reads an optional `.env.dev`; standard Next.js environment files also
+work. Use a different database URL for development and production. The legacy
+`POSTGRES_URL` alias remains supported during transition. See
+[configuration behavior and migration](docs/database-configuration.md).
 
 ## Database setup: Neon or Supabase
 
-The panel accepts one normal PostgreSQL connection URI in `POSTGRES_URL`.
+Use the provider's PostgreSQL URL as `DATABASE_URL`. Existing Neon and Supabase
+connections retain their provider defaults for compatibility. Put an explicit
+`sslmode=verify-full` in the URL to validate TLS certificates, or `sslmode=disable`
+for a local connection. No separate SSL environment variable is required.
+Use the owner connection role so the panel can install its schema and table
+security. Configuration tables enable row-level security and revoke public,
+anonymous and authenticated Data API access.
 
-### Neon
+## Managed configuration
 
-Use the Neon pooled or direct URI. SSL is enabled automatically; no extra
-flag is required:
+**Admin ? Configuration** contains site identity, URLs, language, Drive/R2,
+Google, Resend, Text.lk SMS, upload options, display, sharing, analytics and
+advanced options. Separate sections retain access/registration approval,
+processing setup and advanced controls, static optimization, library groups and
+the dashboard connection. Only a verified super-admin can change configuration.
 
-```env
-POSTGRES_URL=postgresql://user:password@ep-example-pooler.region.aws.neon.tech/dbname?sslmode=require
-```
+Provider credentials, email/SMS availability and automation keys apply at runtime.
+Settings embedded in browser bundles, locale imports, image domains/quality,
+server-rendered display configuration and static generation require the normal
+build/redeployment. The panel lists the pending settings and compares them with
+the running build snapshot. Saving settings never claims to deploy a new build.
 
-### Supabase
-
-Use the Supabase transaction-pooler URI (normally port `6543`). Supabase
-compatibility mode disables the client-side TLS layer automatically:
-
-```env
-POSTGRES_URL=postgresql://postgres.project-ref:password@aws-0-region.pooler.supabase.com:6543/postgres
-```
-
-`DISABLE_POSTGRES_SSL` is optional. Leave it unset for provider-aware behavior:
-Supabase disables TLS for pooler compatibility and Neon keeps strict TLS. Set
-it to `1` or `0` only when an explicit override is needed; an explicit value
-wins over automatic detection and is passed to the Worker deployment config.
-
-The panel passes the URI and resolved SSL mode to the orchestrator's generated
-Worker secrets. The SSL flag can remain unset in the panel environment. Do not
-expose `POSTGRES_URL` to the browser.
-
-Use the standard Supabase `postgres` connection role shown above. On the
-first database connection, the panel installs the table security rules
-automatically. The orchestrator also checks before its first table setup so
-its tables are secured if it runs first. The setup secures existing
-Media Panel tables and installs a database trigger that enables row-level
-security and removes public Data API grants on new Media Panel tables in the
-same transaction that creates them. Subsequent deployments check the existing
-trigger without repeating the update. No SQL Editor steps are required.
-
-## Environment variables
-
-`.env.example` is the source-of-truth template. Empty values are optional unless
-the related feature is enabled.
-
-### Panel and database
-
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_DOMAIN` | Canonical panel URL, including `https://`. |
-| `NEXT_PUBLIC_DOMAIN_SHARE` | Optional share/public URL override. |
-| `NEXT_PUBLIC_LOCALE` | Default locale. |
-| `NEXT_PUBLIC_META_TITLE`, `NEXT_PUBLIC_META_DESCRIPTION` | Site metadata. |
-| `NEXT_PUBLIC_NAV_TITLE`, `NEXT_PUBLIC_NAV_CAPTION`, `NEXT_PUBLIC_PAGE_ABOUT` | Navigation/about copy. |
-| `AUTH_SECRET` | Auth.js session/signing secret. |
-| `POSTGRES_URL` | Neon or Supabase PostgreSQL URI. |
-| `DISABLE_POSTGRES_SSL` | Optional `1`/`0` override; otherwise provider-aware automatically. |
-
-### Storage and uploads
-
-| Variable | Purpose |
-| --- | --- |
-| `DRIVE_STORAGE_BASE_URL` | Drive gateway base URL. |
-| `DRIVE_STORAGE_API_KEY` | Drive project API key. |
-| `NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID` | Drive project identifier. |
-| `NEXT_PUBLIC_DRIVE_STORAGE_BUCKET` | Drive bucket name. |
-| `NEXT_PUBLIC_DRIVE_MULTIPART_THRESHOLD_BYTES` | Client multipart threshold. |
-| `NEXT_PUBLIC_DRIVE_MULTIPART_PART_SIZE_BYTES` | Client multipart part size. |
-| `NEXT_PUBLIC_DRIVE_MULTIPART_CONCURRENCY` | Upload part concurrency. |
-| `NEXT_PUBLIC_DRIVE_MULTIPART_PART_URL_LOOKAHEAD` | Multipart URL prefetch window. |
-| `CLOUDFLARE_R2_ACCESS_KEY`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY` | R2 S3 credentials for the panel. |
-| `NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID` | R2 account ID. |
-| `NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET` | R2 bucket name. |
-| `NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN` | R2 delivery/public domain. |
-
-Drive is selected only when its complete configuration is present. Otherwise
-the panel falls back to R2. Configure bucket CORS for the panel origin, `PUT`,
-and the `ETag` response header when using browser multipart uploads.
-
-### Orchestrator and processor
-
-The panel's **Admin → Configuration → Processing** section is the preferred
-place for the Worker URL, panel key, processor key, queue limits, and recovery
-settings. Those values are stored in the database and are used by the panel
-and deployment bootstrap. Environment variables below remain supported as a
-first-install fallback.
-
-| Variable | Purpose |
-| --- | --- |
-| `BACKEND_ORCHESTRATOR_BASE_URL` | Deployed registration Worker URL. |
-| `BACKEND_ORCHESTRATOR_SHARED_SECRET` | Panel-to-orchestrator authentication. |
-| `BACKEND_PROCESSOR_SHARED_SECRET` | Processor-to-orchestrator authentication. |
-| `MEDIA_PANEL_BASE_URL` | Panel URL used by Worker deployment bootstrap. |
-| `AUTOMATION_API_SECRET` | Server-side automation/revalidation secret. |
-| `DRIVE_STORAGE_PROJECT_ID`, `DRIVE_STORAGE_BUCKET` | Worker-side Drive settings. |
-| `R2_PUBLIC_BASE_URL`, `R2_ACCOUNT_ID`, `R2_BUCKET` | Worker-side R2 settings. |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Worker-side R2 S3 credentials. |
-| `UNIQUE_MEDIA_NAMES` | Use generated unique media object names; enabled by default. Set `0` to disable. |
-| `REGISTER_BATCH_SIZE` | Files attempted per registration pass; default `1`. Existing database settings override this deployment default. |
-| `MAX_REGISTER_PASSES` | Registration passes per scheduled run; default `1`. Existing database settings override this deployment default. |
-| `STALE_PROCESSING_MINUTES`, `STALE_REGISTRATION_MINUTES` | Lease recovery ages. |
-| `REGISTRATION_HISTORY_DAYS` | Completed/error status retention. |
-| `BACKEND_PROCESSOR_POLL_INTERVAL_MS` | Processor polling interval. |
-| `BACKEND_PROCESSOR_IDLE_INTERVAL_MS` | Processor idle delay. |
-| `BACKEND_PROCESSOR_HEARTBEAT_INTERVAL_MS` | Processor lease heartbeat. |
-| `BACKEND_PROCESSOR_CLAIM_LIMIT` | Processor jobs claimed per cycle. |
-
-The registration worker uses a bounded FIFO slice on every scheduled run.
-Waiting for one Drive copy does not block later files in the same slice, and
-thousands of files remain resumable across scheduled runs without opening an
-unbounded number of database connections.
-
-### Authentication and notifications
-
-| Variable | Purpose |
-| --- | --- |
-| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google OAuth credentials. |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Email verification and password reset. |
-| `TEXTLK_API_TOKEN`, `TEXTLK_SENDER_ID` | Current Text.lk SMS gateway for optional SMS verification and 2FA. |
-
-Google's callback URL is `https://YOUR_DOMAIN/api/auth/callback/google`.
-
-### Media, sorting, display, and diagnostics
-
-In **Admin → Configuration → Performance**, use the four **Static
-optimization** switches to choose which public artifacts are generated during
-the next production build: media pages, media social images, category pages,
-and category social images. Disabled types are generated on first visit and
-served through the normal revalidation/cache paths. The setting is stored in
-the project database, so no environment-variable edit is required. The
-matching `NEXT_PUBLIC_STATICALLY_*` variables remain supported as defaults for
-existing deployments until an administrator saves the panel settings.
-
-Only the variables shown in the verified tables above and the relevant section
-of [`.env.example`](.env.example) should be configured. The example file also
-contains optional and compatibility switches for features that are not enabled
-in every deployment; an unused variable does not activate a feature by itself.
-The Admin Configuration page is the source of truth for settings that have a
-panel toggle. Do not copy an arbitrary variable from an old deployment or a
-search result without checking that the current source reads it.
-
-Legacy aliases remain supported for existing deployments:
-`NEXTAUTH_SECRET`, `CLOUDFLARE_WORKER_SHARED_SECRET`, `RESEND_FROM`,
-`NEXT_PUBLIC_SITE_DOMAIN`,
-`NEXT_PUBLIC_SITE_DESCRIPTION`, `NEXT_PUBLIC_SITE_TITLE`,
-`NEXT_PUBLIC_SITE_ABOUT`, `NEXT_PUBLIC_STATICALLY_OPTIMIZE_PAGES`,
-`NEXT_PUBLIC_STATICALLY_OPTIMIZE_OG_IMAGES`, and
-`NEXT_PUBLIC_HIDE_SOCIAL`.
-
-## Admin panel configuration map
-
-The configuration page is grouped by the setting's ownership:
-
-| Section | What it controls |
-| --- | --- |
-| Storage | Drive/R2 selection, bucket and delivery behavior. |
-| Processing | Orchestrator connection, processor connection, queue limits, retries, leases, and recovery. |
-| Authentication | Site access, OAuth, email verification, and role behavior. |
-| Content | Media metadata, upload behavior, and content defaults. |
-| Performance | Static page and social-image generation switches stored in the database. |
-| Groups | Built-in/custom group names, order, visibility, scope, and value management. |
-| Categories | Public category visibility and category behavior. |
-| Sorting | Default sort order and the sort control. |
-| Display / Grid / Design | EXIF, grid homepage, theme, and visual preferences. |
-| Settings | Downloads, feeds, and social settings. |
-| Scripts & Analytics | Optional page scripts and analytics settings. |
-| Internal | Debug-only controls; keep disabled in production. |
-
-Panel-managed settings are persisted in PostgreSQL and normally take priority
-over environment defaults after the first save. A setting that is shown as a
-panel switch should not be documented as an env-var-only action.
+Worker hosts remain separate services: use their generated deployment settings
+or existing worker setup instructions. The panel itself only requires its database
+URL; it does not require operators to maintain duplicate provider environment values.
 
 ## Media lifecycle and worker states
 

@@ -3,37 +3,38 @@ import { safelyQuery } from '@/db/query';
 import { query } from '@/platforms/postgres';
 import { unstable_cache } from 'next/cache';
 import { mapWithConcurrency } from '@/utility/concurrency';
+import { runtimeConfiguration } from '@/configuration/runtime';
 import {
   createUploadRegistrationHintsTable,
   clearUploadRegistrationHintForUrl,
   ensureUploadRegistrationHintsColumnTypes,
 } from './upload-hints';
 
-const STALE_REGISTRATION_MINUTES = (() => {
+const staleRegistrationMinutes = async () => {
   const parsed = Number.parseInt(
-    process.env.STALE_REGISTRATION_MINUTES || '',
+    (await runtimeConfiguration()).STALE_REGISTRATION_MINUTES || '',
     10,
   );
   if (!Number.isFinite(parsed)) {
     return 15;
   }
   return Math.min(Math.max(parsed, 1), 24 * 60);
-})();
+};
 
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Previous registration attempt stalled; queued for retry';
 const COPY_PENDING_CHECK_LIMIT = 15;
 
-const REGISTRATION_HISTORY_DAYS = (() => {
+const registrationHistoryDays = async () => {
   const parsed = Number.parseInt(
-    process.env.REGISTRATION_HISTORY_DAYS || '',
+    (await runtimeConfiguration()).REGISTRATION_HISTORY_DAYS || '',
     10,
   );
   if (!Number.isFinite(parsed)) {
     return 14;
   }
   return Math.min(Math.max(parsed, 1), 365);
-})();
+};
 
 const createWorkerRegistrationStatusTable = () => query(`
   CREATE TABLE IF NOT EXISTS worker_registration_status (
@@ -117,14 +118,14 @@ const clearStaleWorkerRegistrationStatuses = async () => {
         AND COALESCE(copy_check_count, 0) < $2
       )
       AND updated_at < now() - ($1 || ' minutes')::interval
-  `, [String(STALE_REGISTRATION_MINUTES), COPY_PENDING_CHECK_LIMIT]);
+  `, [String(await staleRegistrationMinutes()), COPY_PENDING_CHECK_LIMIT]);
 };
 
-const clearCompletedWorkerRegistrationStatuses = () => query(`
+const clearCompletedWorkerRegistrationStatuses = async () => query(`
   DELETE FROM worker_registration_status
   WHERE status IN ('registered', 'error')
     AND updated_at < now() - ($1 || ' days')::interval
-`, [String(REGISTRATION_HISTORY_DAYS)]);
+`, [String(await registrationHistoryDays())]);
 
 const clearResolvedWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status s

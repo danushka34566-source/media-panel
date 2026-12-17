@@ -1,6 +1,5 @@
 import {
   CURRENT_STORAGE,
-  HAS_CLOUDFLARE_R2_STORAGE,
 } from '@/app/config';
 import { generateMediaNanoid, generateNanoid } from '@/utility/nanoid';
 import {
@@ -33,6 +32,7 @@ import { mapWithConcurrency } from '@/utility/concurrency';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 import type { OnUploadProgressCallback } from './types';
 import { getFileNamePartsFromStorageUrl } from './file-name';
+import { storageAvailability } from '@/configuration/private-runtime';
 
 export { getFileNamePartsFromStorageUrl } from './file-name';
 
@@ -124,7 +124,7 @@ export const baseUrlForStorage = (type: StorageType) => {
   }
 };
 
-const listStorageForType = (
+const listStorageForType = async (
   type: StorageType,
   prefix: string,
   limit?: number,
@@ -133,12 +133,12 @@ const listStorageForType = (
   let list: Promise<StorageListResponse>;
   switch (type) {
     case 'cloudflare-r2':
-      list = HAS_CLOUDFLARE_R2_STORAGE
+      list = (await storageAvailability()).r2
         ? cloudflareR2List(prefix)
         : Promise.resolve([]);
       break;
     case 'drive':
-      list = isDriveStorageConfigured()
+      list = await isDriveStorageConfigured()
         ? driveList(prefix, limit)
         : Promise.resolve([]);
       break;

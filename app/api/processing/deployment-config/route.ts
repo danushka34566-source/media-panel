@@ -5,6 +5,7 @@ import {
 } from '@/app/config';
 import { getProcessingSettingsSafe } from '@/processing/settings';
 import { getProcessingConnectionSettingsSafe } from '@/processing/connection-settings';
+import { runtimeConfiguration } from '@/configuration/runtime';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
   }
 
   const settings = await getProcessingSettingsSafe();
+  const values = await runtimeConfiguration();
   const panelBaseUrl = publicUrl(process.env.NEXT_PUBLIC_DOMAIN) ||
     request.nextUrl.origin;
   const config: Record<string, string | undefined> = {
@@ -42,7 +44,7 @@ export async function POST(request: NextRequest) {
     BACKEND_ORCHESTRATOR_SHARED_SECRET: connection.orchestratorSharedSecret,
     BACKEND_PROCESSOR_SHARED_SECRET: connection.processorSharedSecret,
     DRIVE_STORAGE_BASE_URL: value(process.env.DRIVE_STORAGE_BASE_URL),
-    DRIVE_STORAGE_API_KEY: value(process.env.DRIVE_STORAGE_API_KEY),
+    DRIVE_STORAGE_API_KEY: value(values.DRIVE_STORAGE_API_KEY),
     DRIVE_STORAGE_PROJECT_ID: value(
       process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID,
     ),
@@ -56,9 +58,9 @@ export async function POST(request: NextRequest) {
       process.env.NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID,
     ),
     R2_BUCKET: value(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET),
-    R2_ACCESS_KEY_ID: value(process.env.CLOUDFLARE_R2_ACCESS_KEY),
+    R2_ACCESS_KEY_ID: value(values.CLOUDFLARE_R2_ACCESS_KEY),
     R2_SECRET_ACCESS_KEY: value(
-      process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY,
+      values.CLOUDFLARE_R2_SECRET_ACCESS_KEY,
     ),
     UNIQUE_MEDIA_NAMES: process.env.NEXT_PUBLIC_UNIQUE_MEDIA_NAMES === '0'
       ? '0'

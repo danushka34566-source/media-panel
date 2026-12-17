@@ -1329,9 +1329,10 @@ export const sendSmsVerificationCode = async ({
   code: string
   purpose: SmsVerificationPurpose
 }) => {
-  const token = process.env.TEXTLK_API_TOKEN || process.env.TEXT_LK_API_TOKEN;
-  const senderId = process.env.TEXTLK_SENDER_ID ||
-    process.env.TEXT_LK_SENDER_ID ||
+  const { runtimeConfiguration } = await import('@/configuration/runtime');
+  const values = await runtimeConfiguration();
+  const token = values.PANEL_SMS_ENABLED === '1' ? values.TEXTLK_API_TOKEN : undefined;
+  const senderId = values.TEXTLK_SENDER_ID ||
     'MediaPanel';
   const codeHash = hashSmsCode(userId, mobileNumber, purpose, code);
   try {

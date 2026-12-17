@@ -1,6 +1,7 @@
 import { formatBytes } from '@/utility/number';
 import type { OnUploadProgressCallback } from './types';
 import { PATH_API_PRESIGNED_URL, PATH_API_STORAGE_MULTIPART } from '@/app/path';
+import { privateRuntimeSettings } from '@/configuration/private-runtime';
 
 const DRIVE_LIST_TIMEOUT_MS = 2500;
 const DRIVE_UPLOAD_REQUEST_TIMEOUT_MS = 30000;
@@ -41,7 +42,6 @@ const DRIVE_UPLOAD_REQUEST_RETRIES = 2;
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
 const DRIVE_BUCKET = process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET || '';
-const DRIVE_API_KEY = process.env.DRIVE_STORAGE_API_KEY || '';
 const DRIVE_OBJECT_BASE_URL = DRIVE_BASE_URL && DRIVE_BUCKET
   ? `${DRIVE_BASE_URL}/${encodeURIComponent(DRIVE_BUCKET)}`
   : '';
@@ -57,8 +57,9 @@ const DRIVE_API_BASE_URL = (() => {
 export const DRIVE_STORAGE_BASE_URL = DRIVE_BASE_URL || undefined;
 export const DRIVE_STORAGE_OBJECT_BASE_URL = DRIVE_OBJECT_BASE_URL || undefined;
 
-export const isDriveStorageConfigured = () =>
-  Boolean(DRIVE_BASE_URL && DRIVE_API_BASE_URL && DRIVE_OBJECT_BASE_URL && DRIVE_PROJECT_ID && DRIVE_BUCKET && DRIVE_API_KEY);
+export const isDriveStorageConfigured = async () =>
+  Boolean(DRIVE_BASE_URL && DRIVE_API_BASE_URL && DRIVE_OBJECT_BASE_URL && DRIVE_PROJECT_ID && DRIVE_BUCKET &&
+    (await privateRuntimeSettings()).DRIVE_STORAGE_API_KEY);
 
 const fetchWithTimeout = async (
   input: string,
@@ -93,8 +94,8 @@ const readDriveError = async (response: Response, fallback: string) => {
   return data.error || fallback;
 };
 
-const headers = () => ({
-  Authorization: `Bearer ${DRIVE_API_KEY}`,
+const headers = async () => ({
+  Authorization: `Bearer ${(await privateRuntimeSettings()).DRIVE_STORAGE_API_KEY ?? ''}`,
   'X-Drive-Project': DRIVE_PROJECT_ID,
   'X-Drive-Bucket': DRIVE_BUCKET,
 });
@@ -144,7 +145,7 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
   let response: Response | undefined;
   for (let attempt = 0; attempt <= DRIVE_UPLOAD_REQUEST_RETRIES; attempt += 1) {
     response = await fetchWithTimeout(endpoint, {
-      headers: headers(),
+      headers: await headers(),
       cache: 'no-store',
     }, DRIVE_UPLOAD_REQUEST_TIMEOUT_MS);
     if (response.ok || response.status < 500 || attempt === DRIVE_UPLOAD_REQUEST_RETRIES) {
@@ -184,7 +185,7 @@ export const driveCreatePresignedDownload = async (
   }
   const response = await fetchWithTimeout(
     `${DRIVE_API_BASE_URL}/api/v1/files/download?${search.toString()}`,
-    { headers: headers(), cache: 'no-store' },
+    { headers: await headers(), cache: 'no-store' },
     DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
   );
   if (!response.ok) {
@@ -202,7 +203,7 @@ export const driveFinalizeUpload = async (key: string) => {
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/finalize`, {
     method: 'POST',
     headers: {
-      ...headers(),
+      ...await headers(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ projectId: DRIVE_PROJECT_ID, bucket: DRIVE_BUCKET, key }),
@@ -219,7 +220,7 @@ export const driveObjectExists = async (key: string) => {
     `${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
     {
       method: 'HEAD',
-      headers: headers(),
+      headers: await headers(),
       cache: 'no-store',
     },
     DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
@@ -732,7 +733,7 @@ export const driveList = async (prefix: string, limit = 1000) => {
     limit: String(limit),
   });
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`, {
-    headers: headers(),
+    headers: await headers(),
     cache: 'no-store',
   }, DRIVE_LIST_TIMEOUT_MS);
   if (!response.ok) {
@@ -766,7 +767,7 @@ export const driveListAll = async (prefix = '') => {
     });
     const response = await fetchWithTimeout(
       `${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`,
-      { headers: headers(), cache: 'no-store' },
+      { headers: await headers(), cache: 'no-store' },
       DRIVE_LIST_TIMEOUT_MS,
     );
     if (!response.ok) {
@@ -815,7 +816,7 @@ export const driveListPage = async (
   });
   const response = await fetchWithTimeout(
     `${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`,
-    { headers: headers(), cache: 'no-store' },
+    { headers: await headers(), cache: 'no-store' },
     DRIVE_LIST_TIMEOUT_MS,
   );
   if (!response.ok) {
@@ -847,7 +848,7 @@ export const drivePut = async (file: Buffer, fileName: string) => {
     {
       method: 'PUT',
       headers: {
-        ...headers(),
+        ...await headers(),
         'Content-Type': 'application/octet-stream',
       },
       body: bytes,
@@ -863,7 +864,7 @@ export const driveDelete = async (url: string) => {
   const key = driveKeyFromUrl(url);
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'DELETE',
-    headers: headers(),
+    headers: await headers(),
   }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
     throw new Error(await readDriveError(response, 'Unable to delete Drive object.'));
@@ -874,7 +875,7 @@ export const driveCopy = async (originUrl: string, destinationFileName: string) 
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/copy`, {
     method: 'POST',
     headers: {
-      ...headers(),
+      ...await headers(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -895,7 +896,7 @@ export const driveMove = async (originUrl: string, destinationFileName: string) 
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/move`, {
     method: 'POST',
     headers: {
-      ...headers(),
+      ...await headers(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -915,7 +916,7 @@ export const driveMove = async (originUrl: string, destinationFileName: string) 
 export const driveServerMultipart = async (body: Record<string, unknown>) => {
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/multipart`, {
     method: 'POST',
-    headers: { ...headers(), 'Content-Type': 'application/json' },
+    headers: { ...await headers(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...body, projectId: DRIVE_PROJECT_ID, bucket: DRIVE_BUCKET }),
     cache: 'no-store',
   }, DRIVE_MUTATION_TIMEOUT_MS);

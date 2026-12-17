@@ -25,7 +25,7 @@ export default async function ProfilePage({ searchParams }: {
   const query = await searchParams;
   return <ProfileClient
       user={user}
-      googleSignInEnabled={isGoogleAuthConfigured()}
+      googleSignInEnabled={await isGoogleAuthConfigured()}
       googleLinkUnmatched={query.googleLink === 'unmatched'}
       connectedPanels={Boolean(config)}
       accountLinked={query.nileframe === 'linked'}

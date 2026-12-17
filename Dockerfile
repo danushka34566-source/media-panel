@@ -14,8 +14,9 @@ COPY . .
 
 ARG MEDIA_PANEL_BUILD_WORKERS=1
 ARG NODE_OPTIONS
-# Next.js reads public settings from .env.production while building.
+# Bootstrap reads build settings from PostgreSQL using the mounted URL.
 RUN --mount=type=cache,id=media-panel-pnpm-v10,target=/var/cache/pnpm \
+    --mount=type=secret,id=DATABASE_URL,env=DATABASE_URL \
     if [ -f .env.docker ]; then cp .env.docker .env.production; fi \
     && pnpm build \
     && pnpm prune --prod \
@@ -31,6 +32,7 @@ ENV NODE_ENV=production \
     PORT=3000
 
 COPY --from=build /app/package.json /app/next.config.ts /app/tsconfig.json ./
+COPY --from=build /app/configuration ./configuration
 COPY --from=build /app/src/utility/url.ts ./src/utility/url.ts
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/public ./public

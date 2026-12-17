@@ -56,7 +56,7 @@ export default async function SignInPage({ searchParams }: {
     <AuthPageShell className="auth-entry-page">
       {accessNotice && <p role="status" className="text-sm">{accessNotice}</p>}
       <SignInForm
-        googleSignInEnabled={isGoogleAuthConfigured()}
+        googleSignInEnabled={await isGoogleAuthConfigured()}
         newRegistrationsEnabled={
           siteAccessSettings.newRegistrationsEnabled
         }

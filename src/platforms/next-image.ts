@@ -2,7 +2,6 @@ import {
   BASE_URL,
   IMAGE_QUALITY,
   VERCEL_BYPASS_KEY,
-  VERCEL_BYPASS_SECRET,
 } from '@/app/config';
 
 // Explicity defined next.config.js `imageSizes`
@@ -20,12 +19,14 @@ export const getNextImageUrlForRequest = ({
   quality = IMAGE_QUALITY,
   baseUrl = BASE_URL,
   addBypassSecret,
+  bypassSecret,
 }: {
   imageUrl: string
   size: NextImageSize
   quality?: number
   baseUrl?: string
   addBypassSecret?: boolean
+  bypassSecret?: string
 }) => {
   const url = new URL(`${baseUrl}/_next/image`);
 
@@ -33,8 +34,8 @@ export const getNextImageUrlForRequest = ({
   url.searchParams.append('w', size.toString());
   url.searchParams.append('q', quality.toString());
 
-  if (addBypassSecret && VERCEL_BYPASS_SECRET) {
-    url.searchParams.append(VERCEL_BYPASS_KEY, VERCEL_BYPASS_SECRET);
+  if (addBypassSecret && bypassSecret) {
+    url.searchParams.append(VERCEL_BYPASS_KEY, bypassSecret);
   }
 
   return url.toString();

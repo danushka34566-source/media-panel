@@ -171,15 +171,17 @@ const openPageAccess = {
   },
 } as const;
 const destination = '/admin/media?page=2';
-const routeAuthorization = (
-  jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig
-).callbacks!.authorized!;
-const googleCallback = (
-  jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig
-).callbacks!.signIn!;
+const getAuthConfiguration = async () => {
+  const factory = jest.mocked(NextAuth).mock.calls[0][0];
+  return typeof factory === 'function' ? await factory(undefined) : factory;
+};
+const routeAuthorization: NonNullable<NonNullable<NextAuthConfig['callbacks']>['authorized']> =
+  async args => (await getAuthConfiguration()).callbacks!.authorized!(args);
+const googleCallback: NonNullable<NonNullable<NextAuthConfig['callbacks']>['signIn']> =
+  async args => (await getAuthConfiguration()).callbacks!.signIn!(args);
 
 it('does not let a direct credentials callback impersonate a verified passkey sign-in', async () => {
-  const providers = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).providers;
+  const providers = (await getAuthConfiguration()).providers;
   const passkey = providers.find(provider => typeof provider === 'object' && provider.id === 'passkey') as unknown as {
     authorize: (credentials: {proof:string},request:Request) => Promise<unknown>
   };
@@ -281,7 +283,7 @@ it('loads a sort separately when the older session row lacks its preference fiel
 });
 
 it.each([false, true])('refreshes session preferences with verification pending: %s', async pending => {
-  const { jwt, session } = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig)
+  const { jwt, session } = (await getAuthConfiguration())
     .callbacks!;
   const loginVerificationNonce = pending ? 'test-nonce' : undefined;
   const mediaDisplayPreferences = { wideGridEnabled: true, videoPreviewMode: 'all' as const };
@@ -486,7 +488,7 @@ it('checks registered passkeys only after a valid password requires verification
 });
 
 it.each([false, true])('checks the password once while Auth.js still verifies a supplied second factor: %s', async twoFactorEnabled => {
-  const provider = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig)
+  const provider = (await getAuthConfiguration())
     .providers[0];
   if (!('authorize' in provider) || typeof provider.authorize !== 'function') {
     throw new Error('Expected a credentials provider');
@@ -732,7 +734,7 @@ it('routes closed Google registrations to the shared sign-in design', async () =
     profile: { email: 'new@example.test', email_verified: true, sub: 'new-google' },
   })).resolves.toBe('/sign-in/error?error=RegistrationDisabled');
   expect(upsertGoogleUser).not.toHaveBeenCalled();
-  expect((jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).pages?.error).toBe('/sign-in/error');
+  expect((await getAuthConfiguration()).pages?.error).toBe('/sign-in/error');
 });
 
 it('does not establish a Google session for a new or existing pending registration', async () => {
@@ -749,7 +751,7 @@ it('does not establish a Google session for a new or existing pending registrati
 });
 
 it('does not start a second login challenge after a verified Google connection',async()=>{
-  const jwt=(jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).callbacks!.jwt!;
+  const jwt=(await getAuthConfiguration()).callbacks!.jwt!;
   const account={id:'account',email:profileEmail,name:'Account',role:'user',status:'active'} as const;
   jest.mocked(getGoogleAccountLink).mockResolvedValue({userId:'account',email:profileEmail,expires:Date.now()+60000});
   jest.mocked(upsertGoogleUser).mockResolvedValueOnce({...account,twoFactorEnabled:true,loginVerificationNonce:'verified:earlier-login'} as AppUser);
@@ -762,7 +764,7 @@ it('does not start a second login challenge after a verified Google connection',
 it.each(['test-nonce', 'newer-nonce', undefined])(
   'validates the persisted Google challenge against the current session state (%s)',
   async storedNonce => {
-    const jwt = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).callbacks!.jwt!;
+    const jwt = (await getAuthConfiguration()).callbacks!.jwt!;
     const account = { id: 'account', email: profileEmail, name: 'Account',
       role: 'user', status: 'active' } as const;
     const loginVerificationNonce = storedNonce === undefined ? undefined : 'test-nonce';

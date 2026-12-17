@@ -3,11 +3,10 @@ import { isSessionAuthorized } from '@/auth/api';
 import { isUploadPathnameValid } from '@/media/storage';
 import {
   CURRENT_STORAGE,
-  HAS_DRIVE_STORAGE,
-  HAS_CLOUDFLARE_R2_STORAGE,
 } from '@/app/config';
 import { driveCreatePresignedUpload, driveFinalizeUpload } from '@/platforms/storage/drive-gateway';
 import { baseUrlForStorage } from '@/platforms/storage';
+import { storageAvailability } from '@/configuration/private-runtime';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   cloudflareR2Client,
@@ -17,10 +16,11 @@ import {
 const PRESIGNED_URL_TTL_SECONDS = 60 * 60 * 4;
 export const runtime = 'nodejs';
 
-const createSignedUrlForKey = (key: string) => {
+const createSignedUrlForKey = async (key: string) => {
+  const storage = await storageAvailability();
   switch (CURRENT_STORAGE) {
     case 'cloudflare-r2':
-      if (!HAS_CLOUDFLARE_R2_STORAGE) {
+      if (!storage.r2) {
         throw new Error('Cloudflare R2 storage is not configured');
       }
       return getSignedUrl(
@@ -29,7 +29,7 @@ const createSignedUrlForKey = (key: string) => {
         { expiresIn: PRESIGNED_URL_TTL_SECONDS },
       );
     case 'drive':
-      if (!HAS_DRIVE_STORAGE) {
+      if (!storage.drive) {
         throw new Error('Drive storage is not configured');
       }
       return driveCreatePresignedUpload(key).then(data => data.url);

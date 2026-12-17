@@ -155,9 +155,9 @@ export const PAGE_ABOUT =
 
 // STORAGE: DATABASE
 export const HAS_DATABASE =
-  Boolean(process.env.POSTGRES_URL);
+  Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL);
 export type PostgresProvider = 'neon' | 'supabase';
-const primaryPostgresUrl = process.env.POSTGRES_URL?.trim() || '';
+const primaryPostgresUrl = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim() || '';
 const isSupabasePostgresUrl = (value: string) => {
   try {
     const hostname = new URL(value).hostname;
@@ -177,8 +177,11 @@ export const ACTIVE_POSTGRES_URL = primaryPostgresUrl;
 // TLS enabled unless the operator explicitly sets it to 1.
 const POSTGRES_SSL_OVERRIDE =
   process.env.DISABLE_POSTGRES_SSL?.trim();
+const POSTGRES_URL_SSL_MODE = (() => {
+  try { return new URL(primaryPostgresUrl).searchParams.get('sslmode'); } catch { return null; }
+})();
 export const POSTGRES_SSL_DISABLED =
-  POSTGRES_SSL_OVERRIDE === '1'
+  POSTGRES_URL_SSL_MODE ? POSTGRES_URL_SSL_MODE === 'disable' : POSTGRES_SSL_OVERRIDE === '1'
     ? true
     : POSTGRES_SSL_OVERRIDE === '0'
       ? false
@@ -190,6 +193,7 @@ export const POSTGRES_SSL_MODE = POSTGRES_SSL_OVERRIDE === '0' ||
 // STORAGE: Cloudflare R2
 // Includes separate check for client-side usage, i.e., url construction
 export const HAS_CLOUDFLARE_R2_STORAGE_CLIENT =
+  process.env.NEXT_PUBLIC_R2_ENABLED !== '0' &&
   Boolean(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET) &&
   Boolean(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID) &&
   Boolean(process.env.NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN);
@@ -199,6 +203,7 @@ export const HAS_CLOUDFLARE_R2_STORAGE =
   Boolean(process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY);
 
 export const HAS_DRIVE_STORAGE_CLIENT =
+  process.env.NEXT_PUBLIC_DRIVE_ENABLED !== '0' &&
   Boolean(process.env.DRIVE_STORAGE_BASE_URL) &&
   Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID) &&
   Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET);
@@ -212,7 +217,7 @@ export const HAS_MULTIPLE_STORAGE_PROVIDERS = [
 ].filter(Boolean).length > 1;
 
 export const CURRENT_STORAGE: StorageType =
-  HAS_DRIVE_STORAGE
+  HAS_DRIVE_STORAGE_CLIENT
     ? 'drive'
     : 'cloudflare-r2';
 
@@ -352,8 +357,8 @@ export const SITE_FEEDS_ENABLED =
 export const PAGE_SCRIPT_URLS = process.env.PAGE_SCRIPT_URLS
   ? process.env.PAGE_SCRIPT_URLS
     .split(',')
-    .map(url => url.trim().toLocaleLowerCase())
-    .filter(url => url.startsWith('https://'))
+    .map(url => url.trim())
+    .filter(url => /^https:\/\//i.test(url))
   : [];
 
 // INTERNAL

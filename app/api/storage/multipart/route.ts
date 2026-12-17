@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CURRENT_STORAGE } from '@/app/config';
 import { isSessionAuthorized } from '@/auth/api';
+import { runtimeConfiguration } from '@/configuration/runtime';
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_API_BASE_URL = (() => {
@@ -16,8 +17,8 @@ const DRIVE_API_BASE_URL = (() => {
 
 export const runtime = 'nodejs';
 
-const driveHeaders = () => ({
-  Authorization: `Bearer ${process.env.DRIVE_STORAGE_API_KEY || ''}`,
+const driveHeaders = async () => ({
+  Authorization: `Bearer ${(await runtimeConfiguration()).DRIVE_STORAGE_API_KEY || ''}`,
   'X-Drive-Project': process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '',
   'X-Drive-Bucket': process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET || '',
   'Content-Type': 'application/json',
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
   try {
     const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/multipart`, {
       method: 'POST',
-      headers: driveHeaders(),
+      headers: await driveHeaders(),
       body,
       cache: 'no-store',
     });

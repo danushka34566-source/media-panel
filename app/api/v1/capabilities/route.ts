@@ -8,7 +8,7 @@ export function GET(request: Request) {
   return desktopRequest(async () => {
     const user = await desktopUser(request, false);
     const storage = hasCapability(user.role, 'upload')
-      ? desktopUploadStorage() : undefined;
+      ? await desktopUploadStorage() : undefined;
     return desktopResponse({
       protocol: 1,
       installationId: (await getAccessConfig())?.installationId,

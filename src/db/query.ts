@@ -13,12 +13,13 @@ const isMissingAlbumTableError = (e: any) =>
 const isMissingAlbumMediaTableError = (e: any) =>
   /relation "album_media" does not exist/i.test(e.message);
 
-const createAllTables = async () => {
+let creatingTables: Promise<void> | undefined;
+const createAllTables = () => creatingTables ??= (async () => {
   console.log('Creating all tables ...');
   await createMediaTable();
   await createAlbumsTable();
   await createAlbumMediaTable();
-};
+})().finally(() => { creatingTables = undefined; });
 
 // Safe wrapper intended for most queries with JIT migration/table creation
 // Catches up to 3 migrations in older installations
@@ -63,6 +64,9 @@ export const safelyQuery = async <T>(
       }
     }
 
+    // A successful retry already recovered the query. Do not fall through to
+    // the error logger and rethrow its original, now-resolved schema error.
+    if (!migrationError) { return result!; }
     if (migrationError && (
       isMissingMediaTableError(migrationError) ||
       isMissingAlbumTableError(migrationError) ||

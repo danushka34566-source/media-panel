@@ -38,7 +38,7 @@ export default async function SignUpPage({ searchParams }: {
   }
   return (
     <AuthPageShell className="auth-entry-page">
-      <SignUpForm googleSignInEnabled={isGoogleAuthConfigured()} />
+      <SignUpForm googleSignInEnabled={await isGoogleAuthConfigured()} />
       <AuthHomeLink siteVisibility={pageAccess.siteAccess.siteVisibility} />
     </AuthPageShell>
   );
