@@ -12,10 +12,11 @@ Remote worker services keep their own generated deployment bindings.
    protected configuration row and generates a private authentication secret.
 2. Visit `/setup`. Create the first owner and verify the runtime-log setup code.
    This public route closes once a super-admin exists.
-3. The verified owner continues at `/admin/configuration/setup`. Configure the
-   panel URL, storage, optional sign-in/delivery services and browsing defaults.
-   Review access/registration, processing, static generation, groups and the
-   dashboard connection in the sections below the configuration flow.
+3. The verified owner continues to the configuration checklist at
+   `/admin/configuration` (`/admin/configuration/setup` redirects there).
+   Use each row's Edit or Manage button to open its settings in a dialog.
+   The original section order and sidebar also cover processing, access,
+   static generation, groups and the dashboard connection.
 4. Finish configuration with a panel URL and a complete storage connection.
    Optional providers can stay disabled. Rebuild/redeploy if indicated.
 

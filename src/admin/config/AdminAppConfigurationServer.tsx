@@ -8,14 +8,16 @@ import {
 } from '@/processing/connection-settings';
 import { getSiteAccessSettings } from '@/auth/site-access';
 import { getApplicationSettings } from '@/app/application-settings';
+import { configurationView } from '@/configuration/server';
+import { storageAvailability } from '@/configuration/private-runtime';
 
 export default async function AdminAppConfigurationServer({
-  secret,
+  secret = '',
   simplifiedView,
 }: {
-  secret: string
+  secret?: string
   simplifiedView?: boolean
-}) {
+} = {}) {
   const [
     groupCatalog,
     connectionErrors,
@@ -23,6 +25,8 @@ export default async function AdminAppConfigurationServer({
     processingConnectionSettings,
     siteAccessSettings,
     applicationSettings,
+    configuration,
+    availableStorage,
   ] = await Promise.all([
     getGroupCatalog().catch(() => undefined),
     testConnectionsAction().catch(() => undefined),
@@ -30,11 +34,16 @@ export default async function AdminAppConfigurationServer({
     getProcessingConnectionSettingsResolution().catch(() => undefined),
     getSiteAccessSettings().catch(() => undefined),
     getApplicationSettings().catch(() => undefined),
+    configurationView().catch(() => undefined),
+    storageAvailability().catch(() => undefined),
   ]);
 
   return (
     <AdminAppConfigurationClient {...{
       ...APP_CONFIGURATION,
+      ...(availableStorage && { hasDriveStorage: availableStorage.drive,
+        hasCloudflareR2Storage: availableStorage.r2 }),
+      configuration,
       isStaticallyOptimized: applicationSettings
         ? Object.values(applicationSettings).some(Boolean)
         : APP_CONFIGURATION.isStaticallyOptimized,

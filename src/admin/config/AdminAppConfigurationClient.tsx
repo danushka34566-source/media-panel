@@ -19,8 +19,6 @@ import { AppConfiguration } from '@/app/config';
 import StatusIcon from '@/components/StatusIcon';
 import type { testConnectionsAction } from '@/admin/actions';
 import ErrorNote from '@/components/ErrorNote';
-import SecretGenerator from '@/app/SecretGenerator';
-import EnvVar from '@/components/EnvVar';
 import AdminLink from '@/admin/AdminLink';
 import ScoreCardContainer from '@/components/ScoreCardContainer';
 
@@ -50,6 +48,17 @@ import type { ProcessingSettings } from '@/processing/settings-schema';
 import SiteAccessConfigurationForm from './SiteAccessConfigurationForm';
 import StaticOptimizationForm from './StaticOptimizationForm';
 import type { SiteAccessSettings } from '@/auth/site-access-schema';
+import ConfigurationEditor, { type ConfigurationView } from '@/configuration/ConfigurationEditor';
+import ConfigurationSettingsDialog from './ConfigurationSettingsDialog';
+import { Button } from '@/components/ui/button';
+import catalog from '../../../configuration/catalog.cjs';
+import { saveConfigurationAction } from '@/configuration/actions';
+
+type SettingsDialog = {
+  title: string;
+  kind: 'fields' | 'access' | 'processing' | 'groups' | 'static';
+  keys?: string[];
+};
 
 export default function AdminAppConfigurationClient({
   // Storage
@@ -138,7 +147,7 @@ export default function AdminAppConfigurationClient({
   isAdminSqlDebugEnabled,
   // Auth
   groupCatalog,
-  secret,
+  configuration: initialConfiguration,
   // Connection status
   connectionErrors,
   // Component props
@@ -150,6 +159,7 @@ export default function AdminAppConfigurationClient({
   siteAccessSettings,
 }: AppConfiguration & {
   groupCatalog?: GroupCatalog
+  configuration?: ConfigurationView
   secret: string
   connectionErrors?: Awaited<ReturnType<typeof testConnectionsAction>>
   simplifiedView?: boolean
@@ -173,6 +183,20 @@ export default function AdminAppConfigurationClient({
   const router = useRouter();
   const [hasScrolled, setHasScrolled] = useState(false);
   const [isRetryingConnections, startConnectionRetry] = useTransition();
+  const [updatedConfiguration, setUpdatedConfiguration] = useState<ConfigurationView>();
+  const configuration = updatedConfiguration && (!initialConfiguration ||
+    updatedConfiguration.revision > initialConfiguration.revision)
+    ? updatedConfiguration : initialConfiguration;
+  const [dialog, setDialog] = useState<SettingsDialog>();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogSession, setDialogSession] = useState(0);
+  const [dialogBusy, setDialogBusy] = useState(false);
+  const [isFinishing, finishSetup] = useTransition();
+  const [completionError, setCompletionError] = useState('');
+  const openDialog = (selected: SettingsDialog) => {
+    if (isFinishing || dialogBusy) return;
+    setDialog(selected); setDialogSession(value => value + 1); setDialogOpen(true);
+  };
   const isCheckingConnections =
     isAnalyzingConfiguration || isRetryingConnections;
   const connectionChecksFailed =
@@ -213,11 +237,28 @@ export default function AdminAppConfigurationClient({
     </div>
     : null;
 
-  const renderEnvVars = (variables: string[]) =>
-    <div className="pt-1 flex flex-col gap-0.5">
-      {variables.map(variable =>
-        <EnvVar key={variable} variable={variable} />)}
+  const renderEnvVars = (variables: string[]) => {
+    const keys = [...variables,
+      ...(variables.includes('DRIVE_STORAGE_API_KEY') ? ['NEXT_PUBLIC_DRIVE_ENABLED'] : []),
+      ...(variables.includes('CLOUDFLARE_R2_ACCESS_KEY') ? ['NEXT_PUBLIC_R2_ENABLED'] : []),
+    ];
+    const fields = catalog.filter(field => keys.includes(field.key) && !field.managed);
+    if (!fields.length) return null;
+    const label = fields.length === 1 ? fields[0].label
+      : variables.includes('DRIVE_STORAGE_API_KEY') ? 'Drive storage' : 'Cloudflare R2 storage';
+    return <div className="pt-1 flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" variant="outline"
+        aria-label={`Edit ${label}`} disabled={!configuration || dialogBusy || isFinishing}
+        onClick={() => openDialog({ kind: 'fields', title: `Edit ${label}`,
+          keys: fields.map(field => field.key) })}>Edit</Button>
+      {fields.some(field => configuration?.pendingBuild.includes(field.key)) &&
+        <span className="text-xs text-dim">Saved changes need a rebuild</span>}
     </div>;
+  };
+  const renderManage = (title: string, kind: SettingsDialog['kind'], keys?: string[]) =>
+    <div className="pt-1"><Button type="button" size="sm" variant="outline"
+      aria-label={`Manage ${title}`} disabled={dialogBusy || isFinishing || (kind === 'fields' && !configuration)}
+      onClick={() => openDialog({ title, kind, keys })}>Manage</Button></div>;
 
   const renderSubStatus = (
     type: ComponentProps<typeof StatusIcon>['type'],
@@ -340,9 +381,7 @@ export default function AdminAppConfigurationClient({
                 {' '}
                 and connect to project
               </>)}
-            {renderEnvVars([
-              'POSTGRES_URL',
-            ])}
+            <p>The connection uses the deployment database URL.</p>
             <div className="mt-2 text-sm leading-relaxed text-dim">
               {postgresProvider === 'supabase'
                 ? isPostgresSslEnabled
@@ -361,9 +400,6 @@ export default function AdminAppConfigurationClient({
                 Audit and clean storage objects
               </AdminLink>
             </div>
-            {postgresSslMode === 'manual' && renderEnvVars([
-              'DISABLE_POSTGRES_SSL',
-            ])}
           </ChecklistRow>
           <ChecklistRow
             title={hasPrimaryStorageProvider && isCheckingConnections
@@ -452,24 +488,33 @@ export default function AdminAppConfigurationClient({
             status={hasAuthSecret}
             isPending={!hasAuthSecret && isAnalyzingConfiguration}
           >
-            Store auth secret in environment variable:
-            {!hasAuthSecret &&
-            <div className="overflow-x-auto">
-              <SecretGenerator {...{ secret }} />
-            </div>}
-            {renderEnvVars(['AUTH_SECRET'])}
+            Authentication uses a private, database-managed secret.
           </ChecklistRow>
-          <div className="p-3 sm:p-4">
-            <div className="pb-3 font-bold text-main">Site access</div>
-            {renderConfigForm(
-              siteAccessSettings &&
-                <SiteAccessConfigurationForm settings={siteAccessSettings} />,
-            )}
-          </div>
+          <ChecklistRow title="Site access" status={Boolean(siteAccessSettings)}>
+            <p>Manage site visibility, sign-in verification and registration approvals.</p>
+            {renderManage('Site access', 'access')}
+          </ChecklistRow>
+          <ChecklistRow title="Google sign-in" optional
+            status={configuration?.values.PANEL_GOOGLE_ENABLED === '1'}>
+            <p>Manage Google sign-in and its credentials.</p>
+            {renderManage('Google sign-in', 'fields', catalog.filter(field => field.section === 'auth').map(field => field.key))}
+          </ChecklistRow>
+          <ChecklistRow title="Email delivery" optional
+            status={configuration?.values.PANEL_EMAIL_ENABLED === '1'}>
+            <p>Configure Resend for account and verification emails.</p>
+            {renderManage('Email delivery', 'fields', catalog.filter(field => field.section === 'email').map(field => field.key))}
+          </ChecklistRow>
+          <ChecklistRow title="SMS delivery" optional
+            status={configuration?.values.PANEL_SMS_ENABLED === '1'}>
+            <p>Configure Text.lk for mobile verification.</p>
+            {renderManage('SMS delivery', 'fields', catalog.filter(field => field.section === 'sms').map(field => field.key))}
+          </ChecklistRow>
         </>;
       case 'Processing':
-        return <div className="p-3 sm:p-4">{renderConfigForm(processingSettings && processingConnectionSettings &&
-          <ProcessingConfigurationForm settings={processingSettings} connectionSettings={processingConnectionSettings} />)}</div>;
+        return <ChecklistRow title="Backend processing" status={Boolean(processingSettings)}>
+          <p>Manage the orchestrator, dedicated processors and their setup options.</p>
+          {renderManage('Backend processing', 'processing')}
+        </ChecklistRow>;
       case 'Content':
         return <>
           <ChecklistRow
@@ -478,16 +523,7 @@ export default function AdminAppConfigurationClient({
             optional
           >
             {renderContent(locale)}
-            Store in environment variable
-            (check README for
-            {' '}
-            <AdminLink
-            // eslint-disable-next-line max-len
-              href="https://github.com/sambecker/exif-photo-blog?tab=readme-ov-file#supported-languages"
-            >
-              supported languages
-            </AdminLink>
-            ):
+            Choose the language used throughout the panel.
             {renderEnvVars(['NEXT_PUBLIC_LOCALE'])}
           </ChecklistRow>
           <ChecklistRow
@@ -495,8 +531,7 @@ export default function AdminAppConfigurationClient({
             status={hasDomain}
           >
             {renderContent(domain)}
-            Store in environment variable
-            (used in explicit share urls, seen in nav if no title is defined):
+            Used in absolute links and navigation when no title is set.
             {renderEnvVars(['NEXT_PUBLIC_DOMAIN'])}
           </ChecklistRow>
           <ChecklistRow
@@ -505,8 +540,7 @@ export default function AdminAppConfigurationClient({
             showWarning
           >
             {renderContent(metaTitle)}
-            Store in environment variable
-            (seen in search results and browser tab):
+            The title used in search results and the browser tab.
             {renderEnvVars(['NEXT_PUBLIC_META_TITLE'])}
           </ChecklistRow>
           {!simplifiedView && <>
@@ -516,8 +550,7 @@ export default function AdminAppConfigurationClient({
               optional
             >
               {renderContent(metaDescription)}
-              Store in environment variable
-              (seen in search results):
+              The description shown in search results.
               {renderEnvVars(['NEXT_PUBLIC_META_DESCRIPTION'])}
             </ChecklistRow>
             <ChecklistRow
@@ -526,7 +559,7 @@ export default function AdminAppConfigurationClient({
               optional
             >
               {renderContent(navTitle)}
-              Store in environment variable (replaces domain in top-right nav):
+              Replaces the domain in the navigation.
               {renderEnvVars(['NEXT_PUBLIC_NAV_TITLE'])}
             </ChecklistRow>
             <ChecklistRow
@@ -535,8 +568,7 @@ export default function AdminAppConfigurationClient({
               optional
             >
               {hasNavCaption && renderContent(navCaption)}
-              Store in environment variable
-              (seen in top-right nav, under title):
+              Appears under the navigation title.
               {renderEnvVars(['NEXT_PUBLIC_NAV_CAPTION'])}
             </ChecklistRow>
             <ChecklistRow
@@ -545,7 +577,7 @@ export default function AdminAppConfigurationClient({
               optional
             >
               {hasPageAbout && renderContent(pageAbout)}
-              Store in environment variable (seen in sidebar):
+              The about text shown in the sidebar.
               {renderEnvVars(['NEXT_PUBLIC_PAGE_ABOUT'])}
             </ChecklistRow>
           </>}
@@ -562,12 +594,7 @@ export default function AdminAppConfigurationClient({
               generated at build time. Disabled types are generated on demand
               and revalidated normally.
             </p>
-            <div className="mt-4">
-              {renderConfigForm(
-                applicationSettings &&
-                  <StaticOptimizationForm settings={applicationSettings} />,
-              )}
-            </div>
+            {renderManage('Static optimization', 'static')}
           </ChecklistRow>
 
           <ChecklistRow
@@ -575,8 +602,7 @@ export default function AdminAppConfigurationClient({
             status={areUniqueMediaNamesEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to store new uploads and
-            synced media with only a generated 12-digit filename. When
+            Store new uploads and synced media with a generated 12-digit filename. When
             disabled, the original filename is kept and suffixed with a
             generated 12-digit id:
             {renderEnvVars(['NEXT_PUBLIC_UNIQUE_MEDIA_NAMES'])}
@@ -586,9 +612,7 @@ export default function AdminAppConfigurationClient({
             status={hasImageQuality}
             optional
           >
-            Set environment variable from {'"1-100"'}
-            {' '}
-            to control the quality of large photos
+            Control the quality of large photos from 1 to 100
             ({'"100"'} represents highest quality/largest size):
             {renderEnvVars(['NEXT_PUBLIC_IMAGE_QUALITY'])}
           </ChecklistRow>
@@ -597,16 +621,21 @@ export default function AdminAppConfigurationClient({
             status={isBlurEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to prevent
-            image blur data being stored and displayed:
+            Choose whether blurred image placeholders are stored and displayed.
             {renderEnvVars(['NEXT_PUBLIC_BLUR_DISABLED'])}
           </ChecklistRow> 
+          <ChecklistRow title="Upload and video options" status={true} optional>
+            <p>Manage multipart uploads and video derivative settings.</p>
+            {renderManage('Upload and video options', 'fields', catalog.filter(field => field.section === 'uploads' &&
+              !['NEXT_PUBLIC_UNIQUE_MEDIA_NAMES', 'NEXT_PUBLIC_IMAGE_QUALITY', 'NEXT_PUBLIC_BLUR_DISABLED'].includes(field.key)).map(field => field.key))}
+          </ChecklistRow>
         </>;
       case 'Groups':
         return <>
-          <div className="p-3 sm:p-4">
-            <GroupSettings key={groupCatalog?.revision} initialCatalog={groupCatalog} />
-          </div>
+          <ChecklistRow title="Library groups" status={Boolean(groupCatalog)}>
+            <p>Manage built-in and custom groups, their order and photo/video availability.</p>
+            {renderManage('Library groups', 'groups')}
+          </ChecklistRow>
           <ChecklistRow
             title="Show on mobile"
             status={showCategoriesOnMobile}
@@ -614,8 +643,7 @@ export default function AdminAppConfigurationClient({
           >
             <div className="flex flex-col gap-2">
               <div>
-                Set environment variable to {'"1"'} to prevent categories
-                displaying on mobile grid view:
+                Choose whether groups appear on the mobile grid view.
                 {renderEnvVars(['NEXT_PUBLIC_HIDE_CATEGORIES_ON_MOBILE'])}
               </div>
             </div>
@@ -627,8 +655,7 @@ export default function AdminAppConfigurationClient({
           >
             <div className="flex flex-col gap-2">
               <div>
-                Set environment variable to {'"1"'} to prevent images
-                displaying when hovering over category links:
+                Choose whether hovering over a group displays an image preview.
                 {renderEnvVars(['NEXT_PUBLIC_HIDE_CATEGORY_IMAGE_HOVERS'])}
               </div>
             </div>
@@ -638,8 +665,7 @@ export default function AdminAppConfigurationClient({
             status={collapseSidebarCategories}
             optional
           >
-            Set environment variable to {'"1"'} to always show
-            expanded category content
+            Choose whether sidebar groups can collapse or stay expanded.
             {renderEnvVars(['NEXT_PUBLIC_EXHAUSTIVE_SIDEBAR_CATEGORIES'])}
           </ChecklistRow>
           <ChecklistRow
@@ -647,8 +673,7 @@ export default function AdminAppConfigurationClient({
             status={hideTagsWithOneMedia}
             optional
           >
-            Set environment variable to {'"1"'} to only show tags
-            with 2 or more photos
+            Choose whether to show tags containing only one media item.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_TAGS_WITH_ONE_MEDIA'])}
           </ChecklistRow>
         </>;
@@ -679,7 +704,7 @@ export default function AdminAppConfigurationClient({
             status={hasNavSortControl}
             optional
           >
-            Set environment variable to {'"none"'}, {'"toggle"'} (default),
+            Choose {'"none"'}, {'"toggle"'} (default),
             or {'"menu"'}, to control sort UI on grid/full homepages:
             {renderEnvVars(['NEXT_PUBLIC_NAV_SORT_CONTROL'])}
           </ChecklistRow>
@@ -694,8 +719,7 @@ export default function AdminAppConfigurationClient({
             status={showKeyboardShortcutTooltips}
             optional
           >
-            Set environment variable to {'"1"'} to hide keyboard shortcut
-            tooltips in areas like the main nav, and previous/next photo links:
+            Show shortcut hints in the navigation and previous/next media links.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_KEYBOARD_SHORTCUT_TOOLTIPS'])}
           </ChecklistRow>
           <ChecklistRow
@@ -703,7 +727,7 @@ export default function AdminAppConfigurationClient({
             status={showExifInfo}
             optional
           >
-            Set environment variable to {'"1"'} to hide EXIF data:
+            Choose whether EXIF metadata is displayed.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_EXIF_DATA'])}
           </ChecklistRow>
           <ChecklistRow
@@ -711,8 +735,7 @@ export default function AdminAppConfigurationClient({
             status={showZoomControls}
             optional
           >
-            Set environment variable to {'"1"'} to hide
-            fullscreen photo zoom controls:
+            Choose whether fullscreen media zoom controls are displayed.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_ZOOM_CONTROLS'])}
           </ChecklistRow>
           <ChecklistRow
@@ -720,8 +743,7 @@ export default function AdminAppConfigurationClient({
             status={showTakenAtTimeHidden}
             optional
           >
-            Set environment variable to {'"1"'} to hide
-            taken at time from photo meta:
+            Choose whether capture time appears with media metadata.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_TAKEN_AT_TIME'])}
           </ChecklistRow>
           <ChecklistRow
@@ -729,7 +751,7 @@ export default function AdminAppConfigurationClient({
             status={showRepoLink}
             optional
           >
-            Set environment variable to {'"1"'} to hide footer link:
+            Choose whether the repository link appears in the footer.
             {renderEnvVars(['NEXT_PUBLIC_HIDE_REPO_LINK'])}
           </ChecklistRow>
         </>;
@@ -740,8 +762,7 @@ export default function AdminAppConfigurationClient({
             status={isGridHomepageEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to show grid layout
-            on homepage:
+            Choose whether the homepage opens in grid view.
             {renderEnvVars(['NEXT_PUBLIC_GRID_HOMEPAGE'])}
           </ChecklistRow>
 
@@ -754,7 +775,7 @@ export default function AdminAppConfigurationClient({
             status={hasDefaultTheme}
             optional
           >
-            {'Set environment variable to \'light\' or \'dark\''}
+            {'Choose \'light\' or \'dark\''}
             {' '}
             to configure initial theme
             {' '}
@@ -772,8 +793,7 @@ export default function AdminAppConfigurationClient({
             status={arePublicDownloadsEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to enable
-            public photo downloads for all visitors:
+            Allow public media downloads for all visitors.
             {renderEnvVars(['NEXT_PUBLIC_ALLOW_PUBLIC_DOWNLOADS'])}
           </ChecklistRow>
           <ChecklistRow
@@ -795,10 +815,18 @@ export default function AdminAppConfigurationClient({
             status={areSiteFeedsEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to enable feeds at
+            Enable feeds at
             {' '}
             {renderLink(PATH_FEED_JSON)} and {renderLink(PATH_RSS_XML)}:
             {renderEnvVars(['NEXT_PUBLIC_SITE_FEEDS'])}
+          </ChecklistRow>
+          <ChecklistRow title="Sharing domain" status={Boolean(configuration?.values.NEXT_PUBLIC_DOMAIN_SHARE)} optional>
+            <p>Use a separate domain for shared media links.</p>
+            {renderEnvVars(['NEXT_PUBLIC_DOMAIN_SHARE'])}
+          </ChecklistRow>
+          <ChecklistRow title="Automation and maintenance" status={Boolean(configuration)} optional>
+            <p>Manage automation access, recovery intervals and diagnostics.</p>
+            {renderManage('Automation and maintenance', 'fields', catalog.filter(field => field.section === 'advanced').map(field => field.key))}
           </ChecklistRow>
 
         </>;
@@ -826,8 +854,7 @@ export default function AdminAppConfigurationClient({
                     </span>
                   </MaskedScroll>)}
               </div>}
-            Set environment variable to comma-separated list of URLs
-            to be added to the bottom of the body tag via {'"next/script"'}:
+            Manage the HTTPS scripts loaded on your pages.
             {renderEnvVars(['PAGE_SCRIPT_URLS'])}
           </ChecklistRow>
         </>;
@@ -838,8 +865,7 @@ export default function AdminAppConfigurationClient({
             status={areAdminDebugToolsEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to temporarily enable
-            development tools and diagnostic overlays:
+            Manage development tools and diagnostic overlays.
             {renderEnvVars(['ADMIN_DEBUG_TOOLS'])}
           </ChecklistRow>
           <ChecklistRow
@@ -847,8 +873,7 @@ export default function AdminAppConfigurationClient({
             status={isAdminSqlDebugEnabled}
             optional
           >
-            Set environment variable to {'"1"'} to enable
-            console output for all sql queries:
+            Manage diagnostic SQL timing output.
             {renderEnvVars(['ADMIN_SQL_DEBUG'])}
           </ChecklistRow>
         </>;
@@ -883,9 +908,42 @@ export default function AdminAppConfigurationClient({
         ))}
       <div className="pl-11 pr-2 sm:pr-11 mt-4 md:mt-7">
         <div>
-          Settings saved here are stored in the database. Changes to environment variables require a new deployment.
+          Settings are saved in the database. Runtime changes apply when saved;
+          build settings apply after rebuilding and redeploying.
         </div>
+        {Boolean(configuration?.pendingBuild.length) && <p role="status" className="mt-2">
+          {configuration?.pendingBuild.length} saved {configuration?.pendingBuild.length === 1
+            ? 'setting needs' : 'settings need'} a rebuild and redeployment.
+        </p>}
+        {configuration && !configuration.completed && <div className="mt-3 flex flex-col gap-2">
+          {completionError && <p role="alert">{completionError}</p>}
+          <Button type="button" size="sm" variant="outline" disabled={isFinishing || dialogBusy}
+            onClick={() => finishSetup(async () => {
+              setCompletionError('');
+              try {
+                const result = await saveConfigurationAction(configuration.revision, {}, [], true);
+                if (result.error) setCompletionError(result.error);
+                else if (result.configuration) setUpdatedConfiguration(result.configuration);
+              } catch { setCompletionError('Could not finish configuration. Try again.'); }
+            })}>{isFinishing ? 'Saving…' : 'Finish configuration'}</Button>
+        </div>}
       </div>
+      <ConfigurationSettingsDialog open={dialogOpen} title={dialog?.title ?? 'Settings'}
+        description="Manage saved panel settings." busy={dialogBusy}
+        onOpenChange={setDialogOpen}>
+        {dialog?.kind === 'fields' && configuration && <ConfigurationEditor
+          key={`${dialogSession}:${dialog.keys?.join(',')}`} initial={configuration} fieldKeys={dialog.keys}
+          onBusyChange={setDialogBusy} onSaved={saved => {
+            setUpdatedConfiguration(saved); setDialogBusy(false); setDialogOpen(false);
+          }} />}
+        {dialog?.kind === 'access' && renderConfigForm(siteAccessSettings &&
+          <SiteAccessConfigurationForm settings={siteAccessSettings} />)}
+        {dialog?.kind === 'processing' && renderConfigForm(processingSettings && processingConnectionSettings &&
+          <ProcessingConfigurationForm settings={processingSettings} connectionSettings={processingConnectionSettings} />)}
+        {dialog?.kind === 'static' && renderConfigForm(applicationSettings &&
+          <StaticOptimizationForm settings={applicationSettings} />)}
+        {dialog?.kind === 'groups' && <GroupSettings key={groupCatalog?.revision} initialCatalog={groupCatalog} />}
+      </ConfigurationSettingsDialog>
     </ScoreCardContainer>
   );
 }

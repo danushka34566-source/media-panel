@@ -6,6 +6,7 @@ import { unstable_cache } from 'next/cache';
 
 import { testDatabaseConnection } from '@/platforms/postgres';
 import { testStorageConnection } from '@/platforms/storage';
+import { storageAvailability } from '@/configuration/private-runtime';
 
 import { APP_CONFIGURATION } from '@/app/config';
 import {
@@ -130,13 +131,12 @@ export const testConnectionsAction = async () =>
   runAuthenticatedAdminServerAction(async () => {
     const {
       hasDatabase,
-      hasDriveStorage,
-      hasCloudflareR2Storage,
       currentStorage,
 
 
 
     } = APP_CONFIGURATION;
+    const available = await storageAvailability();
 
     const [
       databaseError,
@@ -146,11 +146,11 @@ export const testConnectionsAction = async () =>
     ] = await Promise.all([
       scanForError(hasDatabase, testDatabaseConnection),
       scanForError(
-        currentStorage === 'drive' && hasDriveStorage,
+        currentStorage === 'drive' && available.drive,
         () => testStorageConnection('drive'),
       ),
       scanForError(
-        currentStorage === 'cloudflare-r2' && hasCloudflareR2Storage,
+        currentStorage === 'cloudflare-r2' && available.r2,
         () => testStorageConnection('cloudflare-r2'),
       ),
     ]);

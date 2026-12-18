@@ -1,5 +1,5 @@
 'use client';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, LoaderCircle, RotateCcw, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -23,8 +23,11 @@ const sections = [
 ] as const;
 export type ConfigurationView = PublicConfiguration & { pendingBuild: string[] };
 
-export default function ConfigurationEditor({ initial, wizard = false, suggestedOrigin }: {
+export default function ConfigurationEditor({ initial, wizard = false, suggestedOrigin, fieldKeys, onSaved, onBusyChange }: {
   initial: ConfigurationView; wizard?: boolean; suggestedOrigin?: string;
+  fieldKeys?: string[];
+  onSaved?: (configuration: ConfigurationView) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial.values);
@@ -36,7 +39,11 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
   const [checking, setChecking] = useState(false);
   const [connections, setConnections] = useState<Record<string,string>>();
   const [id, title, description] = sections[section];
-  const fields = catalog.filter(field => field.section === id && !field.managed);
+  const embedded = Boolean(fieldKeys);
+  const fields = catalog.filter(field => !field.managed && (fieldKeys ? fieldKeys.includes(field.key) : field.section === id));
+  const authFields = fields.some(field => field.section === 'auth');
+  const storageFields = fields.some(field => field.section === 'storage');
+  useEffect(() => { onBusyChange?.(pending); }, [pending, onBusyChange]);
   const dirty = Object.keys(draft).some(key => draft[key] !== saved.values[key]) || clearSecrets.length > 0;
   const change = (key: string, value: string) => { setDraft(current => ({ ...current, [key]: value })); setMessage(''); };
   function save(next?: number, complete = false) {
@@ -51,12 +58,13 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
           setMessage(complete ? 'Configuration complete. Rebuild and redeploy to apply any pending build settings.'
             : result.configuration.pendingBuild.length ? 'Settings saved. Build-dependent changes remain pending.' : 'Settings saved. Runtime changes are active.');
           if (next !== undefined) setSection(next);
+          onSaved?.(result.configuration);
         }
       } catch { setError('Could not save settings. Try again.'); }
     });
   }
-  return <section className="min-w-0 space-y-6" aria-labelledby="panel-settings-title">
-    <header className="space-y-2">
+  return <section className="min-w-0 space-y-6" aria-labelledby={embedded ? undefined : 'panel-settings-title'}>
+    {!embedded && <><header className="space-y-2">
       <div className="flex items-center gap-2 text-muted-foreground text-xs"><Settings2 className="size-4" />PANEL CONFIGURATION</div>
       <h2 id="panel-settings-title" className="text-2xl font-semibold tracking-tight">{wizard ? 'Make this panel yours' : 'Panel settings'}</h2>
       <p className="text-sm text-muted-foreground max-w-xl">{wizard
@@ -69,19 +77,19 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
       <details className="text-xs"><summary className="cursor-pointer">View {saved.pendingBuild.length} pending settings</summary>
         <ul className="pt-2 space-y-1">{saved.pendingBuild.map(key => <li key={key}>{catalog.find(field => field.key === key)?.label ?? key}</li>)}</ul>
       </details>
-    </aside>}
-    <div className="grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)]">
-      <nav aria-label="Configuration sections" className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible pb-1">
+    </aside>}</>}
+    <div className={embedded ? 'min-w-0' : 'grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)]'}>
+      {!embedded && <nav aria-label="Configuration sections" className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible pb-1">
         {sections.map(([key, name], index) => <button key={key} type="button" disabled={pending}
           aria-current={section === index ? 'step' : undefined} onClick={() => { setSection(index); setError(''); }}
           className={`shrink-0 rounded-lg px-3 py-2 text-left text-sm transition-colors ${section === index ? 'bg-foreground text-background font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
           {wizard && <span className="mr-2 tabular-nums opacity-60">{index + 1}</span>}{name}</button>)}
-      </nav>
+      </nav>}
       <form onSubmit={event => { event.preventDefault(); save(wizard && section < sections.length - 1 ? section + 1 : undefined, wizard && section === sections.length - 1); }}
         className="min-w-0 space-y-6">
-        <div className="space-y-1"><h3 className="text-lg font-medium">{title}</h3><p className="text-sm text-muted-foreground">{description}</p></div>
-        {id === 'auth' && <p className="text-xs text-muted-foreground break-words">Google redirect URL: <code>{draft.NEXT_PUBLIC_DOMAIN || suggestedOrigin || 'https://your-panel.example'}/api/auth/callback/google</code></p>}
-        {id === 'storage' && <p className="text-xs text-muted-foreground">Credential rotations apply when saved. If you also change the storage destination, its credentials activate with the matching build.</p>}
+        {!embedded && <div className="space-y-1"><h3 className="text-lg font-medium">{title}</h3><p className="text-sm text-muted-foreground">{description}</p></div>}
+        {authFields && <p className="text-xs text-muted-foreground break-words">Google redirect URL: <code>{draft.NEXT_PUBLIC_DOMAIN || suggestedOrigin || 'https://your-panel.example'}/api/auth/callback/google</code></p>}
+        {storageFields && <p className="text-xs text-muted-foreground">Credential rotations apply when saved. If you also change the storage destination, its credentials activate with the matching build.</p>}
         <FieldGroup className="gap-5">
           {fields.map(field => {
             const value = draft[field.key] ?? field.default;
@@ -113,7 +121,7 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
         </FieldGroup>
         <div aria-live="polite" className="text-sm">{error && <p role="alert" className="text-destructive">{error}</p>}
           {message && <p className="text-muted-foreground flex gap-2"><Check className="size-4 shrink-0" />{message}</p>}</div>
-        {id === 'storage' && <div className="space-y-3">
+        {storageFields && <div className="space-y-3">
           <Button type="button" variant="outline" disabled={checking || pending || dirty} onClick={async () => {
             setChecking(true);
             try { setConnections(await checkConfigurationConnectionsAction()); }
