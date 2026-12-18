@@ -18,6 +18,94 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
   const activation = new URL(location.href);
   const sameRoute = (a, b) => a.origin === b.origin &&
     a.pathname === b.pathname && a.search === b.search;
+  const navigation = performance.getEntriesByType?.('navigation')[0];
+  let lastUrl = activation.href;
+  // Safari can discard earlier entries' state when restoring a tab. Keep only
+  // the small identity/predecessor fields, never Next's tree or media payloads.
+  const storageKey = 'media-panel:history-entry-metadata:v1';
+  let saved = { entries: [], active: undefined, length: 0 };
+  const validKey = key => typeof key === 'string' && key.length > 0 && key.length <= 128;
+  const validUrl = url => {
+    if (typeof url !== 'string' || url.length > 8192) return false;
+    try {
+      const parsed = new URL(url);
+      return parsed.origin === activation.origin &&
+        !/^\\/(?:api|sign-in|sign-up|verify-login|verify-email|password-reset|setup)(?:\\/|$)/.test(parsed.pathname) &&
+        !Array.from(parsed.searchParams.keys()).some(key => /token|secret|password|credential|^code$/i.test(key));
+    } catch { return false; }
+  };
+  const readSavedEntries = () => {
+    saved = { entries: [], active: undefined, length: 0 };
+    try {
+      const value = JSON.parse(window.sessionStorage.getItem(storageKey));
+      if (value?.version === 1 && Array.isArray(value.entries)) {
+        saved = { active: value.active, length: value.length, entries: value.entries
+          .filter(entry => entry && validKey(entry.key) && validUrl(entry.url)).slice(-256) };
+      }
+    } catch { /* Storage can be blocked or a previous checkpoint can be corrupt. */ }
+  };
+  readSavedEntries();
+  const findEntry = key => validKey(key) ? saved.entries.find(entry => entry.key === key) : undefined;
+  const originalReplace = history.replaceState.bind(history);
+  const applyEntry = entry => {
+    const previous = findEntry(entry.previousKey);
+    try {
+      originalReplace({ ...history.state,
+        mediaPanelEntryKey: entry.key,
+        mediaPanelPreviousEntryKey: validKey(entry.previousKey) ? entry.previousKey : undefined,
+        mediaPanelPreviousUrl: previous?.url ?? (validUrl(entry.previousUrl) ? entry.previousUrl : undefined)
+      }, '', location.href);
+    } catch { /* A browser refusing metadata repair must still get route recovery. */ }
+  };
+  const rememberEntry = () => {
+    const state = history.state;
+    if (!validKey(state?.mediaPanelEntryKey)) return;
+    if (!validUrl(location.href)) {
+      saved.active = undefined;
+      try { window.sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, ...saved })); } catch {}
+      return;
+    }
+    const previousActive = findEntry(saved.active);
+    const existing = findEntry(state.mediaPanelEntryKey);
+    const entry = {
+      key: state.mediaPanelEntryKey, url: location.href,
+      previousKey: validKey(state.mediaPanelPreviousEntryKey) ? state.mediaPanelPreviousEntryKey : undefined,
+      previousUrl: validUrl(state.mediaPanelPreviousUrl) ? state.mediaPanelPreviousUrl : undefined,
+      nextKey: existing?.nextKey
+    };
+    if (previousActive && previousActive.key !== entry.key) {
+      if (entry.previousKey === previousActive.key) previousActive.nextKey = entry.key;
+      else if (previousActive.previousKey === entry.key) entry.nextKey = previousActive.key;
+    }
+    saved.entries = saved.entries.filter(item => item.key !== entry.key).concat(entry).slice(-256);
+    saved.active = entry.key;
+    saved.length = history.length;
+    try { window.sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, ...saved })); } catch {}
+  };
+  const restoreDocumentEntry = () => {
+    if (validKey(history.state?.mediaPanelEntryKey)) return;
+    const entry = findEntry(saved.active);
+    if (!entry || entry.url !== location.href || saved.length !== history.length ||
+        navigation?.redirectCount !== 0) return;
+    // A cloned tab or external entry must not inherit another entry's identity.
+    let localReferrer = false;
+    try { localReferrer = new URL(document.referrer).origin === activation.origin; } catch {}
+    if (navigation.type !== 'reload' && navigation.type !== 'back_forward' && !localReferrer) return;
+    applyEntry(entry);
+  };
+  const restoreTraversedEntry = () => {
+    if (validKey(history.state?.mediaPanelEntryKey)) return;
+    const active = findEntry(saved.active);
+    if (!active) return;
+    // Resolve only an actual adjacent entry recorded by the browser. Repeated
+    // URLs or a pruned forward branch must never create an inferred trail.
+    const candidates = [findEntry(active.previousKey), findEntry(active.nextKey)]
+      .filter(entry => entry?.url === location.href);
+    if (candidates.length === 1) applyEntry(candidates[0]);
+  };
+  restoreDocumentEntry();
+  rememberEntry();
+  const usableRouterState = state => state?.__NA && Array.isArray(state.__PRIVATE_NEXTJS_INTERNALS_TREE?.tree);
   const recover = (force = false) => {
     const current = new URL(location.href);
     if (current.origin !== activation.origin ||
@@ -37,18 +125,41 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
       // An old hydration commit must not overwrite the traversed-to entry or
       // push its stale URL while the corrected document is being requested.
       if (status.recovering) return;
-      return original(state, title, url);
+      const result = original(state, title, url);
+      lastUrl = location.href;
+      rememberEntry();
+      return result;
     };
   }
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', event => {
+    const routeChanged = !sameRoute(new URL(location.href), new URL(lastUrl));
+    lastUrl = location.href;
+    restoreTraversedEntry();
+    rememberEntry();
+    // The installed router ignores null state. An evicted/incompatible entry
+    // must load its selected URL instead of leaving the prior media mounted.
+    const state = event.state;
+    if (routeChanged && !usableRouterState(state)) {
+      event.stopImmediatePropagation();
+      recover(true);
+      return;
+    }
     if (!status.ready || status.recovering) recover();
   }, true);
+  window.addEventListener('pagehide', rememberEntry, true);
   window.addEventListener('pageshow', event => {
-    if (event.persisted && (!status.ready || status.recovering)) recover(true);
+    if (event.persisted) {
+      // A frozen document's in-memory checkpoint can predate later visits in
+      // the same tab. Read the latest selection before resolving its entry.
+      readSavedEntries();
+      restoreTraversedEntry();
+    }
+    restoreDocumentEntry();
+    rememberEntry();
+    if (event.persisted && (!status.ready || status.recovering || !usableRouterState(history.state))) recover(true);
   }, true);
   // A traversal can even precede this inline script. Navigation timing keeps
   // the document request URL; ignore redirects and hash-only changes.
-  const navigation = performance.getEntriesByType?.('navigation')[0];
   if (!status.ready && navigation?.name && navigation.redirectCount === 0) {
     try {
       const requested = new URL(navigation.name);

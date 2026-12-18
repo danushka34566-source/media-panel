@@ -1,21 +1,62 @@
 import { HISTORY_STARTUP_SCRIPT } from '@/utility/history-startup';
 
-function documentLoad(path = '/current', requested = path, redirects = 0) {
+type EntryState = Record<string, unknown> | null;
+
+function documentLoad(path = '/current', requested = path, redirects = 0, options: {
+  state?: EntryState;
+  storage?: Map<string, string>;
+  length?: number;
+  type?: string;
+  referrer?: string;
+  storageBlocked?: boolean;
+} = {}) {
   const location = { href: `https://panel.test${path}`, reload: jest.fn() };
-  const history = { pushState: jest.fn(), replaceState: jest.fn() };
+  const history = {
+    state: options.state ?? null as EntryState,
+    length: options.length ?? 4,
+    pushState: jest.fn((state: EntryState, _title: string, url?: string | URL | null) => {
+      history.state = state;
+      history.length++;
+      if (url) location.href = new URL(url, location.href).href;
+    }),
+    replaceState: jest.fn((state: EntryState, _title: string, url?: string | URL | null) => {
+      history.state = state;
+      if (url) location.href = new URL(url, location.href).href;
+    }),
+  };
+  const storage = options.storage ?? new Map<string, string>();
   const root = { style: { visibility: '' } };
-  const listeners: Record<string, (event?: { persisted: boolean }) => void> = {};
+  type HistoryEvent = { persisted?: boolean; state?: EntryState; stopImmediatePropagation?: jest.Mock };
+  const listeners: Record<string, (event: HistoryEvent) => void> = {};
   const surface = {
     __mediaPanelHistoryStartup: undefined as undefined | { ready: boolean; recovering: boolean },
-    addEventListener: (name: string, listener: (event?: { persisted: boolean }) => void) => { listeners[name] = listener; },
+    sessionStorage: {
+      getItem: (key: string) => {
+        if (options.storageBlocked) throw new Error('Storage is blocked');
+        return storage.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (options.storageBlocked) throw new Error('Storage is blocked');
+        storage.set(key, value);
+      },
+    },
+    addEventListener: (name: string, listener: (event: HistoryEvent) => void) => { listeners[name] = listener; },
   };
   const originalPush = history.pushState, originalReplace = history.replaceState;
   new Function('window','document','history','location','performance',HISTORY_STARTUP_SCRIPT)(
-    surface, { documentElement: root }, history, location,
-    { getEntriesByType: () => [{ name: `https://panel.test${requested}`, redirectCount: redirects }] },
+    surface, { documentElement: root, referrer: options.referrer ?? 'https://panel.test/source' }, history, location,
+    { getEntriesByType: () => [{
+      name: `https://panel.test${requested}`, redirectCount: redirects, type: options.type ?? 'navigate',
+    }] },
   );
-  return { surface, location, history, root, originalPush, originalReplace,
-    traverse: (path: string) => { location.href = `https://panel.test${path}`; listeners.popstate(); },
+  return { surface, location, history, root, storage, originalPush, originalReplace,
+    traverse: (path: string, state = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: { tree: [] } } as EntryState) => {
+      location.href = `https://panel.test${path}`;
+      history.state = state;
+      const event = { state, stopImmediatePropagation: jest.fn() };
+      listeners.popstate(event);
+      return event;
+    },
     restore: () => listeners.pageshow({ persisted: true }) };
 }
 
@@ -64,6 +105,177 @@ it('does not mistake a legitimate server redirect for a missed traversal', () =>
 it('recovers an unhydrated document restored from BFCache without touching a hydrated document', () => {
   const page = documentLoad(); page.restore();
   expect(page.location.reload).toHaveBeenCalledTimes(1);
-  const hydrated = documentLoad(); hydrated.surface.__mediaPanelHistoryStartup!.ready = true;
+  const hydrated = documentLoad('/current', undefined, 0, {
+    state: { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: { tree: [] } },
+  });
+  hydrated.surface.__mediaPanelHistoryStartup!.ready = true;
   hydrated.restore(); expect(hydrated.location.reload).not.toHaveBeenCalled();
+});
+
+const entry = (key: string, previousUrl?: string, previousKey?: string) => ({
+  __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: { tree: [], payload: 'private-router-payload' },
+  mediaPanelEntryKey: key,
+  mediaPanelPreviousUrl: previousUrl && `https://panel.test${previousUrl}`,
+  mediaPanelPreviousEntryKey: previousKey,
+});
+
+function mediaTrail() {
+  const page = documentLoad('/grid/shuffle', undefined, 0, { state: entry('feed') });
+  page.surface.__mediaPanelHistoryStartup!.ready = true;
+  page.history.pushState(entry('one', '/grid/shuffle', 'feed'), '', '/one?sort=shuffle');
+  page.history.pushState(entry('two', '/one?sort=shuffle', 'one'), '', '/two?sort=shuffle');
+  return page;
+}
+
+it('reloads a restored Safari entry with null state and retains its actual predecessor', () => {
+  const page = mediaTrail();
+  const length = page.history.length;
+  const event = page.traverse('/one?sort=shuffle', null);
+  expect(page.location.reload).toHaveBeenCalledTimes(1);
+  expect(event.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+  expect(page.history.state).toMatchObject({
+    mediaPanelEntryKey: 'one', mediaPanelPreviousUrl: 'https://panel.test/grid/shuffle',
+    mediaPanelPreviousEntryKey: 'feed',
+  });
+  expect(page.history.state).not.toHaveProperty('__NA');
+  expect(page.history.length).toBe(length);
+  // The corrective reload must keep Back available after a new document loads.
+  const reloaded = documentLoad('/one?sort=shuffle', undefined, 0, {
+    state: page.history.state, storage: page.storage, length, type: 'reload',
+  });
+  expect(reloaded.history.state?.mediaPanelPreviousEntryKey).toBe('feed');
+});
+
+it('retains forward-entry identity when Safari also loses its state', () => {
+  const page = mediaTrail();
+  page.traverse('/one?sort=shuffle', entry('one', '/grid/shuffle', 'feed'));
+  page.traverse('/two?sort=shuffle', null);
+  expect(page.history.state?.mediaPanelEntryKey).toBe('two');
+  expect(page.history.state?.mediaPanelPreviousEntryKey).toBe('one');
+  expect(page.location.reload).toHaveBeenCalledTimes(1);
+});
+
+it('restores only app metadata when a discarded document loses its current state', () => {
+  const page = mediaTrail();
+  const resumed = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+    state: { freshFrameworkField: true },
+  });
+  expect(resumed.history.state).toEqual({
+    freshFrameworkField: true, mediaPanelEntryKey: 'two',
+    mediaPanelPreviousEntryKey: 'one', mediaPanelPreviousUrl: 'https://panel.test/one?sort=shuffle',
+  });
+  expect(resumed.originalPush).not.toHaveBeenCalled();
+  expect(resumed.location.reload).not.toHaveBeenCalled();
+  expect([...page.storage.values()].join('')).not.toContain('private-router-payload');
+});
+
+it.each([
+  { length: 1 }, { path: '/different' }, { referrer: 'https://external.test/' }, { redirects: 1 },
+])('does not attach an old entry to a new or redirected document: %j', change => {
+  const page = mediaTrail();
+  const loaded = documentLoad(change.path ?? '/two?sort=shuffle', undefined, change.redirects ?? 0, {
+    storage: page.storage, length: page.history.length, ...change,
+  });
+  expect(loaded.history.state).toBeNull();
+  expect(loaded.originalReplace).not.toHaveBeenCalled();
+});
+
+it('keeps the selected native entry authoritative over a stored checkpoint', () => {
+  const page = mediaTrail();
+  const loaded = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, state: entry('distinct', '/different', 'other'),
+  });
+  expect(loaded.history.state?.mediaPanelEntryKey).toBe('distinct');
+});
+
+it('recovers an incompatible router snapshot after hydration without replaying it', () => {
+  const page = mediaTrail();
+  const event = page.traverse('/one?sort=shuffle', { ...entry('one', '/grid/shuffle', 'feed'),
+    __PRIVATE_NEXTJS_INTERNALS_TREE: ['older-router-format'],
+  });
+  expect(event.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+  expect(page.location.reload).toHaveBeenCalledTimes(1);
+});
+
+it('still recovers missing router state when session storage is unavailable', () => {
+  const page = documentLoad('/current', undefined, 0, { storageBlocked: true });
+  page.surface.__mediaPanelHistoryStartup!.ready = true;
+  expect(() => page.traverse('/older', null)).not.toThrow();
+  expect(page.location.reload).toHaveBeenCalledTimes(1);
+});
+
+it('does not reload a null-state hash traversal on the same rendered route', () => {
+  const page = mediaTrail();
+  page.traverse('/two?sort=shuffle#section', null);
+  expect(page.location.reload).not.toHaveBeenCalled();
+});
+
+it('does not recover a discarded forward branch at a repeated URL', () => {
+  const page = mediaTrail();
+  page.traverse('/one?sort=shuffle', entry('one', '/grid/shuffle', 'feed'));
+  page.history.pushState(entry('new-two', '/one?sort=shuffle', 'one'), '', '/two?sort=shuffle');
+  page.traverse('/one?sort=shuffle', entry('one', '/grid/shuffle', 'feed'));
+  page.traverse('/two?sort=shuffle', null);
+  expect(page.history.state?.mediaPanelEntryKey).toBe('new-two');
+});
+
+it('uses the updated predecessor URL after a canonical replace', () => {
+  const page = mediaTrail();
+  page.traverse('/one?sort=shuffle', entry('one', '/grid/shuffle', 'feed'));
+  page.history.replaceState(entry('one', '/grid/shuffle', 'feed'), '', '/one?sort=takenAt');
+  page.traverse('/two?sort=shuffle', entry('two', '/one?sort=shuffle', 'one'));
+  const resumed = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+  });
+  expect(resumed.history.state?.mediaPanelPreviousUrl).toBe('https://panel.test/one?sort=takenAt');
+});
+
+it('bounds metadata retention without storing router trees or growing browser history on reload', () => {
+  const page = mediaTrail();
+  for (let index = 0; index < 300; index++) {
+    page.history.pushState(entry(`entry-${index}`, '/two?sort=shuffle', 'two'), '', `/media-${index}`);
+  }
+  const saved = JSON.parse([...page.storage.values()][0]);
+  expect(saved.entries).toHaveLength(256);
+  expect(saved.entries.at(-1).key).toBe('entry-299');
+  expect([...page.storage.values()].join('')).not.toContain('private-router-payload');
+});
+
+it.each(['/password-reset?token=reset-secret', '/verify-login?code=verification-secret',
+  '/api/auth/callback?code=provider-secret', '/somewhere?access_token=access-secret',
+])('does not persist authentication or credential URLs: %s', path => {
+  const page = mediaTrail();
+  page.history.pushState(entry('authentication', '/two?sort=shuffle', 'two'), '', path);
+  const saved = [...page.storage.values()].join('');
+  expect(saved).not.toContain(path);
+  expect(saved).not.toContain('-secret');
+  expect(JSON.parse([...page.storage.values()][0]).active).toBeUndefined();
+});
+
+it('recovers a hydrated BFCache document after Safari drops its router state', () => {
+  const page = mediaTrail();
+  page.history.state = null;
+  page.restore();
+  const restored = page.history.state as EntryState;
+  expect(restored?.mediaPanelEntryKey).toBe('two');
+  expect(restored?.mediaPanelPreviousEntryKey).toBe('one');
+  expect(page.location.reload).toHaveBeenCalledTimes(1);
+});
+
+it('reads newer tab metadata before restoring an older frozen document', () => {
+  const older = mediaTrail();
+  const newer = documentLoad('/two?sort=shuffle', undefined, 0, {
+    state: older.history.state, storage: older.storage, length: older.history.length,
+  });
+  newer.surface.__mediaPanelHistoryStartup!.ready = true;
+  newer.history.pushState(entry('three', '/two?sort=shuffle', 'two'), '', '/three');
+  // BFCache restores the older document without rerunning its inline script.
+  older.history.state = null;
+  older.history.length = newer.history.length;
+  older.restore();
+  const restored = older.history.state as EntryState;
+  expect(restored?.mediaPanelEntryKey).toBe('two');
+  expect(restored?.mediaPanelPreviousEntryKey).toBe('one');
+  expect(older.location.reload).toHaveBeenCalledTimes(1);
 });
