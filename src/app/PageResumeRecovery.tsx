@@ -14,6 +14,7 @@ import {
   currentHistoryKey, ensureLegacyHistoryTracking, getHeaderBackHref,
   subscribeToHistoryEntryChanges,
 } from '@/utility/back-navigation';
+import { markHistoryReady } from '@/utility/history-startup';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
 // state while leaving the App Router tree mounted but visually blank. Keep
@@ -24,6 +25,8 @@ export default function PageResumeRecovery() {
   const recoveringRef = useRef(false);
   const checkedShuffleNavigation = useRef(false);
   const pendingShuffleObserver = useRef<MutationObserver | undefined>(undefined);
+
+  useEffect(() => { markHistoryReady(); }, []);
 
   useEffect(() => {
     const root = document.documentElement;

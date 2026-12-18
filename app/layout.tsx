@@ -35,6 +35,7 @@ import PageResumeRecovery from '@/app/PageResumeRecovery';
 import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPanel';
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
 import InlineDocumentScript from '@/components/InlineDocumentScript';
+import { HISTORY_STARTUP_SCRIPT } from '@/utility/history-startup';
 
 import '../tailwind.css';
 import { Geist, IBM_Plex_Mono } from 'next/font/google';
@@ -122,6 +123,9 @@ export default async function RootLayout({
       suppressHydrationWarning
       className={cn('font-sans', geist.variable, plexMono.variable)}
     >
+      <head>
+        <InlineDocumentScript id="history-startup" html={HISTORY_STARTUP_SCRIPT} />
+      </head>
       <body className={clsx(
         // Center on large screens
         '3xl:flex flex-col items-center',
