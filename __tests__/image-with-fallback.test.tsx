@@ -60,9 +60,11 @@ describe('optimized image fallback', () => {
         {...{ cancelOnUnmount: true, placeholderOnly }} />
     </>;
     const view = render(images());
-    const pending = view.getByAltText('Pending');
+    const pending = view.getByAltText('Pending') as HTMLImageElement;
     const loaded = view.getByAltText('Loaded');
     pending.setAttribute('srcset', '/pending-2x.jpg 2x');
+    const replaceSource = jest.spyOn(pending, 'src', 'set');
+    const removeCandidates = jest.spyOn(pending, 'removeAttribute');
     Object.defineProperty(loaded, 'complete', { value: true });
 
     view.rerender(images(true));
@@ -70,6 +72,9 @@ describe('optimized image fallback', () => {
     expect(pending.isConnected).toBe(false);
     expect(pending.getAttribute('srcset')).toBeNull();
     expect(pending.getAttribute('src')).toMatch(/^data:image\/gif/);
+    // Removing srcset first can start the largest fallback on Safari.
+    expect(replaceSource.mock.invocationCallOrder[0])
+      .toBeLessThan(removeCandidates.mock.invocationCallOrder[0]);
     expect(loaded.getAttribute('src')).toContain('loaded.jpg');
   });
 

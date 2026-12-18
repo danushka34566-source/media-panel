@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 // Leave room for viewport requests on HTTP/1.1 storage and image origins.
 const MAX_BACKGROUND_POSTERS = 4;
+// Keep pending work reprioritizable in this queue. Browsers, especially
+// WebKit, can retain detached images in their own connection queues.
+const MAX_VIEWPORT_POSTERS = 12;
+const FAST_SCROLL_REQUEST_DELAY_MS = 100;
 const BACKGROUND_BATCH_INTERVAL_MS = 250;
 const BACKGROUND_SLOT_TIMEOUT_MS = 4_000;
 const VIEWPORT_RECHECK_DISTANCE_PX = 160;
@@ -31,8 +35,24 @@ let previousScrollSample: { top: number, time: number } | undefined;
 let scrollDirection = 0;
 let lastScrollTime = -Infinity;
 let areQueueListenersAttached = false;
+let scrollResume: (() => void) | undefined;
 
-const hasBackgroundCapacity = () => promotedViewport.size === 0 &&
+// Coalesce fast-scroll destinations before giving their images to a browser
+// queue that may not cancel detached requests. The latest caller owns release.
+export function deferGridPosterRequestsForScroll() {
+  scrollResume?.();
+  const resume = () => {
+    if (scrollResume !== resume) { return; }
+    window.clearTimeout(timer);
+    scrollResume = undefined;
+    schedule(true);
+  };
+  scrollResume = resume;
+  const timer = window.setTimeout(resume, FAST_SCROLL_REQUEST_DELAY_MS);
+  return resume;
+}
+
+const hasBackgroundCapacity = () => !scrollResume && promotedViewport.size === 0 &&
   nextBatchTimer === undefined &&
   activeBackground.size < MAX_BACKGROUND_POSTERS;
 
@@ -47,6 +67,13 @@ const isWithinPreloadRange = (bounds: DOMRect, height: number) =>
   bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
 
 const promote = (request: PosterRequest) => {
+  if (!promotedViewport.has(request) &&
+      (scrollResume || promotedViewport.size >= MAX_VIEWPORT_POSTERS)) {
+    if (request.started) { request.cancel(); }
+    queued.add(request);
+    return;
+  }
+  queued.delete(request);
   promotedViewport.add(request);
   request.start(true);
 };
@@ -151,7 +178,6 @@ const schedule = (checkViewport = false) => {
       if (side === 0) {
         // Scroll can outrun the observer callback. Start live viewport
         // posters at high priority without consuming a background slot.
-        queued.delete(request);
         promote(request);
         continue;
       }
@@ -209,7 +235,9 @@ const releaseBackground = (request: PosterRequest) => {
 const releasePromotion = (request: PosterRequest) => {
   if (!promotedViewport.delete(request)) { return; }
   settleEmptyQueue();
-  schedule();
+  // Refill one viewport slot as soon as it frees, even while another
+  // visible image remains pending. Background capacity is a separate budget.
+  schedule(true);
 };
 
 const cancelScheduledBatch = () => {
@@ -377,6 +405,24 @@ export default function useGridPosterRequest({
   useEffect(() => {
     const request = requestRef.current;
     if (!request) { return; }
+    if (immediate) {
+      const bounds = getPosterBounds(request, window.innerWidth);
+      if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
+        // Explicit interaction may bypass scroll coalescing, but an old
+        // Smart selection offscreen must not bypass the viewport queue.
+        if (!request.started || (!promotedViewport.has(request) &&
+            settledSourceRef.current !== request.source)) { request.start(true); }
+        remove(request);
+        removeBackgroundSlot(request);
+        if (settledSourceRef.current !== request.source) {
+          addQueueListeners();
+          promotedViewport.add(request);
+          parkBackgroundRequests();
+          schedule(true);
+        }
+        return;
+      }
+    }
     if ((visible || (!request.started && !nearby)) && settledSourceRef.current !== request.source &&
         !promotedViewport.has(request)) {
       // A newly mounted batch can already be on screen before either
@@ -385,7 +431,6 @@ export default function useGridPosterRequest({
       const bounds = getPosterBounds(request, window.innerWidth);
       if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
         addQueueListeners();
-        queued.delete(request);
         removeBackgroundSlot(request);
         promote(request);
         parkBackgroundRequests();
@@ -393,12 +438,7 @@ export default function useGridPosterRequest({
         return;
       }
     }
-    if (immediate) {
-      if (!request.started) { request.start(); }
-      remove(request);
-      releaseBackground(request);
-      if (promotedViewport.has(request)) { schedule(true); }
-    } else if (promotedViewport.has(request)) {
+    if (promotedViewport.has(request)) {
       schedule(true);
     } else if (visible && !request.started) {
       // A card can enter view before its layout is available to this effect.
@@ -465,7 +505,7 @@ export default function useGridPosterRequest({
   const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
   const hasStarted = startedPoster?.source === source;
   return {
-    canRequestPoster: !limited || immediate || hasStarted,
+    canRequestPoster: !limited || hasStarted,
     prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
     onPosterSettled: onPosterReady,
     onPosterError,

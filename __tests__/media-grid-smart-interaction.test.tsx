@@ -885,6 +885,18 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    // Fast jumps mount the visible batch before spending work on warmup.
+    expect(observed.size).toBe(24);
+    expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
+    expect(view.queryByTestId('510')).toBeNull();
+    act(() => { jest.advanceTimersByTime(60); });
+    scroll += 10;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    act(() => { jest.advanceTimersByTime(80); });
+    expect(view.queryByTestId('510')).toBeNull();
+    act(() => { jest.advanceTimersByTime(60); });
     expect(observed.size).toBe(48);
     expect(group.classList.contains('media-grid-dormant-group')).toBe(true);
     expect(deepGroup.classList.contains('media-grid-dormant-group')).toBe(false);
@@ -934,6 +946,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    // An already-warm viewport keeps its band; do not unmount/recreate it.
     expect(view.getByTestId(String(animatedTile)).dataset.observeMedia).toBe('true');
 
     scroll = 0;
@@ -942,6 +955,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
+    act(() => { jest.advanceTimersByTime(140); });
 
     viewportHeight.replaceValue(window.innerHeight - 50);
     fireEvent.resize(window);
@@ -975,6 +989,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    act(() => { jest.advanceTimersByTime(140); });
     const tail = Array.from({ length: 25 }, (_, index) => ({ id: String(743 + index) }) as Media);
     view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended, ...tail]} /></>);
     measurements.push(...tail.map(measureTile));
@@ -983,6 +998,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    act(() => { jest.advanceTimersByTime(140); });
     expect(view.getByTestId('743').dataset.observeMedia).toBe('true');
 
     scroll = 500 * 200;
@@ -1000,6 +1016,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    act(() => { jest.advanceTimersByTime(140); });
     expect(view.queryByTestId('479')).not.toBeNull();
     expect(view.queryByTestId('504')).toBeNull();
 
@@ -1008,6 +1025,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
+    act(() => { jest.advanceTimersByTime(140); });
     expect(view.queryByTestId('479')).not.toBeNull();
     expect(view.queryByTestId('504')).not.toBeNull();
     expect(mockCreateGridBatch).toHaveBeenCalledTimes(5);

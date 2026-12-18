@@ -27,6 +27,7 @@ import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
+import { deferGridPosterRequestsForScroll } from './useGridPosterRequest';
 import { getFeedSortByFromPath } from './sort/path';
 import {
   MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition,
@@ -54,6 +55,7 @@ const GRID_LINK_GROUPS_PER_FRAME = 4;
 const GRID_MEDIA_BAND_MARGIN = 2600;
 // Leave at least 2400px for the preview observers even between layout checks.
 const GRID_SCROLL_MEASUREMENT_STEP_PX = 192;
+const GRID_FAST_SCROLL_SETTLE_MS = 120;
 const INITIAL_MEDIA_BAND = {
   first: 0,
   last: Math.ceil(FIRST_GRID_BATCH_SIZE / GRID_RENDER_BATCH_SIZE) - 1,
@@ -375,13 +377,25 @@ function useNearbyGridBatches(
     if (!windowMedia || !grid) { return; }
     let frame: number | undefined;
     let restorePaintFrame: number | undefined;
+    let warmupTimer: number | undefined;
+    let viewportOnly = false;
+    let fastJumpPending = false;
+    let resumePosterRequests: (() => void) | undefined;
     let measuredScrollTop: number | undefined;
     let measuredTileCount = 0;
     let measuredWidth = -1;
     let measuredViewportWidth = -1;
     let measuredHeight = -1;
     const bounds = new Map<number, { top: number, bottom: number }>();
-    const update = (margin = GRID_MEDIA_BAND_MARGIN) => {
+    const deferWarmup = () => {
+      window.clearTimeout(warmupTimer);
+      warmupTimer = window.setTimeout(() => {
+        warmupTimer = undefined;
+        viewportOnly = false;
+        schedule();
+      }, GRID_FAST_SCROLL_SETTLE_MS);
+    };
+    const update = (margin?: number) => {
       frame = undefined;
       measuredScrollTop = window.scrollY;
       const tileCount = committedTileCount.current;
@@ -462,11 +476,25 @@ function useNearbyGridBatches(
         }
         return low;
       };
+      if (fastJumpPending && margin === undefined) {
+        fastJumpPending = false;
+        const firstVisible = findBoundary(batch => getBounds(batch).bottom + gridTop >= 0);
+        const lastVisible = findBoundary(batch => getBounds(batch).top + gridTop > window.innerHeight) - 1;
+        const mounted = committedRange.current;
+        // Keep a warm band intact when it already covers the new viewport.
+        // Only a cold jump needs a smaller, urgent mount before overscan.
+        if (firstVisible < mounted.first || lastVisible > mounted.last) {
+          viewportOnly = true;
+          resumePosterRequests = deferGridPosterRequestsForScroll();
+          deferWarmup();
+        }
+      }
+      const overscan = margin ?? (viewportOnly ? 0 : GRID_MEDIA_BAND_MARGIN);
       const first = findBoundary(batch =>
-        getBounds(batch).bottom + gridTop >= -margin,
+        getBounds(batch).bottom + gridTop >= -overscan,
       );
       const last = findBoundary(batch => (
-        getBounds(batch).top + gridTop > window.innerHeight + margin
+        getBounds(batch).top + gridTop > window.innerHeight + overscan
       )) - 1;
       const previous = lastMeasuredRange.current;
       if (previous.first !== first || previous.last !== last) {
@@ -484,16 +512,38 @@ function useNearbyGridBatches(
       if (event.target instanceof Element) {
         // The grid can live inside a scrolling container. Its position can
         // change independently of window.scrollY, unlike a sibling sidebar.
-        if (event.target.contains(grid)) { schedule(); }
+        if (event.target.contains(grid)) {
+          fastJumpPending = true;
+          if (viewportOnly) {
+            deferWarmup();
+            resumePosterRequests = deferGridPosterRequestsForScroll();
+          }
+          schedule();
+        }
         return;
       }
-      if (measuredScrollTop === undefined ||
-          Math.abs(window.scrollY - measuredScrollTop) >= GRID_SCROLL_MEASUREMENT_STEP_PX) {
+      const distance = measuredScrollTop === undefined
+        ? 0 : Math.abs(window.scrollY - measuredScrollTop);
+      if (distance >= Math.max(GRID_SCROLL_MEASUREMENT_STEP_PX, window.innerHeight / 2)) {
+        // A fling can skip the whole mounted band. Mounting thousands of
+        // offscreen pixels first delays the visible cards' image effects.
+        fastJumpPending = true;
+      }
+      if (viewportOnly || fastJumpPending) {
+        resumePosterRequests = deferGridPosterRequestsForScroll();
+      }
+      if (viewportOnly) { deferWarmup(); }
+      if (viewportOnly || measuredScrollTop === undefined ||
+          distance >= GRID_SCROLL_MEASUREMENT_STEP_PX) {
         schedule();
       }
     };
     const onRestoredScroll = (event: Event) => {
       if (!(event.target instanceof Element) || !event.target.contains(grid)) { return; }
+      window.clearTimeout(warmupTimer);
+      viewportOnly = false;
+      fastJumpPending = false;
+      resumePosterRequests?.();
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       // Back restores the saved tile from a layout effect when it already
       // exists. Bring visible rows into the same commit, then warm the larger
@@ -522,6 +572,8 @@ function useNearbyGridBatches(
       scheduleMeasurement.current = undefined;
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       if (restorePaintFrame !== undefined) { window.cancelAnimationFrame(restorePaintFrame); }
+      window.clearTimeout(warmupTimer);
+      resumePosterRequests?.();
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', schedule);
       window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);

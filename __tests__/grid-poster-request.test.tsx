@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
-import useGridPosterRequest from '@/media/useGridPosterRequest';
+import useGridPosterRequest, { deferGridPosterRequestsForScroll } from '@/media/useGridPosterRequest';
 
 function Card({ id, top, immediate = false, nearby = true, visible = false, pauseBackground = false,
   initiallyRequested = false }: {
@@ -41,23 +41,31 @@ it('shares one set of poster queue listeners across a mounted batch', () => {
 });
 
 it('releases an unfinished visible request after leaving the preload area and keeps settled posters', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
   const cards = (immediate: boolean, nearby: boolean) => <>
-    <Card id="unfinished" top={10} {...{ immediate, nearby }} />
-    <Card id="settled" top={20} {...{ immediate, nearby }} />
+    <Card id="unfinished" top={nearby ? 10 : 3000} {...{ immediate, nearby }} />
+    <Card id="settled" top={nearby ? 20 : 3010} {...{ immediate, nearby }} />
   </>;
   const view = render(cards(true, true));
   const unfinished = view.getByTestId('unfinished');
   const settled = view.getByTestId('settled');
-  fireEvent.click(settled);
-
-  view.rerender(cards(false, true));
-  expect(unfinished.dataset.requested).toBe('true');
-  view.rerender(cards(false, false));
-  expect(unfinished.dataset.requested).toBe('false');
-  expect(settled.dataset.requested).toBe('true');
-
-  view.rerender(cards(true, true));
-  expect(unfinished.dataset.requested).toBe('true');
+  try {
+    fireEvent.click(settled);
+    view.rerender(cards(false, true));
+    expect(unfinished.dataset.requested).toBe('true');
+    view.rerender(cards(false, false));
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(unfinished.dataset.requested).toBe('false');
+    expect(settled.dataset.requested).toBe('true');
+    view.rerender(cards(true, true));
+    expect(unfinished.dataset.requested).toBe('true');
+  } finally {
+    view.unmount(); bounds.mockRestore(); jest.useRealTimers();
+  }
 });
 
 it('releases speculative posters while a detail navigation is pending', () => {
@@ -72,6 +80,7 @@ it('releases speculative posters while a detail navigation is pending', () => {
   </>;
   const view = render(cards(false));
   try {
+    fireEvent.click(view.getByTestId('visible'));
     act(() => jest.advanceTimersByTime(20));
     expect(view.getByTestId('nearby').dataset.requested).toBe('true');
     view.rerender(cards(true));
@@ -171,6 +180,105 @@ it('starts all newly visible posters on a scroll jump while the background slots
     bounds.mockRestore();
     scroll.restore();
     jest.useRealTimers();
+  }
+});
+
+it('keeps an offscreen Smart selection queued while an on-screen interaction bypasses a scroll hold', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const resume = deferGridPosterRequestsForScroll();
+  const view = render(<>
+    <Card id="selected-offscreen" top={window.innerHeight + 100} immediate />
+    <Card id="selected-visible" top={10} immediate />
+  </>);
+  try {
+    expect(view.getByTestId('selected-visible').dataset.requested).toBe('true');
+    expect(view.getByTestId('selected-offscreen').dataset.requested).toBe('false');
+    act(() => { jest.advanceTimersByTime(140); });
+    expect(view.getByTestId('selected-offscreen').dataset.requested).toBe('false');
+    fireEvent.click(view.getByTestId('selected-visible'));
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(view.getByTestId('selected-offscreen').dataset.requested).toBe('true');
+    expect(view.getByTestId('selected-offscreen').dataset.priority).toBe('low');
+  } finally {
+    resume(); view.unmount(); bounds.mockRestore(); jest.useRealTimers();
+  }
+});
+
+it('coalesces fast-scroll destinations and lets only the latest hold release queued posters', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const first = deferGridPosterRequestsForScroll();
+  const view = render(<Card id="destination" top={10} />);
+  let latest = first;
+  try {
+    act(() => { jest.advanceTimersByTime(70); });
+    expect(view.getByTestId('destination').dataset.requested).toBe('false');
+    latest = deferGridPosterRequestsForScroll();
+    first();
+    act(() => { jest.advanceTimersByTime(70); });
+    expect(view.getByTestId('destination').dataset.requested).toBe('false');
+    act(() => { jest.advanceTimersByTime(60); });
+    expect(view.getByTestId('destination').dataset.requested).toBe('true');
+    expect(view.getByTestId('destination').dataset.priority).toBe('high');
+  } finally {
+    latest(); view.unmount(); bounds.mockRestore(); jest.useRealTimers();
+  }
+});
+
+it('keeps excess viewport requests out of the native browser queue and refills each freed slot', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const view = render(<>{Array.from({ length: 30 }, (_, i) =>
+    <Card key={i} id={`visible-${i}`} top={10} />)}</>);
+  const requested = () => view.getAllByTestId(/^visible-/)
+    .filter(card => card.dataset.requested === 'true');
+  try {
+    act(() => { jest.advanceTimersByTime(20); });
+    const firstBatch = requested();
+    expect(firstBatch.length).toBeGreaterThan(0);
+    expect(firstBatch.length).toBeLessThan(30);
+    fireEvent.click(firstBatch[0]);
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(requested()).toHaveLength(firstBatch.length + 1);
+    expect(view.getByTestId('visible-29').dataset.requested).toBe('false');
+  } finally {
+    view.unmount(); bounds.mockRestore(); jest.useRealTimers();
+  }
+});
+
+it('drops queued old-viewport work before admitting a fresh viewport after a fling', () => {
+  jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+    });
+  const view = render(<>
+    {Array.from({ length: 30 }, (_, i) => <Card key={i} id={`old-${i}`} top={10} />)}
+    {Array.from({ length: 6 }, (_, i) => <Card key={i} id={`new-${i}`} top={3000} />)}
+  </>);
+  try {
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(view.getByTestId('old-29').dataset.requested).toBe('false');
+    scroll.replaceValue(3000);
+    fireEvent.scroll(window);
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(view.getAllByTestId(/^old-/).every(card => card.dataset.requested === 'false')).toBe(true);
+    expect(view.getAllByTestId(/^new-/).every(card => card.dataset.requested === 'true')).toBe(true);
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(view.getByTestId('old-29').dataset.requested).toBe('false');
+  } finally {
+    view.unmount(); bounds.mockRestore(); scroll.restore(); jest.useRealTimers();
   }
 });
 
@@ -333,7 +441,7 @@ it('expires stalled background images without discarding a card already visible'
       return new DOMRect(0, Number(this.dataset.top), 100, 80);
     });
   const cards = (visible: boolean, promote = false) => <>
-    <Card id="first" top={height + 10} immediate={promote} />
+    <Card id="first" top={promote ? 10 : height + 10} immediate={promote} />
     <Card id="enters-view" top={visible ? 10 : height + 20} />
     <Card id="third" top={height + 30} />
     <Card id="fourth" top={height + 40} />
@@ -416,16 +524,19 @@ it('warms posters in the current scroll direction and lets visible images start 
     scrollTop.replaceValue(200);
     view.rerender(cards('down', -110, window.innerHeight + 100));
     expect(view.getByTestId('down-visible').dataset.requested).toBe('true');
+    fireEvent.click(view.getByTestId('down-visible'));
     nextFrame();
     expect(started('down')).toEqual([6, 7, 8, 9]);
 
     scrollTop.replaceValue(100);
     view.rerender(cards('up', -200, window.innerHeight + 10));
+    fireEvent.click(view.getByTestId('up-visible'));
     nextFrame();
     expect(started('up')).toEqual([0, 1, 2, 3]);
 
     act(() => jest.advanceTimersByTime(520));
     view.rerender(cards('still', -200, window.innerHeight + 10));
+    fireEvent.click(view.getByTestId('still-visible'));
     nextFrame();
     expect(started('still')).toEqual([6, 7, 8, 9]);
   } finally {

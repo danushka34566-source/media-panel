@@ -449,8 +449,10 @@ export default function ImageWithFallback({
       if (!image || image.isConnected || image.complete) { return; }
       // A detached image can keep its network request and occupy a slot.
       // Switch sources after detach so the old request is released.
-      image.removeAttribute('srcset');
       image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      // Clear responsive candidates only after their fallback is local.
+      // WebKit can otherwise start the largest remote src during cancellation.
+      image.removeAttribute('srcset');
     };
   }, [cancelOnUnmount, didStall, directRetry, placeholderOnly, refProp]);
 
