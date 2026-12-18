@@ -76,3 +76,11 @@ export const reloadPreservingShuffle = () => {
   storeCookie(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, '1', '/', 10);
   window.location.reload();
 };
+
+// An explicit feed control records intent without guessing from reload timing.
+export const refreshShuffleFromUser = () => {
+  if (!isShuffleRefreshPath(window.location.pathname) || !document.querySelector('[data-shuffle-feed]')) return;
+  storeCookie(SHUFFLE_RELOAD_REQUEST_COOKIE,
+    encodeURIComponent(window.location.pathname + window.location.search), '/', 15);
+  window.location.reload();
+};

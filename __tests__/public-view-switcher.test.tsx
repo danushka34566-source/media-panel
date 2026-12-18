@@ -4,6 +4,7 @@ import AppViewSwitcher, { type SwitcherSelection } from '@/app/AppViewSwitcher';
 import NavClient from '@/app/NavClient';
 import useStickyNav from '@/app/useStickyNav';
 import { DETAIL_NAVIGATION_START_EVENT } from '@/media/detail-navigation-status';
+import { refreshShuffleFromUser } from '@/media/sort/reload';
 
 const mockNavigate = jest.fn();
 const mockPrefetch = jest.fn();
@@ -77,6 +78,7 @@ jest.mock('../src/app/config', () => ({
 jest.mock('../src/admin/AdminAppMenu', () => () => null);
 jest.mock('../src/toast', () => ({ toastWarning: jest.fn() }));
 jest.mock('../src/media/sort/SortMenu', () => () => null);
+jest.mock('../src/media/sort/reload', () => ({ refreshShuffleFromUser: jest.fn() }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({
   selectOrderedSortAction: (path: string) => mockSelectOrderedSort(path),
 }));
@@ -112,6 +114,17 @@ it('labels the gallery links and provides a focusable Search button', () => {
   fireEvent.click(search);
   expect(mockSetIsCommandKOpen).toHaveBeenCalledWith(true);
   expect(document.activeElement).toBe(search);
+});
+
+it.each([
+  ['/grid/shuffle',true], ['/full/shuffle',true], ['/grid',false],
+  ['/profile',false], ['/media-id',false],
+] as const)('offers manual reshuffling only on the shuffle feed %s', (path, visible) => {
+  mockPathname=path;
+  renderSwitcher(path.startsWith('/grid')?'grid':'full');
+  const button=screen.queryByRole('button',{name:'Refresh shuffle'});
+  expect(Boolean(button)).toBe(visible);
+  if(button){fireEvent.click(button);expect(refreshShuffleFromUser).toHaveBeenCalledTimes(1);}
 });
 
 it('opens Back for a real in-app entry and closes it without replacing the current feed', async () => {

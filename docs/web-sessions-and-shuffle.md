@@ -37,8 +37,8 @@ cookies are renewed with the same value when a document is opened.
 Opening an explicit shuffle feed also remembers that browser's selected sort,
 so reopening the home page after logout does not silently select a different order.
 
-Only trusted F5/Ctrl+R/Cmd+R shortcuts request rotation, and only on full/grid
-shuffle feeds. Keyboard-only
+The header's **Refresh shuffle** control and trusted F5/Ctrl+R/Cmd+R shortcuts
+request rotation only on full/grid shuffle feeds. Keyboard-only
 signals are consumed once; ordinary browser reload timing never creates a request.
 Browser toolbar refreshes and automatic/restored reloads are not reliably
 distinguishable by websites, so an ambiguous reload preserves the existing order.
