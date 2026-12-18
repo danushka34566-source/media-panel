@@ -124,8 +124,8 @@ The only required panel environment value is `DATABASE_URL`. The first build
 imports existing application environment settings into protected PostgreSQL
 configuration, retains the current authentication secret, or creates one securely.
 After owner verification, `/admin/configuration/setup` opens the existing
-**Admin → Configuration** checklist. Use each row's Edit or Manage button to
-configure settings in a dialog.
+**Admin → Configuration** checklist. Simple switches save directly in the row;
+use Edit or Manage for settings with fields or multiple options.
 
 ### Run the panel with Docker
 

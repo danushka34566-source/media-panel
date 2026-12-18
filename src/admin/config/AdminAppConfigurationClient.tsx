@@ -10,6 +10,7 @@ import {
   JSX,
   ReactNode,
   useEffect,
+  useRef,
   useState,
   useTransition,
 } from 'react';
@@ -51,6 +52,8 @@ import type { SiteAccessSettings } from '@/auth/site-access-schema';
 import ConfigurationEditor, { type ConfigurationView } from '@/configuration/ConfigurationEditor';
 import ConfigurationSettingsDialog from './ConfigurationSettingsDialog';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { LoaderCircle } from 'lucide-react';
 import catalog from '../../../configuration/catalog.cjs';
 import { saveConfigurationAction } from '@/configuration/actions';
 
@@ -59,6 +62,32 @@ type SettingsDialog = {
   kind: 'fields' | 'access' | 'processing' | 'groups' | 'static';
   keys?: string[];
 };
+
+const inlineToggleLabels: Record<string, string> = {
+  NEXT_PUBLIC_UNIQUE_MEDIA_NAMES: 'Unique media filenames',
+  NEXT_PUBLIC_BLUR_DISABLED: 'Image blur',
+  NEXT_PUBLIC_HIDE_CATEGORIES_ON_MOBILE: 'Show on mobile',
+  NEXT_PUBLIC_HIDE_CATEGORY_IMAGE_HOVERS: 'Show image hovers',
+  NEXT_PUBLIC_EXHAUSTIVE_SIDEBAR_CATEGORIES: 'Collapsible sidebar',
+  NEXT_PUBLIC_HIDE_TAGS_WITH_ONE_MEDIA: 'Hide tags with only one media item',
+  NEXT_PUBLIC_HIDE_KEYBOARD_SHORTCUT_TOOLTIPS: 'Show keyboard shortcut tooltips',
+  NEXT_PUBLIC_HIDE_EXIF_DATA: 'Show EXIF data',
+  NEXT_PUBLIC_HIDE_ZOOM_CONTROLS: 'Show zoom controls',
+  NEXT_PUBLIC_HIDE_TAKEN_AT_TIME: 'Show taken at time',
+  NEXT_PUBLIC_HIDE_REPO_LINK: 'Show repo link',
+};
+// These rows describe the enabled feature; their stored flags disable it.
+const invertedToggles = new Set([
+  'NEXT_PUBLIC_BLUR_DISABLED',
+  'NEXT_PUBLIC_HIDE_CATEGORIES_ON_MOBILE',
+  'NEXT_PUBLIC_HIDE_CATEGORY_IMAGE_HOVERS',
+  'NEXT_PUBLIC_EXHAUSTIVE_SIDEBAR_CATEGORIES',
+  'NEXT_PUBLIC_HIDE_KEYBOARD_SHORTCUT_TOOLTIPS',
+  'NEXT_PUBLIC_HIDE_EXIF_DATA',
+  'NEXT_PUBLIC_HIDE_ZOOM_CONTROLS',
+  'NEXT_PUBLIC_HIDE_TAKEN_AT_TIME',
+  'NEXT_PUBLIC_HIDE_REPO_LINK',
+]);
 
 export default function AdminAppConfigurationClient({
   // Storage
@@ -193,9 +222,33 @@ export default function AdminAppConfigurationClient({
   const [dialogBusy, setDialogBusy] = useState(false);
   const [isFinishing, finishSetup] = useTransition();
   const [completionError, setCompletionError] = useState('');
+  const [savingToggle, setSavingToggle] = useState<string>();
+  const [toggleError, setToggleError] = useState<{ key: string; message: string }>();
+  const toggleInFlight = useRef(false);
+  const controlsBusy = dialogBusy || isFinishing || Boolean(savingToggle);
   const openDialog = (selected: SettingsDialog) => {
-    if (isFinishing || dialogBusy) return;
+    if (controlsBusy || toggleInFlight.current) return;
     setDialog(selected); setDialogSession(value => value + 1); setDialogOpen(true);
+  };
+  const toggleStatus = (key: string, fallback: boolean) => configuration
+    ? (configuration.values[key] === '1') !== invertedToggles.has(key)
+    : fallback;
+  const saveToggle = async (key: string, checked: boolean) => {
+    if (!configuration || controlsBusy || toggleInFlight.current) return;
+    toggleInFlight.current = true;
+    setSavingToggle(key); setToggleError(undefined);
+    try {
+      const enabled = checked !== invertedToggles.has(key);
+      const result = await saveConfigurationAction(configuration.revision,
+        { [key]: enabled ? '1' : '0' }, [], false);
+      if (result.error) setToggleError({ key, message: result.error });
+      else if (result.configuration) setUpdatedConfiguration(result.configuration);
+    } catch {
+      setToggleError({ key, message: 'Could not save this setting. Try again.' });
+    } finally {
+      toggleInFlight.current = false;
+      setSavingToggle(undefined);
+    }
   };
   const isCheckingConnections =
     isAnalyzingConfiguration || isRetryingConnections;
@@ -246,18 +299,34 @@ export default function AdminAppConfigurationClient({
     if (!fields.length) return null;
     const label = fields.length === 1 ? fields[0].label
       : variables.includes('DRIVE_STORAGE_API_KEY') ? 'Drive storage' : 'Cloudflare R2 storage';
+    const toggle = fields.length === 1 && fields[0].type === 'boolean' ? fields[0] : undefined;
+    const error = toggleError?.key === toggle?.key ? toggleError : undefined;
     return <div className="pt-1 flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" variant="outline"
-        aria-label={`Edit ${label}`} disabled={!configuration || dialogBusy || isFinishing}
+      {toggle ? <>
+        <Switch aria-label={inlineToggleLabels[toggle.key] ?? label}
+          checked={toggleStatus(toggle.key, false)} disabled={!configuration || controlsBusy}
+          aria-busy={savingToggle === toggle.key}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `toggle-error-${toggle.key}` : undefined}
+          onCheckedChange={checked => { void saveToggle(toggle.key, checked); }} />
+        {savingToggle === toggle.key && <LoaderCircle className="size-3.5 animate-spin text-dim"
+          role="status" aria-label="Saving setting" />}
+      </> : <Button type="button" size="sm" variant="outline"
+        aria-label={`Edit ${label}`} disabled={!configuration || controlsBusy}
         onClick={() => openDialog({ kind: 'fields', title: `Edit ${label}`,
-          keys: fields.map(field => field.key) })}>Edit</Button>
+          keys: fields.map(field => field.key) })}>Edit</Button>}
       {fields.some(field => configuration?.pendingBuild.includes(field.key)) &&
         <span className="text-xs text-dim">Saved changes need a rebuild</span>}
+      {error && <div className="basis-full flex flex-col items-start gap-1">
+        <p role="alert" id={`toggle-error-${error.key}`} className="text-xs text-destructive">{error.message}</p>
+        {error.message.includes('another session') && <Button type="button" size="sm" variant="outline"
+          onClick={() => window.location.reload()}>Reload configuration</Button>}
+      </div>}
     </div>;
   };
   const renderManage = (title: string, kind: SettingsDialog['kind'], keys?: string[]) =>
     <div className="pt-1"><Button type="button" size="sm" variant="outline"
-      aria-label={`Manage ${title}`} disabled={dialogBusy || isFinishing || (kind === 'fields' && !configuration)}
+      aria-label={`Manage ${title}`} disabled={controlsBusy || (kind === 'fields' && !configuration)}
       onClick={() => openDialog({ title, kind, keys })}>Manage</Button></div>;
 
   const renderSubStatus = (
@@ -599,7 +668,7 @@ export default function AdminAppConfigurationClient({
 
           <ChecklistRow
             title="Unique media filenames"
-            status={areUniqueMediaNamesEnabled}
+            status={toggleStatus('NEXT_PUBLIC_UNIQUE_MEDIA_NAMES', areUniqueMediaNamesEnabled)}
             optional
           >
             Store new uploads and synced media with a generated 12-digit filename. When
@@ -618,7 +687,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Image blur"
-            status={isBlurEnabled}
+            status={toggleStatus('NEXT_PUBLIC_BLUR_DISABLED', isBlurEnabled)}
             optional
           >
             Choose whether blurred image placeholders are stored and displayed.
@@ -638,7 +707,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show on mobile"
-            status={showCategoriesOnMobile}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_CATEGORIES_ON_MOBILE', showCategoriesOnMobile)}
             optional
           >
             <div className="flex flex-col gap-2">
@@ -650,7 +719,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show image hovers"
-            status={showCategoryImageHover}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_CATEGORY_IMAGE_HOVERS', showCategoryImageHover)}
             optional
           >
             <div className="flex flex-col gap-2">
@@ -662,7 +731,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Collapsible sidebar"
-            status={collapseSidebarCategories}
+            status={toggleStatus('NEXT_PUBLIC_EXHAUSTIVE_SIDEBAR_CATEGORIES', collapseSidebarCategories)}
             optional
           >
             Choose whether sidebar groups can collapse or stay expanded.
@@ -670,7 +739,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Hide tags with only 1 photo"
-            status={hideTagsWithOneMedia}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_TAGS_WITH_ONE_MEDIA', hideTagsWithOneMedia)}
             optional
           >
             Choose whether to show tags containing only one media item.
@@ -716,7 +785,7 @@ export default function AdminAppConfigurationClient({
         return <>
           <ChecklistRow
             title="Show keyboard shortcut tooltips"
-            status={showKeyboardShortcutTooltips}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_KEYBOARD_SHORTCUT_TOOLTIPS', showKeyboardShortcutTooltips)}
             optional
           >
             Show shortcut hints in the navigation and previous/next media links.
@@ -724,7 +793,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show EXIF data"
-            status={showExifInfo}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_EXIF_DATA', showExifInfo)}
             optional
           >
             Choose whether EXIF metadata is displayed.
@@ -732,7 +801,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show zoom controls"
-            status={showZoomControls}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_ZOOM_CONTROLS', showZoomControls)}
             optional
           >
             Choose whether fullscreen media zoom controls are displayed.
@@ -740,7 +809,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show taken at time"
-            status={showTakenAtTimeHidden}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_TAKEN_AT_TIME', showTakenAtTimeHidden)}
             optional
           >
             Choose whether capture time appears with media metadata.
@@ -748,7 +817,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Show repo link"
-            status={showRepoLink}
+            status={toggleStatus('NEXT_PUBLIC_HIDE_REPO_LINK', showRepoLink)}
             optional
           >
             Choose whether the repository link appears in the footer.
@@ -759,7 +828,7 @@ export default function AdminAppConfigurationClient({
         return <>
           <ChecklistRow
             title="Grid homepage"
-            status={isGridHomepageEnabled}
+            status={toggleStatus('NEXT_PUBLIC_GRID_HOMEPAGE', isGridHomepageEnabled)}
             optional
           >
             Choose whether the homepage opens in grid view.
@@ -790,7 +859,7 @@ export default function AdminAppConfigurationClient({
 
           <ChecklistRow
             title="Public downloads"
-            status={arePublicDownloadsEnabled}
+            status={toggleStatus('NEXT_PUBLIC_ALLOW_PUBLIC_DOWNLOADS', arePublicDownloadsEnabled)}
             optional
           >
             Allow public media downloads for all visitors.
@@ -812,7 +881,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Site feeds (JSON/RSS)"
-            status={areSiteFeedsEnabled}
+            status={toggleStatus('NEXT_PUBLIC_SITE_FEEDS', areSiteFeedsEnabled)}
             optional
           >
             Enable feeds at
@@ -862,7 +931,7 @@ export default function AdminAppConfigurationClient({
         return <>
           <ChecklistRow
             title="Debug tools"
-            status={areAdminDebugToolsEnabled}
+            status={toggleStatus('ADMIN_DEBUG_TOOLS', areAdminDebugToolsEnabled)}
             optional
           >
             Manage development tools and diagnostic overlays.
@@ -870,7 +939,7 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="SQL debugging"
-            status={isAdminSqlDebugEnabled}
+            status={toggleStatus('ADMIN_SQL_DEBUG', isAdminSqlDebugEnabled)}
             optional
           >
             Manage diagnostic SQL timing output.
@@ -917,7 +986,7 @@ export default function AdminAppConfigurationClient({
         </p>}
         {configuration && !configuration.completed && <div className="mt-3 flex flex-col gap-2">
           {completionError && <p role="alert">{completionError}</p>}
-          <Button type="button" size="sm" variant="outline" disabled={isFinishing || dialogBusy}
+          <Button type="button" size="sm" variant="outline" disabled={controlsBusy}
             onClick={() => finishSetup(async () => {
               setCompletionError('');
               try {

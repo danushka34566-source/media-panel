@@ -14,7 +14,8 @@ Remote worker services keep their own generated deployment bindings.
    This public route closes once a super-admin exists.
 3. The verified owner continues to the configuration checklist at
    `/admin/configuration` (`/admin/configuration/setup` redirects there).
-   Use each row's Edit or Manage button to open its settings in a dialog.
+   Simple switches save directly in their rows. Use Edit or Manage to open
+   settings with fields or multiple options in a dialog.
    The original section order and sidebar also cover processing, access,
    static generation, groups and the dashboard connection.
 4. Finish configuration with a panel URL and a complete storage connection.
