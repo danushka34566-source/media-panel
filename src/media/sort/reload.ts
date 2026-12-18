@@ -76,12 +76,3 @@ export const reloadPreservingShuffle = () => {
   storeCookie(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, '1', '/', 10);
   window.location.reload();
 };
-
-// Browser toolbar reloads have no reliable user-intent event. This explicit
-// control and trusted refresh shortcuts never infer intent from a restored tab.
-export const refreshShuffleFromUser = () => {
-  if (!isShuffleRefreshPath(window.location.pathname) || !document.querySelector('[data-shuffle-feed]')) return;
-  storeCookie(SHUFFLE_RELOAD_REQUEST_COOKIE,
-    encodeURIComponent(window.location.pathname + window.location.search), '/', 15);
-  window.location.reload();
-};

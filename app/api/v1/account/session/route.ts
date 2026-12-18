@@ -2,6 +2,7 @@ import { auth } from '@/auth/server';
 import { isVerifiedSession } from '@/auth/session';
 import { readBoundedJson } from '@/access/request';
 import { getWebIdleTimeout, recordWebSessionActivity, setWebIdleTimeout } from '@/auth/web-sessions';
+import { isWebIdleTimeout, WEB_IDLE_TIMEOUT_ERROR } from '@/auth/web-session-policy';
 
 const reply = (value: unknown, status = 200) => Response.json(value, {
   status, headers: { 'Cache-Control': 'private, no-store' },
@@ -45,8 +46,7 @@ export function PATCH(request: Request) {
     if (!isVerifiedSession(session)) return reply({ error: 'Sign in again.' }, 401);
     const input = await readBoundedJson(request, 1024) as { idleTimeoutMinutes?: unknown } | null;
     const minutes = input?.idleTimeoutMinutes;
-    if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 5 || minutes > 30)
-      return reply({ error: 'Choose between 5 and 30 minutes.' }, 400);
+    if (!isWebIdleTimeout(minutes)) return reply({ error: WEB_IDLE_TIMEOUT_ERROR }, 400);
     if (session.webSession && !await recordWebSessionActivity(session.webSession.id, session.user.id, 0))
       return reply({ error: 'Sign in again.' }, 401);
     await setWebIdleTimeout(session.user.id, minutes);

@@ -8,6 +8,8 @@ it('conceals an expired document and redirects it again if restored from BFCache
   Object.defineProperty(globalThis,'document',{configurable:true,value:{documentElement:root}});
   try{
     leaveExpiredWebSession('/sign-in');
+    leaveExpiredWebSession('/sign-in');
+    expect(replace).toHaveBeenCalledTimes(1);
     expect(root.style.visibility).toBe('hidden');expect(root.dataset.webSessionExpired).toBe('true');
     expect(replace).toHaveBeenCalledWith('/sign-in');resume();
     expect(replace).toHaveBeenCalledTimes(2);expect(root.style.visibility).toBe('hidden');

@@ -15,6 +15,7 @@ import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
 import { signOutAction } from '@/auth/actions';
 import type { Session } from 'next-auth';
+import { createAuthStateFetcher } from '@/auth/client-session';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   IS_DEVELOPMENT,
@@ -52,12 +53,6 @@ import { ConfirmDialogOptions } from './AppState';
 
 const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
 
-async function fetchAuthState(): Promise<Session | null> {
-  const response = await fetch('/api/auth/state');
-  if (!response.ok) { throw new Error('Could not load session'); }
-  return response.json();
-}
-
 export default function AppStateProvider({
   children,
   areAdminDebugToolsEnabled,
@@ -70,6 +65,7 @@ export default function AppStateProvider({
   const router = useRouter();
 
   const pathname = usePathname();
+  const [fetchAuthState] = useState(() => createAuthStateFetcher(initialAuth));
 
   // CORE
   const [hasLoadedWithAnimations, setHasLoadedWithAnimations] =
@@ -260,6 +256,7 @@ export default function AppStateProvider({
       toastWarning('Could not sign out. Please try again.');
       return false;
     }
+    fetchAuthState.reset();
     setUserEmail(undefined);
     setUserEmailEager(undefined);
     clearAuthEmailCookie();
@@ -272,7 +269,7 @@ export default function AppStateProvider({
       router.refresh();
     }
     return true;
-  }, [mutate, router, pathname]);
+  }, [fetchAuthState, mutate, router, pathname]);
 
   const closeConfirmDialog = useCallback((result: boolean) => {
     setConfirmDialogState(current => {

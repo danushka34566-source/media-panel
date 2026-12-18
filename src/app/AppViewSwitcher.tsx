@@ -38,9 +38,6 @@ import SortMenu from '@/media/sort/SortMenu';
 import Spinner from '@/components/Spinner';
 import { selectOrderedSortAction } from '@/media/sort/shuffle-actions';
 import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
-import { refreshShuffleFromUser } from '@/media/sort/reload';
-import { isShuffleRefreshPath } from '@/media/sort/reload-path';
-import { RotateCw } from 'lucide-react';
 import {
   setMediaSortPreferenceAction,
 } from '@/auth/actions';
@@ -457,11 +454,6 @@ export default function AppViewSwitcher({
             </motion.div>}
         </AnimatePresence>
       </Switcher>
-      {isShuffle && isShuffleRefreshPath(pathname) && <Switcher className={GAP_CLASS_LEFT} type="borderless">
-        <SwitcherItem ariaLabel="Refresh shuffle" title="Refresh shuffle" className="max-sm:w-7!"
-          icon={<RotateCw size={17} aria-hidden="true" />}
-          onClick={refreshShuffleFromUser} width="narrow" />
-      </Switcher>}
       <motion.div
         inert={!showSortControl}
         aria-hidden={!showSortControl}

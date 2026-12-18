@@ -62,7 +62,7 @@ jest.mock('../src/auth/web-sessions', () => ({
   createWebSession: jest.fn(async () => '00000000-0000-4000-8000-000000000001'),
   readWebSession: jest.fn(async () => ({ id: '00000000-0000-4000-8000-000000000001',
     createdAt: Date.now(), lastActivityAt: Date.now(), expiresAt: Date.now()+3*86400_000,
-    idleTimeoutMinutes: 20, serverNow: Date.now() })),
+    idleTimeoutMinutes: 15, serverNow: Date.now() })),
   revokeWebSession: jest.fn(async () => undefined),
 }));
 

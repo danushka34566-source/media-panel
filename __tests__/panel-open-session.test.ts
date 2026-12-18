@@ -73,3 +73,16 @@ it.each([null,{ user: { id: 'local-user', status: 'active', twoFactorPending: tr
   expect((await directory(new Request(config.panel+'/api/v1/web/panels?includePanels=1'))).status).toBe(401);
   expect(accessiblePanels).not.toHaveBeenCalled();
 });
+
+const currentPanel={id:'current',name:'Current',origin:'https://panel.example',role:'user',current:true};
+const otherPanel={id:'other',name:'Other',origin:'https://other.example',role:'user',current:false};
+it.each([
+  ['disabled',[],false],['unavailable',[],false],['ready',[],false],
+  ['ready',[currentPanel],false],['ready',[otherPanel],false],
+  ['ready',[currentPanel,currentPanel],false],['ready',[currentPanel,otherPanel],true],
+] as const)('shows panel switching only for a connected directory with more than one distinct accessible panel (%s,%j)',async(status,panels,switchable)=>{
+  jest.mocked(accessiblePanels).mockResolvedValue({status,panels:[...panels]});
+  const response=await directory(new Request(config.panel+'/api/v1/web/panels'));
+  expect(await response.json()).toEqual({switchable});
+  expect(accessiblePanels).toHaveBeenCalledWith('local-user');
+});

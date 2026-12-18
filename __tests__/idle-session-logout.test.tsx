@@ -19,13 +19,13 @@ const state = () => ({ id, createdAt: base, lastActivityAt: lastActivity,
 const postCount = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length;
 beforeEach(() => {
   jest.useFakeTimers(); jest.setSystemTime(base); localStorage.clear();
-  lastActivity = base; expires = base+3*86400_000; minutes=20; desktop=false;
+  lastActivity = base; expires = base+3*86400_000; minutes=15; desktop=false;
   jest.mocked(policy.isWebUserActivity).mockImplementation(event => event.isTrusted);
   Object.defineProperty(document,'hidden',{ configurable:true,value:false });
   jest.mocked(leaveExpiredWebSession).mockReset();
   fetchMock = jest.spyOn(globalThis,'fetch').mockImplementation(async (_url, init) => {
     if (desktop) return { ok:true,status:200,json:async()=>({kind:'desktop'}) } as Response;
-    if (Date.now() >= Math.min(expires,lastActivity+minutes*60_000))
+    if (Date.now() >= Math.min(expires,minutes===0?Infinity:lastActivity+minutes*60_000))
       return { ok:false,status:401,json:async()=>({}) } as Response;
     if (init?.method==='POST') {
       const input=JSON.parse(String(init.body)); lastActivity=Math.max(lastActivity,Date.now()-input.elapsedMs);
@@ -37,7 +37,7 @@ afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
 it('retains the original inactivity deadline across page remounts and browser reopening', async () => {
   const first=render(<IdleSessionLogout />); await settle();
-  await advance(19*60_000); first.unmount();
+  await advance(14*60_000); first.unmount();
   const second=render(<IdleSessionLogout />); await settle();
   expect(postCount()).toBe(0); expect(localStorage.length).toBe(0);
   await advance(60_000);
@@ -46,10 +46,27 @@ it('retains the original inactivity deadline across page remounts and browser re
 it('expires immediately on return from a suspended page without crediting focus as activity', async () => {
   const view=render(<IdleSessionLogout />); await settle();
   Object.defineProperty(document,'hidden',{ configurable:true,value:true }); fireEvent(document,new Event('visibilitychange'));
-  jest.setSystemTime(base+21*60_000);
+  jest.setSystemTime(base+16*60_000);
   Object.defineProperty(document,'hidden',{ configurable:true,value:false }); fireEvent(document,new Event('visibilitychange'));
   await settle();
   expect(leaveExpiredWebSession).toHaveBeenCalledTimes(1); expect(postCount()).toBe(0); view.unmount();
+});
+it('conceals a known expired page immediately even when its next network check would hang', async () => {
+  const view=render(<IdleSessionLogout />); await settle();
+  fetchMock.mockImplementationOnce(()=>new Promise(()=>{}));
+  jest.setSystemTime(base+16*60_000); fireEvent(window,new Event('focus'));
+  expect(leaveExpiredWebSession).toHaveBeenCalledWith(window.location.href);
+  view.unmount();
+});
+it('does not let an in-flight session request delay the inactivity deadline', async () => {
+  const view=render(<IdleSessionLogout />); await settle();
+  await advance(14*60_000+59_000);
+  fetchMock.mockImplementationOnce(()=>new Promise(()=>{}));
+  fireEvent(window,new Event('focus')); await settle();
+  expect(leaveExpiredWebSession).not.toHaveBeenCalled();
+  await advance(1000);
+  expect(leaveExpiredWebSession).toHaveBeenCalledWith(window.location.href);
+  view.unmount();
 });
 it('ignores synthetic activity and batches genuine input without renewing on polling', async () => {
   const view=render(<IdleSessionLogout />); await settle();
@@ -73,11 +90,11 @@ it('does not renew from hidden-page input and respects the absolute deadline dur
 });
 it('honors recent activity from another tab while keeping sessions and accounts separate', async () => {
   const view=render(<IdleSessionLogout />); await settle();
-  await advance(19*60_000); lastActivity=Date.now();
+  await advance(14*60_000); lastActivity=Date.now();
   localStorage.setItem(`media-panel:web-session-activity:${id}`,String(lastActivity));
   await advance(2*60_000); expect(leaveExpiredWebSession).not.toHaveBeenCalled();
   localStorage.setItem('media-panel:web-session-activity:other-session',String(base+99*86400_000));
-  await advance(18*60_000); expect(leaveExpiredWebSession).toHaveBeenCalledTimes(1); view.unmount();
+  await advance(13*60_000); expect(leaveExpiredWebSession).toHaveBeenCalledTimes(1); view.unmount();
 });
 it('works with blocked local storage and enforces a shortened preference on an existing tab', async () => {
   jest.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw new Error('blocked');});
@@ -89,7 +106,7 @@ it('works with blocked local storage and enforces a shortened preference on an e
 it('leaves the expired document without waiting for another server write', async () => {
   minutes=5;
   const view=render(<IdleSessionLogout />); await settle(); await advance(5*60_000);
-  expect(leaveExpiredWebSession).toHaveBeenCalledWith('/sign-in');
+  expect(leaveExpiredWebSession).toHaveBeenCalledWith(window.location.href);
   await advance(15_000); expect(leaveExpiredWebSession).toHaveBeenCalledTimes(1);
   expect(postCount()).toBe(0); view.unmount();
 });
@@ -98,6 +115,14 @@ it('leaves desktop sessions to the native app policy', async () => {
   await advance(4*86400_000); fireEvent.wheel(window); await settle();
   expect(leaveExpiredWebSession).not.toHaveBeenCalled(); expect(postCount()).toBe(0);
   expect(fetchMock).toHaveBeenCalledTimes(1); view.unmount();
+});
+it('keeps a disabled inactivity session through long idle periods but still enforces its absolute expiry', async () => {
+  minutes=0;
+  const view=render(<IdleSessionLogout />); await settle();
+  jest.setSystemTime(base+2*86400_000); fireEvent(window,new Event('focus')); await settle();
+  expect(leaveExpiredWebSession).not.toHaveBeenCalled(); expect(postCount()).toBe(0);
+  jest.setSystemTime(expires); fireEvent(window,new Event('focus')); await settle();
+  expect(leaveExpiredWebSession).toHaveBeenCalledTimes(1); view.unmount();
 });
 it('does not mistake a temporary session-check failure for a logout', async () => {
   const view=render(<IdleSessionLogout />); await settle(); fetchMock.mockRejectedValueOnce(new Error('offline'));

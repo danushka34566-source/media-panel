@@ -23,6 +23,7 @@ jest.mock('@/platforms/postgres', () => ({
 jest.mock('./users', () => ({ ensureAuthTables: async () => undefined }));
 const alice = randomUUID(), bob = randomUUID();
 let migratedExpiredSession: Awaited<ReturnType<typeof readWebSession>>;
+let migratedPolicy: Awaited<ReturnType<typeof readWebSession>>;
 beforeAll(async () => {
   mockDb = new (globalThis as unknown as { PGliteTest: typeof PGlite }).PGliteTest();
   await mockDb.exec(`CREATE ROLE anon; CREATE ROLE authenticated;
@@ -30,26 +31,33 @@ beforeAll(async () => {
     CREATE TABLE auth_users(id UUID PRIMARY KEY);`);
   await mockDb.query('INSERT INTO auth_users VALUES($1),($2)', [alice,bob]);
   // Exercise the additive migration using an older activity-only session table.
-  await mockDb.exec(`CREATE TABLE auth_web_session_preferences(user_id UUID PRIMARY KEY REFERENCES auth_users(id),idle_timeout_minutes INTEGER);
+  await mockDb.exec(`CREATE TABLE auth_web_session_preferences(user_id UUID PRIMARY KEY REFERENCES auth_users(id),
+      idle_timeout_minutes INTEGER NOT NULL CHECK (idle_timeout_minutes BETWEEN 5 AND 30));
     CREATE TABLE auth_web_sessions(id UUID PRIMARY KEY,user_id UUID REFERENCES auth_users(id),
       created_at TIMESTAMPTZ DEFAULT now(),last_activity_at TIMESTAMPTZ DEFAULT now(),expires_at TIMESTAMPTZ NOT NULL);`);
   const legacy=randomUUID();
   await mockDb.query('INSERT INTO auth_web_session_preferences VALUES($1,30)',[alice]);
+  await mockDb.query('INSERT INTO auth_web_session_preferences VALUES($1,20)',[bob]);
   await mockDb.query("INSERT INTO auth_web_sessions VALUES($1,$2,now()-interval '2 hours',now()-interval '21 minutes',now()+interval '1 day')",[legacy,alice]);
+  const activeLegacy=randomUUID();
+  await mockDb.query("INSERT INTO auth_web_sessions VALUES($1,$2,now()-interval '2 hours',now()-interval '10 minutes',now()+interval '1 day')",[activeLegacy,bob]);
   await ensureWebSessionTables();
   migratedExpiredSession=await readWebSession(legacy,alice);
+  migratedPolicy=await readWebSession(activeLegacy,bob);
 }, 30000);
 beforeEach(async () => { await mockDb.exec('TRUNCATE auth_web_sessions,auth_web_session_preferences'); });
 afterAll(async () => { await mockDb.close(); });
 
 it('migrates existing activity records without granting an expired login a longer lifetime',()=>{
   expect(migratedExpiredSession).toBeUndefined();
+  expect(migratedPolicy?.idleTimeoutMinutes).toBe(15);
+  expect(migratedPolicy!.idleExpiresAt!-migratedPolicy!.lastActivityAt).toBe(15*60_000);
 });
 
 it('creates a fresh session with the default inactivity policy and a fixed three-day limit', async () => {
   const id = await createWebSession(alice);
   const value = (await readWebSession(id,alice))!;
-  expect(value.idleTimeoutMinutes).toBe(20);
+  expect(value.idleTimeoutMinutes).toBe(15);
   expect(value.expiresAt-value.createdAt).toBe(3*86400_000);
   expect(await readWebSession(id,bob)).toBeUndefined();
 });
@@ -61,6 +69,8 @@ it('does not renew inactivity by reading or polling and never revives an idle se
   await setWebIdleTimeout(alice,30);
   expect(await readWebSession(id,alice)).toBeUndefined();
   expect(await recordWebSessionActivity(id,alice,0)).toBeUndefined();
+  await setWebIdleTimeout(alice,0);
+  expect(await readWebSession(id,alice)).toBeUndefined();
 });
 it('never renews the absolute deadline even when the user remains active', async () => {
   const id = await createWebSession(alice);
@@ -87,13 +97,36 @@ it('applies per-user timeout changes to existing sessions without changing anoth
   const id = await createWebSession(alice);
   await setWebIdleTimeout(alice,30);
   expect(await getWebIdleTimeout(alice)).toBe(30);
-  expect(await getWebIdleTimeout(bob)).toBe(20);
+  expect(await getWebIdleTimeout(bob)).toBe(15);
   await mockDb.query("UPDATE auth_web_sessions SET created_at=now()-interval '1 hour',last_activity_at=now()-interval '10 minutes' WHERE id=$1",[id]);
   expect(await readWebSession(id,alice)).toBeDefined();
   await setWebIdleTimeout(alice,5);
   expect(await readWebSession(id,alice)).toBeUndefined();
-  await expect(setWebIdleTimeout(alice,31)).rejects.toThrow('5 and 30');
-  await expect(setWebIdleTimeout(alice,4)).rejects.toThrow('5 and 30');
+  await expect(setWebIdleTimeout(alice,31)).rejects.toThrow('Choose Disabled');
+  await expect(setWebIdleTimeout(alice,4)).rejects.toThrow('Choose Disabled');
+});
+it.each([0,3,5,10,15,30])('persists the supported timeout %s through the migrated database constraint',async minutes=>{
+  await setWebIdleTimeout(alice,minutes);
+  const session=(await readWebSession(await createWebSession(alice),alice))!;
+  expect(session.idleTimeoutMinutes).toBe(minutes);
+  expect(session.idleExpiresAt!-session.lastActivityAt).toBe(minutes===0?3*86400_000:minutes*60_000);
+});
+it('disables inactivity expiry while preserving the absolute limit and revocation',async()=>{
+  const id=await createWebSession(alice);
+  await setWebIdleTimeout(alice,0);
+  await mockDb.query("UPDATE auth_web_sessions SET created_at=now()-interval '2 days',last_activity_at=now()-interval '1 day' WHERE id=$1",[id]);
+  const disabled=(await readWebSession(id,alice))!;
+  expect(disabled.idleExpiresAt).toBe(disabled.expiresAt);
+  expect((await recordWebSessionActivity(id,alice,0))?.expiresAt).toBe(disabled.expiresAt);
+  await mockDb.query("UPDATE auth_web_sessions SET expires_at=now()-interval '1 second' WHERE id=$1",[id]);
+  expect(await readWebSession(id,alice)).toBeUndefined();
+  expect(await recordWebSessionActivity(id,alice,0)).toBeUndefined();
+  const fresh=await createWebSession(alice);
+  await revokeWebSession(fresh,alice);
+  expect(await readWebSession(fresh,alice)).toBeUndefined();
+});
+it('rejects unsupported values at the database boundary too',async()=>{
+  await expect(mockDb.query('INSERT INTO auth_web_session_preferences VALUES($1,20)',[alice])).rejects.toThrow();
 });
 it('revokes exactly one session and blocks later activity from in-flight requests', async () => {
   const first = await createWebSession(alice), second = await createWebSession(alice);

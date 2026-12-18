@@ -1,7 +1,8 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { query, withPostgresTransaction } from '@/platforms/postgres';
-import { WEB_IDLE_DEFAULT_MINUTES, WEB_SESSION_MAX_AGE_SECONDS, type WebSessionState } from './web-session-policy';
+import { isWebIdleTimeout, WEB_IDLE_DEFAULT_MINUTES, WEB_IDLE_TIMEOUT_ERROR,
+  WEB_IDLE_TIMEOUT_OPTIONS, WEB_SESSION_MAX_AGE_SECONDS, type WebSessionState } from './web-session-policy';
 
 let ready: Promise<void> | undefined;
 export function ensureWebSessionTables() {
@@ -12,7 +13,8 @@ export function ensureWebSessionTables() {
     await client.query(`
     CREATE TABLE IF NOT EXISTS auth_web_session_preferences (
       user_id UUID PRIMARY KEY REFERENCES auth_users(id) ON DELETE CASCADE,
-      idle_timeout_minutes INTEGER NOT NULL CHECK (idle_timeout_minutes BETWEEN 5 AND 30)
+      idle_timeout_minutes INTEGER NOT NULL CONSTRAINT auth_web_session_preferences_idle_options_check
+        CHECK (idle_timeout_minutes IN (${WEB_IDLE_TIMEOUT_OPTIONS.join(',')}))
     );
     CREATE TABLE IF NOT EXISTS auth_web_sessions (
       id UUID PRIMARY KEY,
@@ -32,6 +34,24 @@ export function ensureWebSessionTables() {
         ALTER TABLE auth_web_sessions ALTER COLUMN idle_expires_at SET NOT NULL;
       END IF;
     END $migration$;
+    DO $policy$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='auth_web_session_preferences'::regclass
+          AND conname='auth_web_session_preferences_idle_options_check') THEN
+        -- Adopt the supported choices without silently extending an old timeout.
+        UPDATE auth_web_session_preferences SET idle_timeout_minutes=CASE
+          WHEN idle_timeout_minutes=0 THEN 0 WHEN idle_timeout_minutes>=30 THEN 30
+          WHEN idle_timeout_minutes>=15 THEN 15 WHEN idle_timeout_minutes>=10 THEN 10
+          WHEN idle_timeout_minutes>=5 THEN 5 ELSE 3 END;
+        ALTER TABLE auth_web_session_preferences DROP CONSTRAINT IF EXISTS auth_web_session_preferences_idle_timeout_minutes_check;
+        ALTER TABLE auth_web_session_preferences ADD CONSTRAINT auth_web_session_preferences_idle_options_check
+          CHECK (idle_timeout_minutes IN (${WEB_IDLE_TIMEOUT_OPTIONS.join(',')}));
+        UPDATE auth_web_sessions s SET idle_expires_at=LEAST(s.idle_expires_at,s.expires_at,
+          COALESCE((SELECT CASE WHEN p.idle_timeout_minutes=0 THEN s.expires_at ELSE
+            s.last_activity_at+p.idle_timeout_minutes*interval '1 minute' END
+            FROM auth_web_session_preferences p WHERE p.user_id=s.user_id),
+            s.last_activity_at+${WEB_IDLE_DEFAULT_MINUTES}*interval '1 minute'));
+      END IF;
+    END $policy$;
     CREATE INDEX IF NOT EXISTS auth_web_sessions_expiry_idx ON auth_web_sessions(expires_at);
     CREATE INDEX IF NOT EXISTS auth_web_sessions_user_idx ON auth_web_sessions(user_id);
     ALTER TABLE auth_web_sessions ENABLE ROW LEVEL SECURITY;
@@ -77,8 +97,9 @@ export async function createWebSession(userId: string) {
   await withPostgresTransaction(async client => {
     await lockUser(client, userId);
     await client.query(`INSERT INTO auth_web_sessions(id,user_id,created_at,last_activity_at,expires_at,idle_expires_at)
-      VALUES($1,$2,statement_timestamp(),statement_timestamp(),statement_timestamp()+$3::int * interval '1 second',statement_timestamp()+COALESCE(
-        (SELECT idle_timeout_minutes FROM auth_web_session_preferences WHERE user_id=$2),${WEB_IDLE_DEFAULT_MINUTES})*interval '1 minute')`,
+      SELECT $1,$2,statement_timestamp(),statement_timestamp(),statement_timestamp()+$3::int * interval '1 second',
+        statement_timestamp()+CASE WHEN minutes=0 THEN $3::int * interval '1 second' ELSE minutes*interval '1 minute' END
+        FROM (SELECT COALESCE((SELECT idle_timeout_minutes FROM auth_web_session_preferences WHERE user_id=$2),${WEB_IDLE_DEFAULT_MINUTES}) AS minutes) policy`,
     [id, userId, WEB_SESSION_MAX_AGE_SECONDS]);
   });
   return id;
@@ -100,8 +121,9 @@ export async function recordWebSessionActivity(id: string, userId: string, elaps
     await lockUser(client, userId);
     const { rows } = await client.query<Row>(`UPDATE auth_web_sessions s SET last_activity_at=
       GREATEST(s.last_activity_at, statement_timestamp()-$3::int * interval '1 millisecond'),
-      idle_expires_at=LEAST(s.expires_at,GREATEST(s.last_activity_at,statement_timestamp()-$3::int * interval '1 millisecond')+
-        p.idle_timeout_minutes * interval '1 minute')
+      idle_expires_at=CASE WHEN p.idle_timeout_minutes=0 THEN s.expires_at ELSE
+        LEAST(s.expires_at,GREATEST(s.last_activity_at,statement_timestamp()-$3::int * interval '1 millisecond')+
+        p.idle_timeout_minutes * interval '1 minute') END
       FROM (SELECT COALESCE((SELECT idle_timeout_minutes FROM auth_web_session_preferences WHERE user_id=$2),
         ${WEB_IDLE_DEFAULT_MINUTES}) AS idle_timeout_minutes) p
       WHERE s.id=$1 AND s.user_id=$2 AND ${validSession}
@@ -110,7 +132,7 @@ export async function recordWebSessionActivity(id: string, userId: string, elaps
   });
 }
 export async function setWebIdleTimeout(userId: string, minutes: number) {
-  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 30) throw new Error('Choose between 5 and 30 minutes.');
+  if (!isWebIdleTimeout(minutes)) throw new Error(WEB_IDLE_TIMEOUT_ERROR);
   await ensureWebSessionTables();
   await withPostgresTransaction(async client => {
     await lockUser(client, userId);
@@ -118,7 +140,7 @@ export async function setWebIdleTimeout(userId: string, minutes: number) {
       ON CONFLICT(user_id) DO UPDATE SET idle_timeout_minutes=excluded.idle_timeout_minutes`, [userId, minutes]);
     // Expired records stay expired even when the account later chooses a longer timeout.
     await client.query(`UPDATE auth_web_sessions s SET idle_expires_at=
-      LEAST(s.expires_at,s.last_activity_at+$2::int * interval '1 minute')
+      CASE WHEN $2::int=0 THEN s.expires_at ELSE LEAST(s.expires_at,s.last_activity_at+$2::int * interval '1 minute') END
       WHERE s.user_id=$1 AND ${validSession}`, [userId, minutes]);
   });
 }

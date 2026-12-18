@@ -1,7 +1,6 @@
 'use client';
 import { useEffect } from 'react';
 import { useAppState } from '@/app/AppState';
-import { PATH_SIGN_IN } from '@/app/path';
 import { leaveExpiredWebSession } from './web-session-document';
 import { isWebUserActivity, isWebSessionState, webSessionDeadline, WEB_ACTIVITY_INTERVAL_MS, WEB_SESSION_ENDPOINT,
   WEB_SESSION_POLICY_CHANGED, type WebSessionState } from './web-session-policy';
@@ -37,7 +36,7 @@ export default function IdleSessionLogout() {
     const logout = () => {
       if (disposed || loggingOut || desktop) return;
       loggingOut = true; clearTimeout(timer); clearTimeout(flushTimer);
-      leaveExpiredWebSession(PATH_SIGN_IN);
+      leaveExpiredWebSession(window.location.href);
     };
     const schedule = (retry = false) => {
       clearTimeout(timer);
@@ -54,8 +53,12 @@ export default function IdleSessionLogout() {
       else schedule();
     };
     async function check() {
-      if (checking || disposed || loggingOut || desktop) return;
+      if (disposed || loggingOut || desktop) return;
+      if (session && now() >= webSessionDeadline(session, latest())) { logout(); return; }
+      if (checking) return;
       checking = true;
+      // Keep the deadline armed even while a slow request is in flight.
+      schedule();
       try {
         const response = await fetch(WEB_SESSION_ENDPOINT, { credentials: 'same-origin', cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });

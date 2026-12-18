@@ -88,6 +88,7 @@ export default function NavClient({
     isCheckingAuth,
     isAccountIdentityPending,
     userEmail,
+    userId,
     userEmailEager,
     userName,
     userProfileImageUrl,
@@ -133,17 +134,23 @@ export default function NavClient({
   const avatarReady = showAvatarIcon || Boolean(imageState?.loaded);
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
-  const [canSwitchPanel, setCanSwitchPanel] = useState(false);
+  const switchIdentity = isSignedIn && accessDashboard
+    ? `${accessDashboard}:${userId || effectiveUser?.email}` : undefined;
+  const [switchableIdentity, setSwitchableIdentity] = useState<string>();
+  const canSwitchPanel = Boolean(switchIdentity && switchableIdentity === switchIdentity);
   useEffect(() => {
-    if (!isAvatarMenuOpen || !isSignedIn || !accessDashboard) return;
+    if (!isAvatarMenuOpen || !switchIdentity) return;
     const controller = new AbortController();
     void fetch('/api/v1/web/panels', { cache: 'no-store', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(result => {
-        if (!controller.signal.aborted) setCanSwitchPanel(result?.switchable === true);
-      }).catch(() => undefined);
+        if (!controller.signal.aborted)
+          setSwitchableIdentity(result?.switchable === true ? switchIdentity : undefined);
+      }).catch(() => {
+        if (!controller.signal.aborted) setSwitchableIdentity(undefined);
+      });
     return () => controller.abort();
-  }, [isAvatarMenuOpen, isSignedIn, accessDashboard]);
+  }, [isAvatarMenuOpen, switchIdentity]);
   useEffect(() => {
     // The menu stays visible for its selected spinner until navigation lands.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -186,7 +193,7 @@ export default function NavClient({
   const avatarDropdown = <DropdownMenu.Root
     open={isAvatarMenuOpen}
     onOpenChange={isOpen => {
-      setCanSwitchPanel(false);
+      setSwitchableIdentity(undefined);
       setIsAvatarMenuOpen(isOpen);
       if (isOpen) { setIsAdminMenuOpen(false); }
       if (!isOpen && !isSigningOut) { setActiveAvatarAction(undefined); }

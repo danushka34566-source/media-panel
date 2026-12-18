@@ -27,7 +27,7 @@ beforeEach(()=>{mockPathname='/';mockEmailHint=undefined;jest.clearAllMocks();de
 const session = {user:{id:'admin',email:'admin@example.test',role:'admin',status:'active',twoFactorPending:false},expires:'2099-01-01'} as Session;
 function Probe(){const state=useAppState();return <><output>{JSON.stringify({signedIn:state.isUserSignedIn,email:state.userEmail,canUpload:state.canUpload})}</output><button onClick={state.retryAuthCheck}>Refresh session</button><SignInOrUploadClient shouldResize={false} onLastUpload={async()=>undefined}/></>;}
 function mount(initialAuth?:Session|null){return render(<SWRConfig value={{provider:()=>new Map(),dedupingInterval:0,shouldRetryOnError:false,revalidateOnFocus:false}}><AppStateProvider initialAuth={initialAuth}><Probe/></AppStateProvider></SWRConfig>);}
-const response = (data:unknown) => Promise.resolve({ok:true,json:async()=>data});
+const response = (data:unknown) => Promise.resolve({ok:true,headers:new Headers(),json:async()=>data});
 
 it('preserves a confirmed login across a failed session request and clears it only on a signed-out response',async()=>{
   let fail=false;let data:Session|null=session;

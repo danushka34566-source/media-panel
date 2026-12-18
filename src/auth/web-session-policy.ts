@@ -1,6 +1,9 @@
-export const WEB_IDLE_DEFAULT_MINUTES = 20;
-export const WEB_IDLE_MIN_MINUTES = 5;
-export const WEB_IDLE_MAX_MINUTES = 30;
+export const WEB_IDLE_DEFAULT_MINUTES = 15;
+// Zero disables inactivity expiry; the fixed maximum lifetime still applies.
+export const WEB_IDLE_TIMEOUT_OPTIONS = [0, 3, 5, 10, 15, 30] as const;
+export const WEB_IDLE_TIMEOUT_ERROR = 'Choose Disabled, 3, 5, 10, 15 or 30 minutes.';
+export const isWebIdleTimeout = (value: unknown): value is (typeof WEB_IDLE_TIMEOUT_OPTIONS)[number] =>
+  WEB_IDLE_TIMEOUT_OPTIONS.some(option => option === value);
 export const WEB_SESSION_MAX_AGE_SECONDS = 3 * 24 * 60 * 60;
 export const WEB_ACTIVITY_INTERVAL_MS = 15_000;
 export const WEB_SESSION_ENDPOINT = '/api/v1/account/session';
@@ -21,12 +24,12 @@ export const isWebSessionState = (value: unknown): value is WebSessionState => {
   const state = value as WebSessionState;
   return typeof state.id === 'string' && [state.createdAt, state.lastActivityAt, state.expiresAt, state.serverNow]
     .every(time => typeof time === 'number' && Number.isFinite(time) && time > 0) &&
-    Number.isInteger(state.idleTimeoutMinutes) && state.idleTimeoutMinutes >= 5 && state.idleTimeoutMinutes <= 30 &&
+    isWebIdleTimeout(state.idleTimeoutMinutes) &&
     state.expiresAt >= state.createdAt && state.lastActivityAt >= state.createdAt &&
     (state.idleExpiresAt === undefined || Number.isFinite(state.idleExpiresAt) && state.idleExpiresAt > 0);
 };
 export const webSessionDeadline = (session: WebSessionState, activity = session.lastActivityAt) =>
-  Math.min(session.expiresAt, activity > session.lastActivityAt
+  session.idleTimeoutMinutes === 0 ? session.expiresAt : Math.min(session.expiresAt, activity > session.lastActivityAt
     ? activity + session.idleTimeoutMinutes * 60_000
     : session.idleExpiresAt ?? activity + session.idleTimeoutMinutes * 60_000);
 
