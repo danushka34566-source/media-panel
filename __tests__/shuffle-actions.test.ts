@@ -34,7 +34,7 @@ it('reuses an existing order when selecting Shuffle and rotates only on the expl
   expect(values.get('media-shuffle-seed')).toBe(initialSeed);
   expect(cookiesSet.mock.calls.filter(([name]) => name === 'media-shuffle-seed')).toHaveLength(1);
   expect(cookiesSet).toHaveBeenCalledWith('media-shuffle-seed', expect.stringMatching(/^[0-9a-f]{32}$/),
-    { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 365*86400 });
   expect(cookiesSet.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(redirect).mock.invocationCallOrder[0]);
   expect(redirect).toHaveBeenCalledWith('/full/shuffle');
 

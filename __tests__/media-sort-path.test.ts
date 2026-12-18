@@ -123,6 +123,11 @@ describe('media sort paths', () => {
 
 describe('shuffle session', () => {
   const seed = '1234567890abcdef'.repeat(2);
+  const expectPreserved = (response: ReturnType<typeof withShuffleSession>, expected = seed) => {
+    if (response === true) return;
+    expect(response.cookies.set).toHaveBeenCalledWith('media-shuffle-seed', expected,
+      expect.objectContaining({ httpOnly: true, maxAge: 365*86400 }));
+  };
   const makeRequest = (path: string, headers: HeadersInit,
     sessionSeed?: string, recovery = false, ticket?: string, owner?: string) => ({
     nextUrl: new URL(path, 'https://media.example'),
@@ -166,8 +171,7 @@ describe('shuffle session', () => {
       // Next strips the RSC headers in Proxy, but the request is still a fetch.
       expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'empty', 'cache-control': 'no-cache' }, seed)))
         .toBe(true);
-      expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'document' }, seed)))
-        .toBe(true);
+      expectPreserved(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'document' }, seed)));
     }
 
     const store = await cookies();
@@ -196,7 +200,7 @@ describe('shuffle session', () => {
       'cache-control': directive,
     };
     const path = `/grid/shuffle?shuffle=${seed}`;
-    expect(withShuffleSession(makeRequest(path, headers, seed))).toBe(true);
+    expectPreserved(withShuffleSession(makeRequest(path, headers, seed)));
     const response = withShuffleSession(makeRequest(path, headers, seed, false, path));
     if (response === true) { throw new Error('Expected the reload to rotate the seed'); }
     const [, newSeed] = jest.mocked(response.cookies.set).mock.calls[0];
@@ -207,33 +211,39 @@ describe('shuffle session', () => {
     );
     expect(withShuffleSession(makeRequest(path, { ...headers, 'sec-purpose': 'prefetch' }, seed)))
       .toBe(true);
-    expect(withShuffleSession(makeRequest('/full/shuffle', {
+    expectPreserved(withShuffleSession(makeRequest('/full/shuffle', {
       'sec-fetch-dest': 'document',
       'sec-fetch-mode': 'navigate',
-    }, newSeed))).toBe(true);
+    }, newSeed)), newSeed);
   });
 
   it.each(['/profile','/admin','/panels','/sign-in','/search?query=fixture','/media-id?sort=shuffle'])(
     'preserves shuffle on a non-gallery reload even with a matching ticket: %s',path=>{
-      expect(withShuffleSession(makeRequest(path,{'sec-fetch-dest':'document','sec-fetch-mode':'navigate'},seed,false,path))).toBe(true);
+      expectPreserved(withShuffleSession(makeRequest(path,{'sec-fetch-dest':'document','sec-fetch-mode':'navigate'},seed,false,path)));
     });
   it('preserves the automatic page recovery marker for the browser check', () => {
     const response = withShuffleSession(makeRequest('/grid/shuffle', {
       'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',
     }, seed, true));
-    expect(response).toBe(true);
+    expectPreserved(response);
   });
 
   it('keeps the browser order when the account changes, including when opening a shared link', () => {
     const request = makeRequest(`/grid/shuffle?shuffle=${seed}`, { 'sec-fetch-dest': 'document' },
       seed, false, undefined, getShuffleOwner('previous-user'));
-    expect(withShuffleSession(request, undefined, 'previous-user')).toBe(true);
+    expectPreserved(withShuffleSession(request, undefined, 'previous-user'));
     const response = withShuffleSession(request, undefined, 'next-user');
     if (response === true) { throw new Error('Expected the history owner to change'); }
-    expect(response.cookies.set).not.toHaveBeenCalledWith('media-shuffle-seed',
-      expect.anything(), expect.anything());
+    expectPreserved(response);
     expect(response.cookies.set).toHaveBeenCalledWith(SHUFFLE_OWNER_COOKIE,
       getShuffleOwner('next-user'), expect.any(Object));
+  });
+
+  it('remembers Shuffle as well as its order when opening an explicit feed',()=>{
+    const response=withShuffleSession(makeRequest('/grid/shuffle',{'sec-fetch-dest':'document'},seed));
+    expectPreserved(response);
+    if(response===true)throw new Error('Expected persistent browser selection');
+    expect(response.cookies.set).toHaveBeenCalledWith('media-sort','shuffle',expect.objectContaining({maxAge:365*86400}));
   });
 
   it.each([undefined, 'same-user', 'other-user'])(
@@ -246,7 +256,7 @@ describe('shuffle session', () => {
         const response = withShuffleSession(makeRequest('/grid/shuffle', headers, seed, false,
           undefined, getShuffleOwner('same-user')), undefined, userId);
         if (response !== true) {
-          expect(response.cookies.set).not.toHaveBeenCalledWith('media-shuffle-seed', expect.anything(), expect.anything());
+          expectPreserved(response);
         }
       }
     },
@@ -263,7 +273,7 @@ describe('shuffle session', () => {
     expect(response.cookies.set).toHaveBeenCalledWith(
       SHUFFLE_RELOAD_REQUEST_COOKIE, '', expect.objectContaining({ maxAge: 0 }),
     );
-    expect(withShuffleSession(makeRequest('/full/shuffle', headers, seed, false, path))).toBe(true);
+    expectPreserved(withShuffleSession(makeRequest('/full/shuffle', headers, seed, false, path)));
     expect(withShuffleSession(makeRequest(path, { ...headers, rsc: '1' }, seed, false, path))).toBe(true);
   });
 });

@@ -16,6 +16,7 @@ import {
 import NextAuth, { User, type NextAuthConfig } from 'next-auth';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { withShuffleSession } from '@/media/sort/shuffle';
 import Credentials from 'next-auth/providers/credentials';
@@ -61,6 +62,8 @@ import {
 import { getAccessBootstrapConfig } from '@/access/config';
 import { signInErrorPath } from './sign-in-errors';
 import { RegistrationClosedError } from './registration-policy';
+import { createWebSession, readWebSession, revokeWebSession } from './web-sessions';
+import { isDesktopSessionRequest, isWebSessionState, WEB_SESSION_MAX_AGE_SECONDS } from './web-session-policy';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -88,18 +91,20 @@ const accessIdentity = new AsyncLocalStorage<{
   verificationRequired?: boolean
 }>();
 
-const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
+const nextAuth = NextAuth(async (request): Promise<NextAuthConfig> => {
   const google = await getGoogleConfiguration();
+  const requestHeaders = request?.headers ?? await headers().catch(() => new Headers());
+  const desktopRequest = isDesktopSessionRequest(requestHeaders);
   return {
     secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
     // First-run self-hosted installs have no configured public origin yet.
     // Owner creation still requires the private runtime-log verification code.
     trustHost: true,
-    // Public mode keeps a normal, finite session; private mode additionally
-    // enforces the client-side 30-minute inactivity timeout.
+    // Browser activity and absolute expiry are enforced in PostgreSQL. JWT
+    // rotation and background session checks never extend either deadline.
     session: {
       strategy: 'jwt',
-      maxAge: SESSION_MAX_AGE_SECONDS,
+      maxAge: desktopRequest ? SESSION_MAX_AGE_SECONDS : WEB_SESSION_MAX_AGE_SECONDS,
     },
     providers: [
       Credentials({
@@ -300,6 +305,8 @@ const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
           if (token.id) {
             const appUser = await findUserSessionStateById(token.id as string);
             if (!appUser || appUser.status !== 'active') {
+              if (token.sessionKind === 'web' && typeof token.webSessionId === 'string')
+                await revokeWebSession(token.webSessionId, token.id as string);
               token.id = undefined;
               token.role = undefined;
               token.status = undefined;
@@ -322,6 +329,8 @@ const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
               appUser.loginVerificationNonce,
             );
             if (nonceState === 'superseded') {
+              if (token.sessionKind === 'web' && typeof token.webSessionId === 'string')
+                await revokeWebSession(token.webSessionId, token.id as string);
               token.id = undefined;
               token.sub = undefined;
               token.role = undefined;
@@ -340,6 +349,25 @@ const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
             }
             if (nonceState !== 'pending') { token.loginVerificationNonce = undefined; }
             rememberRequestSetupState(appUser.hasSuperAdmin);
+            if (user || account) {
+              token.sessionKind = desktopRequest ? 'desktop' : 'web';
+              token.webSessionId = desktopRequest ? undefined : await createWebSession(appUser.id);
+            } else if (!token.sessionKind) {
+              // Old browser cookies have no trustworthy activity history.
+              // Require one fresh sign-in when adopting the enforced policy.
+              if (!desktopRequest) return null;
+              token.sessionKind = 'desktop';
+            }
+            token.webSession = undefined;
+            if (token.sessionKind === 'web') {
+              if (typeof token.webSessionId !== 'string') return null;
+              const active = await readWebSession(token.webSessionId, appUser.id);
+              if (!active) {
+                await revokeWebSession(token.webSessionId, appUser.id);
+                return null;
+              }
+              token.webSession = active;
+            }
           }
           return token;
         } catch (error) {
@@ -353,6 +381,9 @@ const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
         }
       },
       async session({ session, token }) {
+        session.sessionKind = token.id && token.status === 'active' &&
+          (token.sessionKind === 'web' || token.sessionKind === 'desktop') ? token.sessionKind : undefined;
+        session.webSession = session.sessionKind === 'web' && isWebSessionState(token.webSession) ? token.webSession : undefined;
         if (session.user) {
           session.user.id = token.id as string;
           session.user.role = token.role as string;
@@ -499,6 +530,14 @@ const nextAuth = NextAuth(async (): Promise<NextAuthConfig> => {
           return withShuffleSession(request, NextResponse.rewrite(aliasUrl(tagAliasDestination)), shuffleUserId);
         }
         return withShuffleSession(request, undefined, shuffleUserId);
+      },
+    },
+    events: {
+      async signOut(message) {
+        if ('token' in message && message.token?.sessionKind === 'web' &&
+            typeof message.token.webSessionId === 'string' && typeof message.token.id === 'string') {
+          await revokeWebSession(message.token.webSessionId, message.token.id);
+        }
       },
     },
     pages: {

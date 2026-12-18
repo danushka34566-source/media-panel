@@ -6,6 +6,7 @@ jest.mock('../src/auth/server', () => ({ runAuthenticatedAdminServerAction: asyn
 jest.mock('../src/app/config', () => ({ APP_CONFIGURATION: { hasDatabase: true, hasDriveStorage: true, currentStorage: 'drive' } }));
 jest.mock('../src/platforms/postgres', () => ({ testDatabaseConnection: jest.fn() }));
 jest.mock('../src/platforms/storage', () => ({ testStorageConnection: jest.fn() }));
+jest.mock('../src/configuration/private-runtime', () => ({ storageAvailability: async () => ({ drive: true, r2: false }) }));
 jest.mock('../src/media/query', () => ({}));
 jest.mock('../src/media/cache', () => ({}));
 jest.mock('../src/album/query', () => ({}));

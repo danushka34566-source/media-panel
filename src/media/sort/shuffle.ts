@@ -26,6 +26,7 @@ export const shuffleCookieOptions = (secure: boolean) => ({
   sameSite: 'lax' as const,
   secure,
   path: '/',
+  maxAge: 365 * 24 * 60 * 60,
 });
 const readShuffleCookies = cache(cookies);
 const createRequestShuffleSeed = cache(createShuffleSeed);
@@ -59,12 +60,18 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const isDocument = (!mode || mode === 'navigate') && (destination === 'document' ||
     (!destination && Boolean(headers.get('accept')?.includes('text/html'))));
   const owner = getShuffleOwner(userId);
+  const rememberShuffleSelection = (result: NextResponse) => {
+    if (isDocument && /^\/(?:grid|full)\/shuffle\/?$/.test(request.nextUrl.pathname) &&
+        request.cookies.get(MEDIA_SORT_COOKIE)?.value !== 'shuffle') {
+      result.cookies.set(MEDIA_SORT_COOKIE, 'shuffle', shuffleCookieOptions(request.nextUrl.protocol === 'https:'));
+    }
+  };
   const ownerChanged = owner !== request.cookies.get(SHUFFLE_OWNER_COOKIE)?.value;
   if ((!isDocument || headers.get('rsc') === '1') && !ownerChanged) {
     return unchanged;
   }
 
-  // The order belongs to this browser session. Login/logout can change the
+  // The order persists in this browser. Login/logout can change the
   // history owner, but must not change the current public-media order.
   const currentSeed = request.cookies.get(SHUFFLE_SEED_COOKIE)?.value;
   const explicitReload = request.cookies.get(SHUFFLE_RELOAD_REQUEST_COOKIE)?.value ===
@@ -74,10 +81,12 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   // navigations. The before-paint script confirms an actual browser reload.
   const shouldRotate = isDocument && explicitReload && !isRecovery && isShuffleRefreshPath(request.nextUrl.pathname);
   if (isShuffleSeed(currentSeed) && !shouldRotate) {
-    if (!ownerChanged) return unchanged;
     const nextResponse = response ?? NextResponse.next();
     const options = shuffleCookieOptions(request.nextUrl.protocol === 'https:');
-    nextResponse.cookies.set(SHUFFLE_OWNER_COOKIE, owner ?? '', owner ? options : { ...options, maxAge: 0 });
+    // Also upgrades legacy session-only cookies without changing their seed.
+    nextResponse.cookies.set(SHUFFLE_SEED_COOKIE, currentSeed, options);
+    if (ownerChanged) nextResponse.cookies.set(SHUFFLE_OWNER_COOKIE, owner ?? '', owner ? options : { ...options, maxAge: 0 });
+    rememberShuffleSelection(nextResponse);
     return nextResponse;
   }
 
@@ -113,5 +122,6 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
       ...options, httpOnly: false, maxAge: 60,
     });
   }
+  rememberShuffleSelection(nextResponse);
   return nextResponse;
 };

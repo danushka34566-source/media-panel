@@ -7,6 +7,8 @@ declare module 'next-auth' {
   }
 
   interface Session {
+    sessionKind?: 'web' | 'desktop'
+    webSession?: import('@/auth/web-session-policy').WebSessionState
     user?: {
       id?: string
       role?: string
@@ -23,6 +25,9 @@ declare module 'next-auth' {
 
 declare module 'next-auth/jwt' {
   interface JWT {
+    sessionKind?: 'web' | 'desktop'
+    webSessionId?: string
+    webSession?: import('@/auth/web-session-policy').WebSessionState
     id?: string
     role?: string
     twoFactorPending?: boolean

@@ -17,15 +17,21 @@ jest.mock('../src/media/sort/reload', () => ({
   reloadPreservingShuffle: jest.fn(),
 }));
 
-const runBeforePaint = (path: string, reload: () => void = () => {
-  throw new Error('Navigation unavailable');
-}) =>
-  new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)(Object.assign(
-    new URL(path, 'https://media.example'), { reload },
-  ));
+const runBeforePaint = (path: string, requested = false) => {
+  const url = new URL(path, 'http://localhost');
+  window.history.replaceState(null, '', url.pathname + url.search);
+  if (requested) document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent(url.pathname + url.search)};Path=/`;
+  new Function(SHUFFLE_RELOAD_BEFORE_PAINT)();
+};
+afterEach(() => {
+  for (const name of [SHUFFLE_RELOAD_REQUEST_COOKIE,PRESERVE_SHUFFLE_ON_RELOAD_COOKIE,SHUFFLE_ROTATED_ON_RELOAD_COOKIE])
+    document.cookie = `${name}=;Path=/;Max-Age=0`;
+  window.history.replaceState(null, '', '/');
+});
 
 it.each([
-  ['reload', undefined, true],
+  ['reload', undefined, false],
+  ['reload', SHUFFLE_RELOAD_REQUEST_COOKIE, true],
   ['reload', PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, false],
   ['reload', SHUFFLE_ROTATED_ON_RELOAD_COOKIE, false],
   ['back_forward', undefined, false],
@@ -36,7 +42,7 @@ it.each([
     configurable: true, value: () => [{ type }],
   });
   jest.mocked(rotateShuffleSeedAction).mockClear();
-  if (marker) { document.cookie = `${marker}=1;Path=/`; }
+  if (marker) { document.cookie = `${marker}=${marker === SHUFFLE_RELOAD_REQUEST_COOKIE ? encodeURIComponent('/grid/shuffle') : '1'};Path=/`; }
   jest.useFakeTimers({ doNotFake: ['performance'] });
   try {
     runBeforePaint('/grid/shuffle');
@@ -70,7 +76,7 @@ it.each([
     <main data-page-content><div data-shuffle-feed={seed} /></main>
   </>;
   try {
-    runBeforePaint(pathname);
+    runBeforePaint(pathname, true);
     expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(true);
     const view = render(page('old-seed'));
     await act(async () => { resolveRotation('fresh-seed'); });
@@ -114,37 +120,36 @@ it.each(['/full', '/grid', '/search?query=fixture', '/media-id'])(
   },
 );
 
-it('requests the new server-rendered order before hydration without repeating the navigation', () => {
+it('does not manufacture a manual refresh ticket from a browser or script reload', () => {
   const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
-  Object.defineProperty(performance, 'getEntriesByType', {
-    configurable: true, value: () => [{ type: 'reload' }],
-  });
-  jest.useFakeTimers({ doNotFake: ['performance'] });
-  const root = document.documentElement;
-  const reload = jest.fn();
-  const path = '/grid/shuffle';
-  const withFragment = `${path}#cards`;
+  Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: () => [{ type: 'reload' }] });
   jest.mocked(rotateShuffleSeedAction).mockClear();
   try {
-    runBeforePaint(withFragment, reload);
-    expect(document.cookie).toContain(`${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent(path)}`);
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(root.hasAttribute(SHUFFLE_RELOAD_NAVIGATING)).toBe(true);
+    runBeforePaint('/grid/shuffle');
+    expect(document.cookie).not.toContain(SHUFFLE_RELOAD_REQUEST_COOKIE);
     const view = render(<PageResumeRecovery />);
     expect(rotateShuffleSeedAction).not.toHaveBeenCalled();
     view.unmount();
-
-    root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
-    runBeforePaint(withFragment, reload);
-    expect(reload).toHaveBeenCalledTimes(1);
   } finally {
-    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
-    root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
-    document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=;Path=/;Max-Age=0`;
-    if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
-    else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
-    jest.useRealTimers();
+    if (prior) Object.defineProperty(performance, 'getEntriesByType', prior);
+    else Reflect.deleteProperty(performance, 'getEntriesByType');
   }
+});
+
+it.each([
+  ['/grid/shuffle', true, 'F5', true], ['/full/shuffle', true, 'F5', true],
+  ['/profile', true, 'F5', false], ['/media-id?sort=shuffle', true, 'F5', false],
+  ['/search', true, 'F5', false], ['/grid/shuffle', false, 'F5', false],
+  ['/grid/shuffle', true, 'a', false],
+])('requires a trusted refresh shortcut on a shuffle feed (%s, trusted=%s, key=%s)', (path, trusted, key, requested) => {
+  const listeners: Record<string, (event: unknown) => void> = {};
+  const fakeWindow = { addEventListener: (name: string, listener: (event: unknown) => void) => { listeners[name]=listener; } };
+  const feed = document.createElement('div'); feed.setAttribute('data-shuffle-feed','seed'); document.body.append(feed);
+  try {
+    new Function('window','location',SHUFFLE_RELOAD_BEFORE_PAINT)(fakeWindow, new URL(path,'http://localhost'));
+    listeners.keydown({ isTrusted: trusted, key, ctrlKey:false, metaKey:false });
+    expect(document.cookie.includes(SHUFFLE_RELOAD_REQUEST_COOKIE)).toBe(requested);
+  } finally { feed.remove(); }
 });
 
 it('reveals the Full feed on Back while a previous Shuffle refresh is still pending', async () => {
@@ -187,7 +192,7 @@ it('ignores an outstanding reload ticket on a Back or Forward document navigatio
   const reload = jest.fn();
   jest.mocked(rotateShuffleSeedAction).mockClear();
   try {
-    runBeforePaint('/full/shuffle', reload);
+    runBeforePaint('/full/shuffle');
     const view = render(<PageResumeRecovery />);
     expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
     expect(rotateShuffleSeedAction).not.toHaveBeenCalled();

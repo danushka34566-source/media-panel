@@ -22,6 +22,8 @@ import { SITE_ACCESS_SETTINGS_DEFAULTS } from '../src/auth/site-access-schema';
 const mockRefresh = jest.fn();
 jest.mock('../src/groups/server', () => ({ getGroupCatalog: async () => undefined }));
 jest.mock('../src/groups/GroupSettings', () => () => null);
+jest.mock('../src/configuration/server', () => ({ configurationView: async () => undefined }));
+jest.mock('../src/configuration/private-runtime', () => ({ storageAvailability: async () => ({ drive: false, r2: false }) }));
 
 jest.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined }),

@@ -74,6 +74,7 @@ import type {
   SecurityMethod,
 } from './profile-types';
 import type { UserPasskey } from './passkey-types';
+import WebSessionPreferences from './WebSessionPreferences';
 
 class ProfileRequestError extends Error {
   constructor(
@@ -788,6 +789,8 @@ export default function ProfileClient({
                 {user.hasPassword ? 'Change' : 'Create'}
               </Button>
             </SettingRow>
+            <Separator />
+            <WebSessionPreferences />
             <Separator />
             <SettingRow
               icon={<Fingerprint className="size-4" />}

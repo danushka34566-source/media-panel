@@ -24,6 +24,7 @@ import AuthHomeLink from '@/auth/AuthHomeLink';
 import { Children, isValidElement } from 'react';
 import { clearGoogleAccountLink, getGoogleAccountLink } from '@/auth/google-link';
 import { getUserPasskeys } from '@/auth/passkeys';
+import { createWebSession, readWebSession, revokeWebSession } from '@/auth/web-sessions';
 import {
   createSmsVerificationCode,
   createVerificationCode,
@@ -57,6 +58,13 @@ const mockAfter = jest.fn();
 const mockSignIn = jest.fn();
 const mockSignOut = jest.fn();
 const mockCookieJar = { getAll: jest.fn(() => [] as { name: string }[]), set: jest.fn(), delete: jest.fn() };
+jest.mock('../src/auth/web-sessions', () => ({
+  createWebSession: jest.fn(async () => '00000000-0000-4000-8000-000000000001'),
+  readWebSession: jest.fn(async () => ({ id: '00000000-0000-4000-8000-000000000001',
+    createdAt: Date.now(), lastActivityAt: Date.now(), expiresAt: Date.now()+3*86400_000,
+    idleTimeoutMinutes: 20, serverNow: Date.now() })),
+  revokeWebSession: jest.fn(async () => undefined),
+}));
 
 jest.mock('next-auth', () => ({
   __esModule: true,
@@ -83,6 +91,7 @@ jest.mock('next/cache', () => ({
 }));
 jest.mock('next/headers', () => ({
   ...jest.requireActual('next/headers'),
+  headers: async () => new Headers(),
   cookies: async () => mockCookieJar,
 }));
 jest.mock('../src/app/path', () => ({
@@ -296,6 +305,7 @@ it.each([false, true])('refreshes session preferences with verification pending:
   const token = await jwt!({
     token: {
       id: 'account', loginVerificationNonce, mediaSortBy: 'takenAt',
+      sessionKind: 'web', webSessionId: '00000000-0000-4000-8000-000000000001',
       mediaDisplayPreferences: { wideGridEnabled: false, videoPreviewMode: 'off' },
     },
     // Auth.js omits the user on session refresh despite the callback type.
@@ -311,6 +321,62 @@ it.each([false, true])('refreshes session preferences with verification pending:
     twoFactorPending: pending,
     mediaDisplayPreferences: pending ? undefined : mediaDisplayPreferences,
   });
+});
+
+it('requires one new sign-in for legacy browser cookies with no trustworthy activity history', async () => {
+  const jwt=(await getAuthConfiguration()).callbacks!.jwt!;
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({ id:'account',name:'Account',email:profileEmail,
+    role:'user',status:'active',hasSuperAdmin:true });
+  expect(await jwt({ token:{id:'account'},user:undefined! })).toBeNull();
+});
+
+it('permanently revokes a browser record when account validation rejects its identity',async()=>{
+  const jwt=(await getAuthConfiguration()).callbacks!.jwt!;
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({id:'account',name:'Account',email:profileEmail,
+    role:'user',status:'disabled',hasSuperAdmin:true});
+  const token=await jwt({token:{id:'account',sessionKind:'web',webSessionId:'00000000-0000-4000-8000-000000000001'},user:undefined!});
+  expect(token?.id).toBeUndefined();
+  expect(revokeWebSession).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000001','account');
+});
+
+it('checks the stored web session on every refresh and ignores client attempts to change its kind', async () => {
+  const jwt=(await getAuthConfiguration()).callbacks!.jwt!;
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({ id:'account',name:'Account',email:profileEmail,
+    role:'user',status:'active',hasSuperAdmin:true });
+  jest.mocked(readWebSession).mockResolvedValueOnce(undefined);
+  const token=await jwt({ token:{id:'account',sessionKind:'web',webSessionId:'00000000-0000-4000-8000-000000000001'},
+    user:undefined!,trigger:'update',session:{sessionKind:'desktop'} });
+  expect(token).toBeNull();
+  expect(readWebSession).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000001','account');
+});
+
+it('creates a server-owned activity record for a fresh browser sign-in', async () => {
+  const config=await getAuthConfiguration();
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({ id:'account',name:'Account',email:profileEmail,
+    role:'user',status:'active',hasSuperAdmin:true });
+  const token=await config.callbacks!.jwt!({ token:{},user:{id:'account',role:'user',status:'active'} });
+  expect(createWebSession).toHaveBeenLastCalledWith('account');
+  expect(token).toMatchObject({sessionKind:'web',webSessionId:'00000000-0000-4000-8000-000000000001'});
+  expect(config.session?.maxAge).toBe(3*86400);
+});
+
+it('keeps native sign-ins on their existing session policy without creating a web activity record', async () => {
+  const factory=jest.mocked(NextAuth).mock.calls[0][0];
+  const config=typeof factory==='function'?await factory(new NextRequest('https://panel.example/api/auth/session',
+    {headers:{'user-agent':'Chrome/140 Electron/39.0.0'}})):factory;
+  jest.mocked(createWebSession).mockClear(); jest.mocked(readWebSession).mockClear();
+  jest.mocked(findUserSessionStateById).mockResolvedValueOnce({id:'account',name:'Account',email:profileEmail,
+    role:'user',status:'active',hasSuperAdmin:true});
+  expect(await config.callbacks!.jwt!({token:{},user:{id:'account',role:'user',status:'active'}}))
+    .toMatchObject({sessionKind:'desktop',webSessionId:undefined});
+  expect(config.session?.maxAge).toBe(2*86400);
+  expect(createWebSession).not.toHaveBeenCalled(); expect(readWebSession).not.toHaveBeenCalled();
+});
+
+it('revokes the activity record for raw Auth.js sign-out as well as the panel action', async () => {
+  const config=await getAuthConfiguration();
+  await config.events!.signOut!({token:{id:'account',sessionKind:'web',webSessionId:'00000000-0000-4000-8000-000000000001'}});
+  expect(revokeWebSession).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000001','account');
 });
 
 it('rejects pending sessions in privileged action guards', async () => {

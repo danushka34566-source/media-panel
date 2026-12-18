@@ -25,34 +25,37 @@ export const SHUFFLE_GRID_PRELOAD = `(() => {
   document.head.appendChild(link);
 })();`;
 
-// Inline before the feed to catch reloads whose browser headers did not reach
-// the server. Only Shuffle feeds opt into the pending display state.
+// Register user intent before leaving the document. Navigation timing alone
+// also calls script reloads and restored/discarded tabs "reload".
 export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {
-  const navigation = performance.getEntriesByType?.('navigation')[0];
-  if (navigation?.type === 'back_forward') return;
-  const [, page, sort] = location.pathname.split('/');
-  if (!((page === 'grid' || page === 'full') && sort === 'shuffle')) return;
+  const ticketName = '${SHUFFLE_RELOAD_REQUEST_COOKIE}';
   const readCookies = () => document.cookie.split(';').map(cookie => cookie.trim());
-  const cookies = readCookies();
-  const ticket = '${SHUFFLE_RELOAD_REQUEST_COOKIE}=' + encodeURIComponent(location.pathname + location.search);
-  const alreadyRequested = cookies.includes(ticket);
-  if (navigation?.type !== 'reload' && !alreadyRequested) return;
-  if (cookies.includes('${PRESERVE_SHUFFLE_ON_RELOAD_COOKIE}=1') ||
-      cookies.includes('${SHUFFLE_ROTATED_ON_RELOAD_COOKIE}=1')) return;
+  const currentPath = () => location.pathname + location.search;
+  const eligible = () => /^(?:\\/$|\\/(?:grid|full)(?:\\/|$))/.test(location.pathname) &&
+    !!document.querySelector('[data-shuffle-feed]');
+  const preserve = () => readCookies().includes('${PRESERVE_SHUFFLE_ON_RELOAD_COOKIE}=1');
+  const request = () => {
+    if (!eligible() || preserve()) return;
+    const ticket = ticketName + '=' + encodeURIComponent(currentPath());
+    document.cookie = ticket + ';Path=/;Max-Age=15;SameSite=Lax';
+    return ticket;
+  };
+  if (!window.__mediaShuffleRefreshListening) {
+    window.__mediaShuffleRefreshListening = true;
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && (event.key === 'F5' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r')))
+        request();
+    }, { capture: true });
+  }
+  const navigation = performance.getEntriesByType?.('navigation')[0];
+  const requested = readCookies().includes(ticketName + '=' + encodeURIComponent(currentPath()));
+  if (!requested || navigation?.type === 'back_forward' || document.wasDiscarded || preserve() ||
+      readCookies().includes('${SHUFFLE_ROTATED_ON_RELOAD_COOKIE}=1')) return;
+  if (!/^(?:\\/$|\\/(?:grid|full)(?:\\/|$))/.test(location.pathname)) return;
   const root = document.documentElement;
+  const page = location.pathname.startsWith('/grid') ? 'grid' : 'full';
   root.setAttribute('${SHUFFLE_RELOAD_PENDING}', page);
   setTimeout(() => root.removeAttribute('${SHUFFLE_RELOAD_PENDING}'), 15000);
-  if (alreadyRequested) return;
-  try {
-    document.cookie = ticket + ';Path=/;Max-Age=20;SameSite=Lax';
-    if (readCookies().includes(ticket)) {
-      root.setAttribute('${SHUFFLE_RELOAD_NAVIGATING}', '');
-      location.reload();
-    }
-  } catch {
-    root.removeAttribute('${SHUFFLE_RELOAD_NAVIGATING}');
-    document.cookie = '${SHUFFLE_RELOAD_REQUEST_COOKIE}=;Path=/;Max-Age=0';
-  }
 })();`;
 
 export const shouldRotateShuffleAfterNavigation = () => {
@@ -65,11 +68,20 @@ export const shouldRotateShuffleAfterNavigation = () => {
   if (requested) { deleteCookie(SHUFFLE_RELOAD_REQUEST_COOKIE); }
   const [navigation] = performance.getEntriesByType?.('navigation') ?? [];
   const type = (navigation as PerformanceNavigationTiming | undefined)?.type;
-  return isShuffleRefreshPath(window.location.pathname) && !preserve && !alreadyRotated && type !== 'back_forward' &&
-    (requested || type === 'reload');
+  return isShuffleRefreshPath(window.location.pathname) && requested && !preserve && !alreadyRotated &&
+    type !== 'back_forward' && !(document as Document & { wasDiscarded?: boolean }).wasDiscarded;
 };
 
 export const reloadPreservingShuffle = () => {
   storeCookie(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, '1', '/', 10);
+  window.location.reload();
+};
+
+// Browser toolbar reloads have no reliable user-intent event. This explicit
+// control and trusted refresh shortcuts never infer intent from a restored tab.
+export const refreshShuffleFromUser = () => {
+  if (!isShuffleRefreshPath(window.location.pathname) || !document.querySelector('[data-shuffle-feed]')) return;
+  storeCookie(SHUFFLE_RELOAD_REQUEST_COOKIE,
+    encodeURIComponent(window.location.pathname + window.location.search), '/', 15);
   window.location.reload();
 };

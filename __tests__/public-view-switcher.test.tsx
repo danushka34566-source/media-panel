@@ -77,6 +77,7 @@ jest.mock('../src/app/config', () => ({
 jest.mock('../src/admin/AdminAppMenu', () => () => null);
 jest.mock('../src/toast', () => ({ toastWarning: jest.fn() }));
 jest.mock('../src/media/sort/SortMenu', () => () => null);
+jest.mock('../src/media/sort/reload', () => ({ refreshShuffleFromUser: jest.fn() }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({
   selectOrderedSortAction: (path: string) => mockSelectOrderedSort(path),
 }));

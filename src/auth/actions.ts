@@ -246,6 +246,11 @@ export const signInAction = async (
 };
 
 export const signOutAction = async () => {
+  const current = await auth();
+  if (current?.webSession && current.user?.id) {
+    const { revokeWebSession } = await import('./web-sessions');
+    await revokeWebSession(current.webSession.id, current.user.id);
+  }
   const jar = await cookies();
   const sessionCookies = jar.getAll().filter(({ name }) => isAuthSessionCookie(name));
   await signOut({ redirect: false, redirectTo: PATH_ROOT });
