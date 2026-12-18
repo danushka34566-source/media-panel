@@ -244,13 +244,17 @@ it('keeps detail cards square and at the same density across grid preferences', 
 });
 
 it.each([
-  [true, '(min-width: 24.5rem) 25vw, 50vw'],
-])('provides responsive image hints for the grid with high density %s', (isGridHighDensity, sizes) => {
+  [false, 4, 1, '25vw'],
+  [true, 2, 16 / 9, '50vw'],
+])('keeps mobile grid mode wide=%s at %s columns with matching image sizes', (isWideGrid, columns, aspectRatio, sizes) => {
   mockAppState.mockReturnValueOnce({
-    videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false, isGridHighDensity,
+    videoPreviewMode: 'smart', isWideGrid, isCommandKOpen: false, isGridHighDensity: true,
   });
   const view = render(<MediaGrid photos={media} />);
-  expect(view.getByTestId('a').dataset.imageSizes).toContain(sizes);
+  const card = view.getByTestId('a');
+  expect(card.closest('[data-media-grid-layout-group]')?.classList.contains(`[--media-grid-columns:${columns}]`)).toBe(true);
+  expect(card.parentElement?.style.aspectRatio).toBe(String(aspectRatio));
+  expect(card.dataset.imageSizes?.endsWith(String(sizes))).toBe(true);
 });
 
 it('updates favorite badges as account data changes', () => {

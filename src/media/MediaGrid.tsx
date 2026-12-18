@@ -763,10 +763,14 @@ const MediaGridContent = memo(function MediaGridContent({
       'xl:[--media-grid-columns:4] 2xl:[--media-grid-columns:5]',
     imageSizes: '(min-width: 96rem) 192px, (min-width: 80rem) 240px, ' +
       '(min-width: 48rem) 25vw, (min-width: 40rem) 33.34vw, 50vw',
-  } : {
+  } : fixedSquareLayout ? {
     columnsClass: '[--media-grid-columns:2] xs:[--media-grid-columns:4] lg:[--media-grid-columns:6]',
     imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
       '(min-width: 48rem) 18.75vw, (min-width: 24.5rem) 25vw, 50vw',
+  } : {
+    columnsClass: '[--media-grid-columns:4] lg:[--media-grid-columns:6]',
+    imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
+      '(min-width: 48rem) 18.75vw, 25vw',
   };
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
   const groupFixedTiles = Boolean(tileAspectRatio) && !additionalTile;
