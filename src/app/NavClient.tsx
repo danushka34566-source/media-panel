@@ -349,7 +349,7 @@ export default function NavClient({
       if (backPress.current?.id === event.pointerId) { backPress.current = undefined; }
     },
     'aria-label': 'Go back', title: 'Go back', tabIndex: showBack ? undefined : -1,
-    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim',
+    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded border-0 p-0 shadow-none hover:bg-dim',
   };
 
   return (
@@ -378,7 +378,7 @@ export default function NavClient({
                   type="button"
                   onClick={activateBack}
                 >
-                  <IoArrowBack aria-hidden="true" size={18} />
+                  <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
                 </button> : <Link
                   {...backControlProps}
                   href={backHref ?? PATH_ROOT}
@@ -388,7 +388,7 @@ export default function NavClient({
                   }}
                   prefetch={false}
                 >
-                  <IoArrowBack aria-hidden="true" size={18} />
+                  <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
                 </Link>}
               </div>
             </div>

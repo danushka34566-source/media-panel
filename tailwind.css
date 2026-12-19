@@ -706,12 +706,9 @@ body:has(.auth-entry-page) [data-site-layout] {
   background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
-/* Keep the shared sort/refresh slot and account menu reachable on narrow phones. */
-@media (width < 640px) {
-  .site-header-controls-expanded > :not(.site-header-sort),
-  .site-header-controls-expanded > :not(.site-header-sort) > :is(button, a, div) {
-    width: 32px !important;
-  }
+/* Preserve the original control sizes; use spare spacing on narrow phones. */
+@media (width < 332px) {
+  .site-header-account { padding-left: 0; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

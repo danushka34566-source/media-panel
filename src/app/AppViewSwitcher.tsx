@@ -417,7 +417,6 @@ export default function AppViewSwitcher({
         className={clsx(
           GAP_CLASS_RIGHT,
           'site-header-controls site-header-glass',
-          showContextControl && 'site-header-controls-expanded',
           // Apply offset due to outline strategy
           'relative left-px',
         )}
@@ -464,7 +463,7 @@ export default function AppViewSwitcher({
           <div className="contents">
             {showShuffleRefresh ? <SwitcherItem
               ariaLabel="Refresh shuffle" title="Refresh shuffle"
-              className="group max-sm:w-7!"
+              className="group"
               disabled={isShuffleRefreshing} ariaBusy={isShuffleRefreshing}
               icon={<RotateCw size={17} aria-hidden="true" className={clsx(
                 'transition-transform duration-300 motion-reduce:transition-none',
@@ -473,7 +472,6 @@ export default function AppViewSwitcher({
               onClick={refreshShuffle} width="narrow" /> : NAV_SORT_CONTROL === 'menu'
               ? <SwitcherItem
                 className={clsx(
-                  'max-sm:w-7!',
                   !isSortedByDefault && '*:text-main!',
                 )}
                 icon={<SortMenu
@@ -494,7 +492,6 @@ export default function AppViewSwitcher({
               />
               : <SwitcherItem
                 className={clsx(
-                  'max-sm:w-7!',
                   '*:w-full *:h-full *:flex *:items-center *:justify-center',
                   !isSortedByDefault && '*:text-main!',
                 )}
