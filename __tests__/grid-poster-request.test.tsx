@@ -8,14 +8,49 @@ function Card({ id, top, immediate = false, nearby = true, visible = false, paus
   pauseBackground?: boolean, initiallyRequested?: boolean
 }) {
   const tileRef = useRef<HTMLAnchorElement>(null);
-  const { canRequestPoster, prioritizePoster, onPosterSettled, onPosterError } = useGridPosterRequest({
+  const { canRequestPoster, prioritizePoster, onPosterSettled, onPosterError, onPosterRetry } = useGridPosterRequest({
     source: `/${id}`, tileRef, limited: true, nearby, immediate, visible, pauseBackground, initiallyRequested,
   });
   return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster}
-    data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled}>
+    data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled} onDoubleClick={onPosterRetry}>
     <img alt="" onError={onPosterError} />
   </a>;
 }
+
+it('puts a failed visible retry back through the shared request budget', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 100, 100, 100));
+  const view = render(<>{Array.from({ length: 13 }, (_, i) => <Card key={i} id={`retry-${i}`} top={100} visible />)}</>);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    const failed = view.getByTestId('retry-0');
+    fireEvent.error(failed.querySelector('img')!);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('retry-12').dataset.requested).toBe('true');
+    fireEvent.doubleClick(failed);
+    expect(failed.dataset.requested).toBe('false');
+    fireEvent.click(view.getByTestId('retry-1'));
+    act(() => jest.advanceTimersByTime(20));
+    expect(failed.dataset.requested).toBe('true');
+  } finally { view.unmount(); bounds.mockRestore(); jest.useRealTimers(); }
+});
+
+it('waits for the tab to return before starting an explicit poster request', () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 100, 100, 100));
+  const view = render(<Card id="hidden-interaction" top={100} visible immediate />);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('hidden-interaction').dataset.requested).toBe('false');
+    hidden.mockReturnValue(false);
+    fireEvent(window, new Event('pageshow'));
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('hidden-interaction').dataset.requested).toBe('true');
+  } finally { view.unmount(); hidden.mockRestore(); bounds.mockRestore(); jest.useRealTimers(); }
+});
 
 it('shares one set of poster queue listeners across a mounted batch', () => {
   const add = jest.spyOn(window, 'addEventListener');

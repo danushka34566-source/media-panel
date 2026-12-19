@@ -119,7 +119,10 @@ export default function InlineVideoPreview({
       recovery.onPlaying();
       onPlaying?.();
     }}
-    onPause={() => setHasStartedPlaying(false)}
+    onPause={() => {
+      if (!play) { setHasStartedPlaying(false); }
+      recovery.onPause();
+    }}
     // Once a frame has decoded, leave it painted while the next segment
     // buffers. Making the video transparent here exposed a blank poster and
     // looked as if a still-playing preview had disappeared.

@@ -41,6 +41,42 @@ describe('preview source recovery', () => {
     expect(result.current.failed).toBe(false);
   });
 
+  it.each(['touchstart', 'pointerenter'])('retries an already-selected failed card on a fresh %s', type => {
+    const card = document.createElement('a');
+    document.body.append(card);
+    const ref = { current: card };
+    const { result, unmount } = renderHook(() => usePreviewSourceRecovery('preview.mp4', true, ref));
+    try {
+      act(() => result.current.onFatalError());
+      act(() => jest.advanceTimersByTime(15_000));
+      act(() => result.current.onFatalError());
+      act(() => jest.advanceTimersByTime(30_000));
+      expect(result.current.failed).toBe(true);
+      act(() => card.dispatchEvent(new Event(type)));
+      expect(result.current.failed).toBe(false);
+    } finally { unmount(); card.remove(); }
+  });
+
+  it('retries a selected failed card when it reenters the viewport', () => {
+    const previous = global.IntersectionObserver;
+    let notify: IntersectionObserverCallback | undefined;
+    const disconnect = jest.fn();
+    global.IntersectionObserver = jest.fn((callback: IntersectionObserverCallback) => {
+      notify = callback;
+      return { observe: jest.fn(), disconnect };
+    }) as unknown as typeof IntersectionObserver;
+    const card = document.createElement('a');
+    const { result, unmount } = renderHook(() => usePreviewSourceRecovery('preview.mp4', true, { current: card }));
+    try {
+      act(() => result.current.onFatalError());
+      const report = (isIntersecting: boolean) => act(() => notify?.(
+        [{ isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver));
+      report(false); report(true);
+      expect(result.current.failed).toBe(false);
+    } finally { unmount(); global.IntersectionObserver = previous; }
+    expect(disconnect).toHaveBeenCalled();
+  });
+
   it('fetches a new Drive redirect after a failed preview', () => {
     const source = 'https://drive.example/storage/library/folder/item-preview.mp4';
     const { result, rerender } = renderHook(

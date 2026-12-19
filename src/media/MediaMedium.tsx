@@ -57,7 +57,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled, onPosterError,
+  photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled, onPosterError, onPosterRetry,
   imageSizes,
   pausePosterProbe = false,
   pausePosterRecovery = false,
@@ -81,6 +81,7 @@ function VideoCard({
   canRequestPoster: boolean
   onPosterSettled: () => void
   onPosterError: () => void
+  onPosterRetry: () => void
   imageSizes?: string
   pausePosterProbe?: boolean
   pausePosterRecovery?: boolean
@@ -173,7 +174,8 @@ function VideoCard({
           return;
         }
         const url = new URL(posterSrc);
-        url.searchParams.set('posterRetry', String(Date.now()));
+        if (!url.search) { url.searchParams.set('posterRetry', String(Date.now())); }
+        onPosterRetry();
         setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString(),
           delayedRetries: delayedRetries + 1 });
       }, Math.max(0, retryAfter - Date.now()));
@@ -204,8 +206,38 @@ function VideoCard({
     stopPosterRecovery.current = stop;
     schedule();
     return stop;
-  }, [canRequestPoster, generatedDrivePoster, pausePosterProbe, pausePosterRecovery, posterSrc, recovery,
+  }, [canRequestPoster, generatedDrivePoster, onPosterRetry, pausePosterProbe, pausePosterRecovery, posterSrc, recovery,
     retryPoster, stableDrivePoster, visible]);
+  useEffect(() => {
+    if (!generatedDrivePoster || !posterSrc || recovery?.attempt !== 'failed' ||
+        (recovery.delayedRetries ?? 0) < POSTER_RECOVERY_DELAYS_MS.length) { return; }
+    const restart = () => {
+      if (document.hidden || !navigator.onLine || pausePosterRecovery) { return; }
+      const url = new URL(posterSrc);
+      if (!url.search) { url.searchParams.set('posterRetry', String(Date.now())); }
+      onPosterRetry();
+      setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString() });
+    };
+    // Exhausted retries stay quiet until a real new opportunity: the card
+    // is revisited, explicitly touched/hovered, or the connection returns.
+    const anchor = cardRef.current;
+    let wasOutside = false;
+    const observer = anchor && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+        if (!entry?.isIntersecting) { wasOutside = true; }
+        else if (wasOutside) { restart(); }
+      }) : undefined;
+    if (anchor) { observer?.observe(getGridMediaObservationTarget(anchor)); }
+    anchor?.addEventListener('touchstart', restart, { passive: true });
+    anchor?.addEventListener('pointerenter', restart);
+    window.addEventListener('online', restart);
+    return () => {
+      observer?.disconnect();
+      anchor?.removeEventListener('touchstart', restart);
+      anchor?.removeEventListener('pointerenter', restart);
+      window.removeEventListener('online', restart);
+    };
+  }, [cardRef, generatedDrivePoster, onPosterRetry, pausePosterRecovery, posterSrc, recovery]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
     if (posterSrc && (stableDrivePoster || recovery?.attempt === 'fresh')) {
@@ -216,7 +248,7 @@ function VideoCard({
   }, [activePosterSrc, onPosterSettled, posterSrc, preloadVideoAfterPoster, recovery?.attempt, stableDrivePoster]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
-  const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
+  const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview, cardRef);
   const { src: playbackPreviewSrc, failed: hasVideoFailed } = previewSource;
   const shouldRequestPreview = enableVideoPreview && wantsVideoPreview &&
     Boolean(previewSrc) && !hasVideoFailed;
@@ -227,6 +259,7 @@ function VideoCard({
     ref: cardRef,
     getObservationTarget: getGridMediaObservationTarget,
     enabled: shouldRequestPreview,
+    userRequested: smartPreviewSelected || hovered,
     // The related strip can keep its short warm-up window once the poster
     // is ready. Visible and explicitly selected playback use their own path.
     preloadEnabled: Boolean(enableVideoPreview && preloadVideoPreview &&
@@ -399,11 +432,12 @@ function MediaMedium({
   const posterSource = isVideo ? getMediaPosterUrl(photo) : photo.url;
   const isWarmPoster = Boolean(!pauseBackgroundPosters && isVideo && isInRange && posterSource &&
     wasGridPosterRecentlyLoaded(posterSource));
-  const shouldLoadPosterImmediately = Boolean(priority || previewStartupPriority ||
-    smartPreviewSelected || isHovered);
+  // Only the interacted card bypasses the queue. Selected neighboring rows
+  // still get visible priority without flooding the video's connection pool.
+  const shouldLoadPosterImmediately = Boolean(priority || previewStartupPriority || isHovered);
   // A warm hint can miss the browser cache. Keep native lazy loading for
   // these offscreen images so they do not compete with visible downloads.
-  const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled, onPosterError } = useGridPosterRequest({
+  const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled, onPosterError, onPosterRetry } = useGridPosterRequest({
     source: posterSource,
     tileRef: ref,
     limited: limitPosterRequests,
@@ -491,6 +525,7 @@ function MediaMedium({
               canRequestPoster={canRequestPoster}
               onPosterSettled={onPosterSettled}
               onPosterError={onPosterError}
+              onPosterRetry={onPosterRetry}
               pausePosterProbe={pausePosterProbe}
               pausePosterRecovery={pauseBackgroundPosters}
               {...{

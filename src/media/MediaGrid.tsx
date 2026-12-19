@@ -21,7 +21,7 @@ import {
   shouldSuspendDetailSmartPreviews,
 } from './smart-preview-rows';
 import { useDetailPreviewSuspended } from './detail-video-playback';
-import { useIdleGridPreviewsAllowed } from './video-preview-lifecycle';
+import { playSelectedGridPreviews, useIdleGridPreviewsAllowed } from './video-preview-lifecycle';
 import { GridFavoriteIndicator } from './PersonalFavoriteButton';
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
@@ -891,6 +891,7 @@ const MediaGridContent = memo(function MediaGridContent({
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
   const mousePreviewPointRef = useRef<PreviewPoint | undefined>(undefined);
+  const smartInputModeRef = useRef<'touch' | 'mouse' | undefined>(undefined);
   const smartPreviewIdsByBatch = useMemo(() => {
     if (!smartPreviewPositions.length) { return; }
     const selections = new Map<number, Set<string>>();
@@ -938,6 +939,7 @@ const MediaGridContent = memo(function MediaGridContent({
         event as CustomEvent<SmartPreviewActivationDetail>
       ).detail;
       if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
+      smartInputModeRef.current = isTouchSelection ? 'touch' : activeIds.length ? 'mouse' : undefined;
       const nextPositions = origin === gridRef.current && positions
         ? positions
         : activeIds.flatMap(id => {
@@ -1035,11 +1037,16 @@ const MediaGridContent = memo(function MediaGridContent({
   const trackTouch = (event: React.TouchEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.touches.length !== 1) { return; }
     const { clientX: x, clientY: y } = event.touches[0];
+    smartInputModeRef.current = 'touch';
     mousePreviewPointRef.current = undefined;
     queueSmartRows(() => findPreviewCardAtPoint(x, y), true);
   };
   const trackMouse = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.pointerType !== 'mouse') { return; }
+    // Scrolling/resizing can move DOM under a stationary compatibility
+    // pointer. Boundary events must not take ownership from a touch swipe.
+    if (event.type === 'pointerover' && smartInputModeRef.current === 'touch') { return; }
+    smartInputModeRef.current = 'mouse';
     mousePreviewPointRef.current = { x: event.clientX, y: event.clientY };
     const target = event.target;
     queueSmartRows(() => (target as Element).closest<HTMLElement>('[data-preview-id]') ?? undefined, false);
@@ -1217,6 +1224,7 @@ const MediaGridContent = memo(function MediaGridContent({
       ref={gridRef}
       onTouchStart={followsSmartInput ? trackTouch : undefined}
       onTouchMove={followsSmartInput ? trackTouch : undefined}
+      onTouchEnd={followsSmartInput ? playSelectedGridPreviews : undefined}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <div
@@ -1266,7 +1274,8 @@ const MediaGridContent = memo(function MediaGridContent({
         onPointerMove={followsSmartInput ? trackMouse : undefined}
         onPointerOver={followsSmartInput ? trackMouse : undefined}
         onPointerLeave={event => {
-          if (event.pointerType === 'mouse') {
+          if (event.pointerType === 'mouse' &&
+              (!followsSmartInput || smartInputModeRef.current !== 'touch')) {
             setFocusedPreview(undefined);
             cancelQueuedSmartRows();
             if (followsSmartInput) {

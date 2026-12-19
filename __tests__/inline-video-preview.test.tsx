@@ -131,7 +131,7 @@ describe('inline video preview', () => {
     expect(poster).not.toBeNull();
 
     fireEvent.pause(video);
-    expect(video.classList.contains('opacity-0')).toBe(true);
+    expect(video.classList.contains('opacity-100')).toBe(true);
 
     rerender(<div>
       <img src="poster.jpg" alt="Poster" />
@@ -142,8 +142,28 @@ describe('inline video preview', () => {
       />
     </div>);
     expect(pauseSpy).toHaveBeenCalled();
+    expect(video.classList.contains('opacity-0')).toBe(true);
     playSpy.mockRestore();
     pauseSpy.mockRestore();
+  });
+
+  it('recovers an unexpected native pause and stays paused when the lease is inactive', async () => {
+    jest.useFakeTimers();
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const view = render(<InlineVideoPreview src="/native-loop.mp4" active onError={jest.fn()} />);
+    const video = view.container.querySelector('video')!;
+    try {
+      fireEvent.playing(video);
+      play.mockClear();
+      fireEvent.pause(video);
+      await act(async () => jest.advanceTimersByTime(180));
+      expect(play).toHaveBeenCalledTimes(1);
+      view.rerender(<InlineVideoPreview src="/native-loop.mp4" active={false} onError={jest.fn()} />);
+      play.mockClear();
+      fireEvent.pause(video);
+      await act(async () => jest.advanceTimersByTime(5_000));
+      expect(play).not.toHaveBeenCalled();
+    } finally { view.unmount(); play.mockRestore(); jest.useRealTimers(); }
   });
 
   it('retries a transient play rejection without requiring a page refresh', async () => {

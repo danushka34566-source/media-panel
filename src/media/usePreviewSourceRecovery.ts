@@ -72,12 +72,19 @@ export default function usePreviewSourceRecovery(
       })
       : undefined;
     if (element) { observer?.observe(element); }
+    // A failed card can remain selected after its bounded automatic retry.
+    // A fresh touch/hover is a new request, even when requested stayed true.
+    const onInteraction = () => retry(false);
+    element?.addEventListener('touchstart', onInteraction, { passive: true });
+    element?.addEventListener('pointerenter', onInteraction);
     scheduleRetry();
     document.addEventListener('visibilitychange', scheduleRetry);
     window.addEventListener('online', onOnline);
     return () => {
       window.clearTimeout(timer);
       observer?.disconnect();
+      element?.removeEventListener('touchstart', onInteraction);
+      element?.removeEventListener('pointerenter', onInteraction);
       document.removeEventListener('visibilitychange', scheduleRetry);
       window.removeEventListener('online', onOnline);
     };

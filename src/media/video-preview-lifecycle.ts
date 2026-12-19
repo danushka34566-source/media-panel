@@ -21,6 +21,7 @@ type DeviceCapabilities = {
 type PreviewEntry = {
   element: HTMLElement
   enabled: boolean
+  userRequested: boolean
   preloadEnabled: boolean
   preloadAheadPx: number
   mountOnlyWhenVisible: boolean
@@ -237,8 +238,7 @@ const updateActivePreviews = (
     : false;
   if (
     !capabilities ||
-    document.hidden ||
-    !allowGeneratedVideoPreview
+    document.hidden
   ) {
     mountedEntries.forEach(entry => {
       entry.isPrepared = false;
@@ -253,6 +253,7 @@ const updateActivePreviews = (
   }
   const viewportCenter = window.innerHeight / 2;
   const eligibleForPlayback = (entry: PreviewEntry) => entry.enabled &&
+    (allowGeneratedVideoPreview || entry.userRequested) &&
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
@@ -315,7 +316,8 @@ const updateActivePreviews = (
     startupBudget - nextGlobalPreparations.length,
   );
   const warmCandidates = [...nearbyEntries]
-    .filter(entry => (!entry.sequenceStartup || gridWarmSlots > 0) &&
+    .filter(entry => allowGeneratedVideoPreview &&
+      (!entry.sequenceStartup || gridWarmSlots > 0) &&
       entry.preloadEnabled &&
       !entry.mountOnlyWhenVisible &&
       Boolean(entry.preloadUrl) &&
@@ -516,6 +518,9 @@ const onPageHide = () => {
 const onPageShow = () => {
   if (document.hidden) { return; }
   cancelScheduledViewportRefresh();
+  // Native fullscreen can end while the document is suspended without an
+  // exit event. Reconcile that flag before refilling the decoder queue.
+  releaseStaleFullVideoPlayback();
   // Preserve the last observer decisions across a short mobile suspension.
   // Refill the bounded decoder queue from that state without forcing layout
   // for every card on the first interactive frame. IntersectionObserver will
@@ -537,6 +542,19 @@ export const setFullVideoPlaybackActive = (isActive: boolean) => {
   if (isFullVideoPlaybackActive === isActive) { return; }
   isFullVideoPlaybackActive = isActive;
   updateActivePreviews();
+};
+
+// Safari can require play() in the touch-end task itself. Reuse only the
+// selected cards that already own a visible decoder/startup lease; do not
+// mount more players, reload their streams, or expand the pool for a gesture.
+export const playSelectedGridPreviews = () => {
+  if (document.hidden || isFullVideoPlaybackActive) { return; }
+  mountedEntries.forEach(entry => {
+    if (!entry.userRequested || !entry.enabled || entry.intersectionRatio <= 0 ||
+        (!entry.isActive && !entry.isPlaybackRequested)) { return; }
+    const video = entry.element.querySelector<HTMLVideoElement>('.media-card-inline-preview');
+    void video?.play().catch(() => undefined);
+  });
 };
 
 const addMediaQueryListener = (query?: MediaQueryList) => {
@@ -610,6 +628,7 @@ export default function useVideoPreviewLifecycle({
   ref,
   getObservationTarget,
   enabled,
+  userRequested = false,
   preloadEnabled = false,
   preloadAheadPx = PREVIEW_PRELOAD_AHEAD_PX,
   mountOnlyWhenVisible = false,
@@ -622,6 +641,9 @@ export default function useVideoPreviewLifecycle({
   ref: RefObject<HTMLElement | null>
   getObservationTarget?: (element: HTMLElement) => HTMLElement
   enabled: boolean
+  // A deliberate Smart selection or hover may request playback even when
+  // ambient autoplay is disabled by motion/data preferences.
+  userRequested?: boolean
   preloadEnabled?: boolean
   preloadAheadPx?: number
   // Reserve the decoder for a visible player. Posters are handled separately.
@@ -646,6 +668,8 @@ export default function useVideoPreviewLifecycle({
   const shouldObserve = enabled || preloadEnabled;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const userRequestedRef = useRef(userRequested);
+  userRequestedRef.current = userRequested;
   const preloadEnabledRef = useRef(preloadEnabled);
   preloadEnabledRef.current = preloadEnabled;
   const startupPriorityRef = useRef(startupPriority);
@@ -659,6 +683,7 @@ export default function useVideoPreviewLifecycle({
     const entry: PreviewEntry = {
       element,
       enabled: enabledRef.current,
+      userRequested: userRequestedRef.current,
       preloadEnabled: preloadEnabledRef.current,
       preloadAheadPx,
       mountOnlyWhenVisible,
@@ -795,9 +820,10 @@ export default function useVideoPreviewLifecycle({
 
   useEffect(() => {
     const entry = entryRef.current;
-    if (!entry || (entry.enabled === enabled &&
+    if (!entry || (entry.enabled === enabled && entry.userRequested === userRequested &&
       entry.startupPriority === startupPriority)) { return; }
     entry.enabled = enabled;
+    entry.userRequested = userRequested;
     entry.startupPriority = startupPriority;
     if (enabled && startupPriority) {
       // The target can move under a swipe or hover before IntersectionObserver
@@ -813,7 +839,7 @@ export default function useVideoPreviewLifecycle({
     } else {
       scheduleActivePreviewUpdate();
     }
-  }, [enabled, startupPriority]);
+  }, [enabled, startupPriority, userRequested]);
 
   return {
     shouldMount: (enabled || preloadEnabled) && isMounted,
@@ -831,7 +857,7 @@ export default function useVideoPreviewLifecycle({
         entry.intersectionRatio > 0 &&
         !document.hidden &&
         !isFullVideoPlaybackActive &&
-        canAutoplayGeneratedVideoPreview(capabilities) &&
+        (entry.userRequested || canAutoplayGeneratedVideoPreview(capabilities)) &&
         (
           !entry.requiresCapableDevice ||
           canAutoplayLargeVideoPreview(capabilities)

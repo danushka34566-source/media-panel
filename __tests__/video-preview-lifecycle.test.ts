@@ -2,6 +2,7 @@ import useVideoPreviewLifecycle, {
   canAutoplayGeneratedVideoPreview,
   canAutoplayLargeVideoPreview,
   getPreviewStartupConcurrency,
+  playSelectedGridPreviews,
   setFullVideoPlaybackActive,
   shouldSuspendVideoPreviews,
 } from '@/media/video-preview-lifecycle';
@@ -53,6 +54,7 @@ const observeParent = (element: HTMLElement) => element.parentElement ?? element
 function PreviewProbe({
   id = 'card',
   enabled = true,
+  userRequested = false,
   preloadEnabled,
   preloadAheadPx,
   preloadUrl,
@@ -65,6 +67,7 @@ function PreviewProbe({
 }: {
   id?: string
   enabled?: boolean
+  userRequested?: boolean
   preloadEnabled?: boolean
   preloadAheadPx?: number
   preloadUrl?: string
@@ -85,6 +88,7 @@ function PreviewProbe({
     ref,
     getObservationTarget: observeOuter ? observeParent : undefined,
     enabled,
+    userRequested,
     preloadEnabled,
     preloadAheadPx,
     preloadUrl,
@@ -100,6 +104,7 @@ function PreviewProbe({
     createElement('img', { alt: 'Poster' }),
     shouldMount
       ? createElement('video', {
+        className: 'media-card-inline-preview',
         'data-testid': `${id}-preview`,
         'data-active': String(isActive),
         onLoadedData: markPrepared,
@@ -109,6 +114,43 @@ function PreviewProbe({
 }
 
 describe('video preview lifecycle policy', () => {
+  it('honors an explicit selection while keeping reduced-motion autoplay and warmup off', () => {
+    let reducedMotion = true;
+    const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({
+      get matches() { return reducedMotion && query.includes('prefers-reduced-motion'); },
+      addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    }) });
+    Object.defineProperty(global, 'IntersectionObserver', { configurable: true, value: MockIntersectionObserver });
+    jest.useFakeTimers();
+    const cards = (userRequested: boolean) => createElement('section', {},
+      createElement(PreviewProbe, { id: 'ambient' }),
+      createElement(PreviewProbe, { id: 'selected', userRequested, startupPriority: true,
+        activeGroupId: 'selection', sequenceStartup: true }),
+      createElement(PreviewProbe, { id: 'warm', enabled: false, preloadEnabled: true, preloadUrl: '/warm.mp4' }));
+    const view = render(cards(true));
+    try {
+      act(() => {
+        MockIntersectionObserver.instance?.trigger(screen.getByTestId('ambient'), 1);
+        MockIntersectionObserver.instance?.trigger(screen.getByTestId('selected'), 1);
+        MockIntersectionObserver.warmObservers.get('2400px 0px')?.trigger(screen.getByTestId('warm'), 1);
+        jest.advanceTimersByTime(20);
+      });
+      expect(screen.queryByTestId('ambient-preview')).toBeNull();
+      expect(screen.queryByTestId('warm-preview')).toBeNull();
+      fireEvent.loadedData(screen.getByTestId('selected-preview'));
+      expect(screen.getByTestId('selected-preview').getAttribute('data-active')).toBe('true');
+      view.rerender(cards(false));
+      act(() => jest.advanceTimersByTime(40));
+      expect(screen.queryByTestId('selected-preview')).toBeNull();
+    } finally {
+      reducedMotion = false;
+      view.unmount(); jest.useRealTimers();
+      if (previous) Object.defineProperty(window, 'matchMedia', previous);
+      else Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
   it('only suspends previews for active fullscreen playback', () => {
     expect(shouldSuspendVideoPreviews({
       isMainVideoActuallyPlaying: true,
@@ -118,6 +160,30 @@ describe('video preview lifecycle policy', () => {
       isMainVideoActuallyPlaying: true,
       isVideoFullscreen: true,
     })).toBe(true);
+  });
+
+  it('uses a touch-end gesture only for visible selected decoder owners', () => {
+    jest.useFakeTimers();
+    Object.defineProperty(global, 'IntersectionObserver', { configurable: true, value: MockIntersectionObserver });
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 100, 100));
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const view = render(createElement('section', {},
+      createElement(PreviewProbe, { id: 'gesture', userRequested: true, startupPriority: true,
+        activeGroupId: 'gesture', sequenceStartup: true }),
+      createElement(PreviewProbe, { id: 'automatic' })));
+    try {
+      act(() => jest.advanceTimersByTime(20));
+      play.mockClear();
+      playSelectedGridPreviews();
+      expect(play.mock.contexts).toEqual([screen.getByTestId('gesture-preview')]);
+      act(() => MockIntersectionObserver.instance?.trigger(screen.getByTestId('gesture'), 0));
+      play.mockClear();
+      playSelectedGridPreviews();
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      view.unmount(); bounds.mockRestore(); play.mockRestore(); jest.useRealTimers();
+    }
   });
   it('disables previews for reduced motion', () => {
     expect(canAutoplayGeneratedVideoPreview({
@@ -372,6 +438,26 @@ describe('video preview lifecycle policy', () => {
     } else {
       delete (document as { pictureInPictureElement?: Element })
         .pictureInPictureElement;
+    }
+  });
+
+  it('releases fullscreen suppression on resume without requiring a new card mount', () => {
+    jest.useFakeTimers();
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 100, 100));
+    const view = render(createElement(PreviewProbe, { id: 'resumed' }));
+    try {
+      expect(screen.queryByTestId('resumed-preview')).not.toBeNull();
+      act(() => setFullVideoPlaybackActive(true));
+      expect(screen.queryByTestId('resumed-preview')).toBeNull();
+      act(() => {
+        window.dispatchEvent(new Event('pageshow'));
+        jest.advanceTimersByTime(20);
+      });
+      expect(screen.queryByTestId('resumed-preview')).not.toBeNull();
+    } finally {
+      view.unmount(); setFullVideoPlaybackActive(false);
+      bounds.mockRestore(); jest.useRealTimers();
     }
   });
 

@@ -298,6 +298,15 @@ export default function useVideoPreviewRecovery({
       clearRetryTimer();
       clearDecodeWatchdog();
     },
+    onPause: () => {
+      const video = videoRef.current;
+      // Native loop/resume paths can pause without rejecting play(). There
+      // are no preview controls, so an eligible visible lease should recover
+      // through the same bounded retry path as a rejected playback request.
+      if (activeRef.current && video?.isConnected && video.paused && !document.hidden) {
+        scheduleRetry();
+      }
+    },
     onStalled: () => {
       // The browser reports a stall before slower connections necessarily
       // need a reload. Give the existing startup watchdog its full window.

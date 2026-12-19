@@ -599,6 +599,10 @@ describe('grid Smart preview input', () => {
 
     press(cards[2], 'mouse');
     expect(cards[2].dataset.focused).toBe('true');
+    const leave = new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body });
+    Object.defineProperty(leave, 'pointerType', { value: 'mouse' });
+    fireEvent(cards[2], leave);
+    expect(cards[2].dataset.focused).toBe('false');
   });
 
   it('updates on a touch swipe and keeps the selected rows during scroll', () => {
@@ -631,6 +635,31 @@ describe('grid Smart preview input', () => {
     fireEvent.touchStart(cards[3], { touches: [{ clientX: 10, clientY: 300 }] });
     nextFrame();
     expect(playing()).toEqual(['c', 'd', 'e']);
+  });
+
+  it('keeps a touch selection through layout mouse boundaries until deliberate mouse input', () => {
+    const { cards, playing } = setup();
+    hitTest.mockReturnValue(cards[1]);
+    fireEvent.touchStart(cards[1], { touches: [{ clientX: 10, clientY: 100 }] });
+    nextFrame();
+    expect(playing()).toEqual(['a', 'b', 'c']);
+    const pointer = (type: string, card: HTMLElement) => {
+      const event = new MouseEvent(type, { bubbles: true, relatedTarget: document.body });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      fireEvent(card, event);
+    };
+    pointer('pointerover', cards[3]);
+    pointer('pointerout', cards[3]);
+    nextFrame();
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(playing()).toEqual(['a', 'b', 'c']);
+    pointer('pointermove', cards[3]);
+    nextFrame();
+    expect(playing()).toEqual(['d']);
+    pointer('pointerout', cards[3]);
+    nextFrame();
+    expect(playing()).toEqual([]);
   });
 
   it('skips speculative preview downloads on a touch-first device until a row is selected', () => {

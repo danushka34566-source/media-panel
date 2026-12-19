@@ -66,12 +66,24 @@ const isWithinPreloadRange = (bounds: DOMRect, height: number) =>
   bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
   bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
 
-const promote = (request: PosterRequest) => {
+const promote = (request: PosterRequest, immediate = false) => {
   if (!promotedViewport.has(request) &&
       (scrollResume || promotedViewport.size >= MAX_VIEWPORT_POSTERS)) {
-    if (request.started) { request.cancel(); }
-    queued.add(request);
-    return;
+    if (!immediate) {
+      if (request.started) { request.cancel(); }
+      queued.add(request);
+      return;
+    }
+    // A real interaction takes a slot instead of expanding the download
+    // pool with every card crossed by a swipe. Keep displaced work queued.
+    if (promotedViewport.size >= MAX_VIEWPORT_POSTERS) {
+      const displaced = promotedViewport.values().next().value;
+      if (displaced) {
+        promotedViewport.delete(displaced);
+        displaced.cancel();
+        queued.add(displaced);
+      }
+    }
   }
   queued.delete(request);
   promotedViewport.add(request);
@@ -405,21 +417,26 @@ export default function useGridPosterRequest({
   useEffect(() => {
     const request = requestRef.current;
     if (!request) { return; }
+    if (document.hidden || !navigator.onLine) {
+      if (!request.started && (nearby || visible || immediate)) {
+        addQueueListeners();
+        queued.add(request);
+      }
+      return;
+    }
     if (immediate) {
       const bounds = getPosterBounds(request, window.innerWidth);
       if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
         // Explicit interaction may bypass scroll coalescing, but an old
         // Smart selection offscreen must not bypass the viewport queue.
-        if (!request.started || (!promotedViewport.has(request) &&
-            settledSourceRef.current !== request.source)) { request.start(true); }
         remove(request);
         removeBackgroundSlot(request);
         if (settledSourceRef.current !== request.source) {
           addQueueListeners();
-          promotedViewport.add(request);
+          promote(request, true);
           parkBackgroundRequests();
           schedule(true);
-        }
+        } else if (!request.started) { request.start(true); }
         return;
       }
     }
@@ -503,11 +520,28 @@ export default function useGridPosterRequest({
   }, [source]);
   const onPosterReady = useCallback(() => onPosterSettled(), [onPosterSettled]);
   const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
+  const onPosterRetry = useCallback(() => {
+    const request = requestRef.current;
+    if (!limited || !request || request.source !== source) { return; }
+    settledSourceRef.current = undefined;
+    removeBackgroundSlot(request);
+    promotedViewport.delete(request);
+    queued.delete(request);
+    request.cancel();
+    addQueueListeners();
+    const bounds = getPosterBounds(request, window.innerWidth);
+    if (!document.hidden && navigator.onLine && bounds &&
+        bounds.bottom > 0 && bounds.top < window.innerHeight) {
+      promote(request);
+    } else { queued.add(request); }
+    schedule(true);
+  }, [limited, source]);
   const hasStarted = startedPoster?.source === source;
   return {
     canRequestPoster: !limited || hasStarted,
     prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
     onPosterSettled: onPosterReady,
     onPosterError,
+    onPosterRetry,
   };
 }

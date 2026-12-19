@@ -473,6 +473,69 @@ it('shows row feedback and starts muted playback before the first frame', () => 
   }
 });
 
+it('keeps neighboring Smart posters within the shared viewport budget', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 100, 100, 100));
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const view = render(<>{Array.from({ length: 14 }, (_, i) => <MediaMedium key={i}
+    photo={{ id: `selected-poster-${i}`, posterUrl: `/selected-${i}.jpg`, blurData: 'data:image/gif;base64,tiny' } as Media}
+    smartPreviewSelected previewStartupPriority={i === 13} pacePosterRequests enableVideoPreview={false}
+  />)}</>);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.queryAllByAltText('Poster')).toHaveLength(12);
+    expect(view.container.querySelector('img[src="/selected-13.jpg"]')).not.toBeNull();
+    fireEvent.load(view.queryAllByAltText('Poster')[0]);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.queryAllByAltText('Poster')).toHaveLength(13);
+  } finally {
+    view.unmount(); bounds.mockRestore(); jest.useRealTimers();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
+it.each(['online', 'touchstart'])('reopens an exhausted poster after a fresh %s opportunity', event => {
+  jest.useFakeTimers();
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const photo = { id: `exhausted-poster-${event}`, posterUrl: `https://drive.example/storage/media/exhausted-${event}-poster.jpg`,
+    blurData: 'data:image/gif;base64,tiny' } as Media;
+  const view = render(<MediaMedium photo={photo} enableVideoPreview={false} />);
+  const image = () => view.container.querySelector('img')!;
+  try {
+    for (let i = 0; i < 3; i++) fireEvent.error(image());
+    act(() => jest.advanceTimersByTime(5_000)); fireEvent.error(image());
+    act(() => jest.advanceTimersByTime(15_000)); fireEvent.error(image());
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(image().getAttribute('src')).toBe(photo.blurData);
+    fireEvent(event === 'online' ? window : view.getByRole('link'), new Event(event));
+    expect(image().getAttribute('src')).toContain('posterRetry=');
+    fireEvent.load(image());
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(image().getAttribute('src')).toContain('posterRetry=');
+  } finally {
+    view.unmount(); jest.useRealTimers();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
+it('preserves a signed poster URL through cooldown retries', () => {
+  jest.useFakeTimers();
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const photo = { id: 'signed-poster', posterUrl: 'https://drive.example/storage/media/signed-poster.jpg?X-Amz-Signature=test',
+    blurData: 'data:image/gif;base64,tiny' } as Media;
+  const view = render(<MediaMedium photo={photo} enableVideoPreview={false} />);
+  try {
+    fireEvent.error(view.container.querySelector('img')!);
+    fireEvent.error(view.container.querySelector('img')!);
+    act(() => jest.advanceTimersByTime(5_000));
+    expect(view.container.querySelector('img')?.getAttribute('src')).toBe(photo.posterUrl);
+  } finally {
+    view.unmount(); jest.useRealTimers();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
 it('waits until an offscreen failed poster becomes visible before retrying', () => {
   const posterUrl = 'https://drive.example/storage/media/offscreen-poster.jpg';
   const props = { photo: { id: 'offscreen-video', posterUrl } as Media, enableVideoPreview: false };
