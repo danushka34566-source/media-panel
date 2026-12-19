@@ -1,8 +1,10 @@
 import clsx from 'clsx/lite';
-import { type RefObject, useEffect, useState } from 'react';
+import { type RefObject, useLayoutEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 const INITIAL_NAV_STATE = { sticky: false, hidden: false, animate: false };
 const DIRECTION_CHANGE_DISTANCE = 12;
+const GESTURE_REVEAL_DISTANCE = 4;
 
 export default function useStickyNav(
   ref: RefObject<HTMLElement | null>,
@@ -11,7 +13,7 @@ export default function useStickyNav(
 ) {
   const [state, setState] = useState(INITIAL_NAV_STATE);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Glass mode stays sticky from the top and needs no scroll tracking.
     if (!isEnabled || alwaysVisible) { return; }
     let nav: HTMLElement | null = null;
@@ -73,7 +75,11 @@ export default function useStickyNav(
           directionAnchor = scrollY;
         } else if (scrollingDown) {
           directionAnchor = Math.max(directionAnchor, scrollY);
-          if (directionAnchor - scrollY >= DIRECTION_CHANGE_DISTANCE) {
+          // Real upward touch/wheel input can reveal sooner. Keep the larger
+          // threshold for position changes without input, such as anchoring.
+          const revealDistance = hasGestureDirection && inputDown === false
+            ? GESTURE_REVEAL_DISTANCE : DIRECTION_CHANGE_DISTANCE;
+          if (directionAnchor - scrollY >= revealDistance) {
             scrollingDown = false;
             directionAnchor = scrollY;
           }
@@ -103,8 +109,12 @@ export default function useStickyNav(
       previousState = nextState;
       // Resuming scroll tracking must also reconcile a hidden state retained
       // from before glass mode, even when the page is now back at the top.
-      setState(current => current.sticky === sticky && current.hidden === hidden &&
+      const publish = () => setState(current => current.sticky === sticky && current.hidden === hidden &&
         current.animate === animate ? current : nextState);
+      // Scroll affordances must not wait behind a concurrent grid render.
+      // Only state boundaries reach here; steady scrolling does no React work.
+      if (trackDirection) flushSync(publish);
+      else publish();
     }
 
     const onResize = () => {
@@ -162,7 +172,8 @@ export default function useStickyNav(
       shouldHideStickyNav
         ? 'translate-y-[-100%] has-[:focus-visible]:translate-y-0 has-[[aria-expanded=true]]:translate-y-0'
         : 'translate-y-0',
-      isNavSticky && !alwaysVisible && state.animate && 'transition-transform duration-200',
+      isNavSticky && !alwaysVisible && state.animate &&
+        `transition-transform ${shouldHideStickyNav ? 'duration-200' : 'duration-120'}`,
     ),
     isNavVisible: !shouldHideStickyNav,
   };

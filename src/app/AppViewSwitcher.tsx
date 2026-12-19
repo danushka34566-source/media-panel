@@ -16,6 +16,7 @@ import {
 import AdminAppMenu from '@/admin/AdminAppMenu';
 import clsx from 'clsx/lite';
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -177,12 +178,14 @@ const animateVisibleGridCards = (
 };
 
 export default function AppViewSwitcher({
+  backControl,
   currentSelection,
   className,
   animate = true,
   isAdminMenuOpen,
   setIsAdminMenuOpen,
 }: {
+  backControl?: ReactNode
   currentSelection?: SwitcherSelection
   className?: string
   animate?: boolean
@@ -421,6 +424,7 @@ export default function AppViewSwitcher({
           'relative left-px',
         )}
       >
+        {backControl}
         {GRID_HOMEPAGE_ENABLED ? renderItemGrid : renderItemFull}
         {GRID_HOMEPAGE_ENABLED ? renderItemFull : renderItemGrid}
         <SwitcherItem
@@ -527,6 +531,7 @@ export default function AppViewSwitcher({
               className="shrink-0 overflow-hidden"
             >
               <SwitcherItem
+                active={currentSelection === 'admin'}
                 icon={<AdminAppMenu
                   isOpen={isAdminMenuOpen}
                   setIsOpen={isOpen => {

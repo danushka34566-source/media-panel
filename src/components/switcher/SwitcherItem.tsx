@@ -85,6 +85,8 @@ export default function SwitcherItem({
       ref: hrefRef,
       title,
       'aria-label': label,
+      'aria-current': active ? 'page' as const : undefined,
+      'data-active': active || undefined,
       onClick,
       onNavigate,
       className,
@@ -105,6 +107,8 @@ export default function SwitcherItem({
         type="button"
         aria-label={label}
         aria-busy={ariaBusy}
+        aria-pressed={active}
+        data-active={active || undefined}
         disabled={disabled}
         {...{ title, className }}
         onClick={event => {
@@ -115,7 +119,7 @@ export default function SwitcherItem({
       >
         {renderIcon()}
       </button>
-      : <div {...{ title, className }}>{renderIcon()}</div>;
+      : <div {...{ title, className }} data-active={active || undefined}>{renderIcon()}</div>;
 
   return (
     tooltip

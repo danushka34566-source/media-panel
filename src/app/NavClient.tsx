@@ -17,7 +17,6 @@ import {
   isPathAdmin,
   isPathFull,
   isPathGrid,
-  isPathProtected,
   isPathSignIn,
 } from '@/app/path';
 import {
@@ -194,7 +193,7 @@ export default function NavClient({
           'md:pl-0 md:pr-1.5',
           'border-0 py-0 text-main hover:text-main shadow-none',
           'transition-colors duration-150',
-          isAvatarMenuOpen && avatarReady ? 'bg-dim' : 'bg-transparent',
+          'bg-transparent',
         )}
         title={avatarLabel}
         data-avatar-ready={avatarReady}
@@ -320,7 +319,7 @@ export default function NavClient({
       return 'grid';
     } else if (isPathFull(pathname)) {
       return 'full';
-    } else if (isPathProtected(pathname)) {
+    } else if (isPathAdmin(pathname)) {
       return 'admin';
     }
   };
@@ -352,8 +351,31 @@ export default function NavClient({
       if (backPress.current?.id === event.pointerId) { backPress.current = undefined; }
     },
     'aria-label': 'Go back', title: 'Go back', tabIndex: showBack ? undefined : -1,
-    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border-0 p-0 shadow-none hover:bg-dim',
+    className: 'inline-flex h-7 w-[42px] shrink-0 items-center justify-center rounded-none border-0 bg-transparent p-0 shadow-none focus:outline-none focus-visible:outline-none focus-visible:ring-0',
   };
+
+  const backControl = <div className="site-header-back" data-open={showBack}
+    inert={!showBack} aria-hidden={showBack ? undefined : true}>
+    <div className="flex min-w-0 overflow-hidden">
+      {backSnapshot === true ? <button
+        {...backControlProps}
+        type="button"
+        onClick={activateBack}
+      >
+        <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
+      </button> : <Link
+        {...backControlProps}
+        href={backHref ?? PATH_ROOT}
+        onNavigate={event => {
+          event.preventDefault();
+          activateBack();
+        }}
+        prefetch={false}
+      >
+        <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
+      </Link>}
+    </div>
+  </div>;
 
   return (
     <AppGrid
@@ -367,35 +389,14 @@ export default function NavClient({
             ref={ref}
             data-site-header
             className={clsx(
-              'w-full flex items-center bg-main',
+              'site-header-row w-full flex items-center bg-main',
               'min-h-[4rem]',
               // Keep both appearance modes aligned with the page content.
-              'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
+              'px-1 md:-mx-1 md:w-[calc(100%+8px)] md:px-2',
               classNameStickyNav,
             )}>
-            <div className="site-header-back" data-open={showBack}
-              inert={!showBack} aria-hidden={showBack ? undefined : true}>
-              <div className="flex min-w-0 overflow-hidden">
-                {backSnapshot === true ? <button
-                  {...backControlProps}
-                  type="button"
-                  onClick={activateBack}
-                >
-                  <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
-                </button> : <Link
-                  {...backControlProps}
-                  href={backHref ?? PATH_ROOT}
-                  onNavigate={event => {
-                    event.preventDefault();
-                    activateBack();
-                  }}
-                  prefetch={false}
-                >
-                  <IoArrowBack aria-hidden="true" size={18} className="shrink-0" />
-                </Link>}
-              </div>
-            </div>
             <AppViewSwitcher
+              backControl={backControl}
               currentSelection={switcherSelectionForPath()}
               className="translate-x-[-1px]"
               animate={hasLoadedWithAnimations && isNavVisible}

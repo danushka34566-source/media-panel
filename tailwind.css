@@ -693,12 +693,18 @@ body:has(.auth-entry-page) [data-site-layout] {
 
 .site-header-controls,
 .site-header-menu {
-  outline-color: color-mix(in oklab, var(--foreground) 18%, transparent);
-  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
+  outline: none;
+  box-shadow: none;
+}
+
+@layer components {
+  /* Header menus use one border, replacing the shared surface's outline. */
+  .site-header-menu { outline: none !important; }
 }
 
 .site-header-controls.switcher-dividers > :not(:last-child)::after {
-  background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 /* Nested menu triggers share their group's fill instead of adding a second
@@ -712,30 +718,61 @@ body:has(.auth-entry-page) [data-site-layout] {
   @apply bg-dim;
 }
 
+.site-header-controls :is(button, a):is([data-active="true"], [data-state="open"]),
+.site-header-controls [data-active="true"] :is(button, a) {
+  background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+html[data-header-glassy="true"] .site-header-controls :is(button, a) {
+  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+}
+
+html[data-header-glassy="true"] .site-header-avatar :is(svg, .site-header-avatar-chevron) {
+  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+}
+
+html[data-header-glassy="true"] .site-header-controls :is(button, a):is(:hover, :focus-visible, [data-active="true"], [data-state="open"]),
+html[data-header-glassy="true"] .site-header-controls [data-active="true"] :is(button, a) {
+  color: var(--foreground);
+}
+
 html[data-header-glassy="true"] [data-site-header] {
   background-color: transparent;
 }
 
 html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
-  background-color: color-mix(in oklab, var(--background) 88%, transparent);
+  --site-header-glass-fill: color-mix(in oklab, var(--background) 88%, transparent);
+  background-color: var(--site-header-glass-fill);
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
-    background-color: color-mix(in oklab, var(--background) 64%, transparent);
+    --site-header-glass-fill: color-mix(in oklab, var(--background) 64%, transparent);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
   }
 }
 
 html[data-header-glassy="true"] .site-header-controls :is(button, a):is(:hover, :active, [data-state="open"]),
-html[data-header-glassy="true"] .site-header-menu [role="menuitem"][data-highlighted],
-html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :active, [data-state="open"]) {
+html[data-header-glassy="true"] .site-header-menu [role="menuitem"][data-highlighted] {
   background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+html[data-header-glassy="true"] .site-header-controls :is(button, a):is([data-active="true"], [data-state="open"]),
+html[data-header-glassy="true"] .site-header-controls [data-active="true"] :is(button, a) {
+  background-color: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+/* Keep the glass base when open instead of exposing bright media behind it. */
+html[data-header-glassy="true"] .site-header-avatar:is(:hover, :active, :focus-visible, [data-state="open"]) {
+  background-color: var(--site-header-glass-fill);
+  --header-avatar-tint: color-mix(in oklab, var(--foreground) 5%, transparent);
+  background-image: linear-gradient(var(--header-avatar-tint), var(--header-avatar-tint));
 }
 
 @media (prefers-reduced-transparency: reduce) {
   html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
+    --site-header-glass-fill: var(--background);
     background-color: var(--background);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -751,17 +788,26 @@ html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :act
 }
 
 .site-header-back[data-open="true"] {
-  width: 2.25rem;
+  width: 42px;
   opacity: 1;
   transform: translateX(0);
 }
 
-/* Preserve equal control sizes; use spare spacing on narrow phones. */
-@media (width < 332px) {
+/* Keep all grouped controls full-sized on narrow phones. */
+@media (width < 360px) {
+  .site-header-row { padding-inline: 2px; }
   .site-header-account { padding-left: 0; }
   .site-header-controls { margin-right: 0; }
-  .site-header-back[data-open="true"] { width: 2rem; }
 }
+
+@media (width < 336px) {
+  .site-header-row:has(.site-header-back[data-open="true"]) {
+    margin-inline: -8px;
+    width: calc(100% + 16px);
+  }
+}
+
+.site-header-back[data-open="false"]::after { display: none; }
 
 .switcher-dividers > :not(:last-child) {
   position: relative;
@@ -785,7 +831,8 @@ html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :act
 .site-header-avatar { width: 50px; }
 .site-header-avatar::before {
   @apply border-medium;
-  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 14%, transparent);
+  z-index: 1;
   content: '';
   position: absolute;
   inset-block: 0;

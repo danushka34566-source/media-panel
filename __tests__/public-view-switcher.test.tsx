@@ -31,13 +31,15 @@ jest.mock('next/link', () => ({
   __esModule: true,
   default: function Link({
     children, href, ref, onPointerEnter, onFocus, onNavigate, 'aria-label': label,
-    tabIndex,
-  }: ComponentProps<'a'> & { onNavigate?: (event: { preventDefault: () => void }) => void }) {
+    tabIndex, 'aria-current': current, 'data-active': active,
+  }: ComponentProps<'a'> & { 'data-active'?: boolean; onNavigate?: (event: { preventDefault: () => void }) => void }) {
     return <a
       href={href}
       ref={ref}
       aria-label={label}
       tabIndex={tabIndex}
+      aria-current={current}
+      data-active={active}
       onPointerEnter={onPointerEnter}
       onFocus={onFocus}
       onClick={event => {
@@ -123,6 +125,15 @@ it('labels the gallery links and provides a focusable Search button', () => {
   expect(document.activeElement).toBe(search);
 });
 
+it('exposes the selected view consistently for links and toggle buttons', () => {
+  const view = renderSwitcher('full');
+  expect(screen.getByRole('link', { name: 'Full' }).getAttribute('aria-current')).toBe('page');
+  view.unmount();
+  renderSwitcher('grid');
+  expect(screen.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('link', { name: 'Full' }).getAttribute('aria-current')).toBeNull();
+});
+
 it.each([
   ['/grid/shuffle',true], ['/full/shuffle',true], ['/grid',false],
   ['/profile',false], ['/media-id',false],
@@ -181,6 +192,8 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
   const view = render(nav);
   const wrapper = view.container.querySelector('.site-header-back')!;
   const header = view.container.querySelector('[data-site-header]')!;
+  expect(wrapper.parentElement?.classList.contains('site-header-controls')).toBe(true);
+  expect(wrapper.parentElement?.firstElementChild).toBe(wrapper);
   const cancelOutgoingWork = jest.fn();
   window.addEventListener(DETAIL_NAVIGATION_START_EVENT, cancelOutgoingWork);
   const changeEntry = (index: number) => act(async () => {
@@ -237,7 +250,7 @@ it('resyncs the same Back control after recovery without inventing a destination
   const view = render(<NavClient animate />);
   try {
     const back = screen.getByRole('button', { name: 'Go back' });
-    expect(back.className).toContain('size-8');
+    expect(back.closest('.site-header-controls')?.firstElementChild?.contains(back)).toBe(true);
     fireEvent.click(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();

@@ -72,6 +72,25 @@ describe('sticky navigation while scrolling', () => {
     expect(result.current.classNameStickyNav).toContain('transition-transform');
   });
 
+  it.each(['touch', 'wheel'])('reveals promptly for a small deliberate upward %s gesture', input => {
+    const { result, scrollTo } = setup();
+    fireEvent.wheel(window, { deltaY: 500 });
+    scrollTo(500);
+    expect(result.current.isNavVisible).toBe(false);
+    if (input === 'touch') {
+      fireEvent.touchStart(window, { touches: [{ clientY: 400 }] });
+      fireEvent.touchMove(window, { touches: [{ clientY: 406 }] });
+    } else {
+      fireEvent.wheel(window, { deltaY: -6 });
+    }
+    scrollTo(494);
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyNav).toContain('duration-120');
+    // A small position wobble must not immediately hide the revealed header.
+    scrollTo(498);
+    expect(result.current.isNavVisible).toBe(true);
+  });
+
   it('ignores small reversals and accumulates deliberate direction changes', () => {
     const { result, scrollTo } = setup();
     [200, 199, 201, 200, 198, 200].forEach(scrollTo);
