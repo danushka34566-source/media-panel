@@ -29,11 +29,28 @@ export default function InlineVideoPreview({
   const [hasStartedPlaying, setHasStartedPlaying] = useState(false);
   const ref = useRef<HTMLVideoElement>(null);
   const attachVideo = useCallback((video: HTMLVideoElement | null) => {
+    const previous = ref.current;
+    if (!video && previous) {
+      queueMicrotask(() => {
+        // Cached/hidden route DOM can remain connected after refs detach.
+        // Release its decoder too; Strict Mode reattachment keeps the source.
+        if (ref.current !== previous &&
+            (previous.hasAttribute('src') || previous.querySelector('source[src]'))) {
+          releaseVideoElement(previous);
+        }
+      });
+    }
     ref.current = video;
     if (!video) { return; }
+    if (video.getAttribute('src') !== src) {
+      // Activity can reattach the same DOM node without reapplying unchanged
+      // props. Restore the source explicitly after releasing its hidden lease.
+      video.src = src;
+      setHasStartedPlaying(false);
+    }
     video.defaultMuted = true;
     video.muted = true;
-  }, []);
+  }, [src]);
   const hasReportedPreparedRef = useRef(false);
   const recovery = useVideoPreviewRecovery({
     videoRef: ref,

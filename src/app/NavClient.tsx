@@ -40,8 +40,8 @@ import {
 import { FiUser } from 'react-icons/fi';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
-import type { ReactNode } from 'react';
-import { getHeaderBackHref, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { getHeaderBackSnapshot, goBack, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
 import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
@@ -76,10 +76,11 @@ export default function NavClient({
   const showNav = !isPathSignIn(pathname) && pathname !== '/verify-login' &&
     pathname !== '/sign-up' && pathname !== PATH_SETUP;
   const hasAdminBreadcrumb = /^\/admin\/(?:[^/]+\/[^/]+\/edit|uploads\/[^/]+|(?:media|photos)\/updates)\/?$/.test(pathname);
-  const backHref = useSyncExternalStore(
-    subscribeToHeaderBackChanges, getHeaderBackHref, () => undefined,
+  const backSnapshot = useSyncExternalStore(
+    subscribeToHeaderBackChanges, getHeaderBackSnapshot, () => undefined,
   );
-  const showBack = Boolean(backHref) && !hasAdminBreadcrumb;
+  const backHref = typeof backSnapshot === 'string' ? backSnapshot : undefined;
+  const showBack = Boolean(backSnapshot) && !hasAdminBreadcrumb;
 
   const {
     hasLoadedWithAnimations,
@@ -337,6 +338,36 @@ export default function NavClient({
     }
   };
 
+  const activateBack = () => {
+    if (showBack && getHeaderBackSnapshot()) {
+      announceMediaNavigationStart();
+      goBack(router);
+    }
+  };
+  const backControlProps = {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (!showBack || !event.isPrimary || event.button !== 0 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+      const { clientX, clientY, currentTarget, pointerId } = event;
+      currentTarget.setPointerCapture?.(pointerId);
+      backPress.current = { id: pointerId, x: clientX, y: clientY };
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const press = backPress.current;
+      if (press?.id !== event.pointerId ||
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) <= BACK_TAP_MOVE_TOLERANCE_PX) { return; }
+      backPress.current = undefined;
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    },
+    onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => {
+      if (backPress.current?.id === event.pointerId) { backPress.current = undefined; }
+    },
+    'aria-label': 'Go back', title: 'Go back', tabIndex: showBack ? undefined : -1,
+    className: 'mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim',
+  };
+
   return (
     <AppGrid
       className={classNameStickyContainer}
@@ -358,48 +389,23 @@ export default function NavClient({
             <div className="site-header-back" data-open={showBack}
               inert={!showBack} aria-hidden={showBack ? undefined : true}>
               <div className="flex min-w-0 overflow-hidden">
-                <Link
-                  href={backHref ?? PATH_ROOT}
-                  onPointerDown={event => {
-                    if (!showBack || !event.isPrimary || event.button !== 0 ||
-                          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
-                    // The nav can move between press and release while its
-                    // sticky and Back transitions settle. Keep a tap aimed
-                    // at the link and let the browser dispatch the click.
-                    const { clientX, clientY, currentTarget, pointerId } = event;
-                    currentTarget.setPointerCapture?.(pointerId);
-                    backPress.current = { id: pointerId, x: clientX, y: clientY };
-                  }}
-                  onPointerMove={event => {
-                    const press = backPress.current;
-                    if (press?.id !== event.pointerId ||
-                          Math.hypot(event.clientX - press.x, event.clientY - press.y) <=
-                            BACK_TAP_MOVE_TOLERANCE_PX) { return; }
-                    backPress.current = undefined;
-                    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-                      event.currentTarget.releasePointerCapture(event.pointerId);
-                    }
-                  }}
-                  onLostPointerCapture={event => {
-                    if (backPress.current?.id === event.pointerId) {
-                      backPress.current = undefined;
-                    }
-                  }}
-                  onNavigate={event => {
-                    event.preventDefault();
-                    if (showBack && getHeaderBackHref()) {
-                      announceMediaNavigationStart();
-                      router.back();
-                    }
-                  }}
-                  prefetch={false}
-                  aria-label="Go back"
-                  title="Go back"
-                  tabIndex={showBack ? undefined : -1}
-                  className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
+                {backSnapshot === true ? <button
+                  {...backControlProps}
+                  type="button"
+                  onClick={activateBack}
                 >
                   <IoArrowBack aria-hidden="true" size={18} />
-                </Link>
+                </button> : <Link
+                  {...backControlProps}
+                  href={backHref ?? PATH_ROOT}
+                  onNavigate={event => {
+                    event.preventDefault();
+                    activateBack();
+                  }}
+                  prefetch={false}
+                >
+                  <IoArrowBack aria-hidden="true" size={18} />
+                </Link>}
               </div>
             </div>
             <AppViewSwitcher

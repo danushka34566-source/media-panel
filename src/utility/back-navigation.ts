@@ -12,7 +12,8 @@ function browserNavigation() {
   return (window as Window & {
     navigation?: EventTarget & {
       currentEntry: Pick<NavigationHistoryEntry, 'index' | 'key'> | null
-      entries(): Pick<NavigationHistoryEntry, 'url'>[]
+      canGoBack?: boolean
+      entries(): Pick<NavigationHistoryEntry, 'url' | 'key'>[]
     }
   }).navigation;
 }
@@ -22,8 +23,8 @@ type Router = {
   replace(href: string): void
 };
 
-// On browsers without the Navigation API, keep the source URL on the entry
-// itself. Back, Forward, reload and branching then follow the browser stack.
+// Retain source metadata on every browser, including those with the Navigation
+// API. It supplies a URL while that API's entry list is restoring after reload.
 const previousUrlKey = 'mediaPanelPreviousUrl';
 const previousEntryKey = 'mediaPanelPreviousEntryKey';
 const entryKey = 'mediaPanelEntryKey';
@@ -36,7 +37,7 @@ export function currentHistoryKey(): string | undefined {
 }
 
 export function ensureLegacyHistoryTracking() {
-  if (hasInitializedLegacyHistory || browserNavigation()) { return; }
+  if (hasInitializedLegacyHistory) { return; }
   trackLegacyHistory();
   hasInitializedLegacyHistory = true;
 }
@@ -44,32 +45,28 @@ export function ensureLegacyHistoryTracking() {
 export function subscribeToHistoryEntryChanges(onChange: () => void) {
   const navigation = browserNavigation();
   let subscribed = true;
+  let notificationPending = false;
   const notify = () => {
     // Next updates history from an insertion effect. Let that commit settle
     // before a subscriber schedules a React update for the new entry.
-    queueMicrotask(() => { if (subscribed) { onChange(); } });
+    if (notificationPending) { return; }
+    notificationPending = true;
+    queueMicrotask(() => { notificationPending = false; if (subscribed) { onChange(); } });
   };
 
-  if (navigation) {
-    navigation.addEventListener('currententrychange', notify);
-  } else {
-    window.addEventListener(legacyEntryChangeEvent, notify);
-    window.addEventListener('popstate', notify);
-  }
+  navigation?.addEventListener?.('currententrychange', notify);
+  window.addEventListener(legacyEntryChangeEvent, notify);
+  window.addEventListener('popstate', notify);
 
   return () => {
     subscribed = false;
-    if (navigation) {
-      navigation.removeEventListener('currententrychange', notify);
-    } else {
-      window.removeEventListener(legacyEntryChangeEvent, notify);
-      window.removeEventListener('popstate', notify);
-    }
+    navigation?.removeEventListener?.('currententrychange', notify);
+    window.removeEventListener(legacyEntryChangeEvent, notify);
+    window.removeEventListener('popstate', notify);
   };
 }
 
 export function trackLegacyHistory() {
-  if (browserNavigation()) { return; }
   const history = window.history;
   const push = history.pushState.bind(history);
   const replace = history.replaceState.bind(history);
@@ -113,31 +110,80 @@ function legacyPreviousUrl() {
   return state?.[previousUrlKey];
 }
 
-function previousHistoryUrl() {
+function readPreviousHistory(): { available?: boolean; previous?: URL } {
   const navigation = browserNavigation();
-  const previousUrl = navigation
-    ? navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1]?.url
-    : legacyPreviousUrl();
-  return previousUrl ? new URL(previousUrl, location.href) : undefined;
+  let available: boolean | undefined;
+  if (navigation) {
+    try {
+      available = navigation.canGoBack;
+      if (available === false) { return { available }; }
+      const entries = navigation.entries();
+      const current = navigation.currentEntry;
+      const index = current?.key
+        ? entries.findIndex(entry => entry.key === current.key)
+        : (current?.index ?? -1);
+      available ??= index >= 0 ? index > 0 : undefined;
+      if (available === false) { return { available }; }
+      const url = index > 0 ? entries[index - 1]?.url : undefined;
+      if (url) { return { available: true, previous: new URL(url, location.href) }; }
+    } catch { /* Native Back can be available before its URL list is restored. */ }
+  }
+  try {
+    const url = legacyPreviousUrl();
+    if (url && history.length > 1) {
+      return { available: true, previous: new URL(url, location.href) };
+    }
+  } catch { /* Ignore invalid metadata without breaking the persistent header. */ }
+  return { available };
+}
+
+// A true snapshot means native Back exists even though its destination URL
+// is temporarily unavailable. The control can still use the real Back action.
+export function getHeaderBackSnapshot(): string | true | undefined {
+  const { previous, available } = readPreviousHistory();
+  if (!previous) { return available === true ? true : undefined; }
+  if (previous.origin !== location.origin || isPathSignIn(previous.pathname) ||
+      previous.pathname === PATH_VERIFY_LOGIN) {
+    return undefined;
+  }
+  // Separate visits can share a URL (including reload/navigation recovery).
+  // The browser entry, rather than a different URL, makes Back meaningful.
+  if (previous.href === location.href) { return available === true ? true : undefined; }
+  return previous.pathname + previous.search + previous.hash;
 }
 
 export function getHeaderBackHref() {
-  const previous = previousHistoryUrl();
-  if (previous?.origin !== location.origin || isPathSignIn(previous.pathname) ||
-      previous.pathname === PATH_VERIFY_LOGIN ||
-      (previous.pathname === location.pathname && previous.search === location.search)) {
-    return undefined;
-  }
-  return previous.pathname + previous.search + previous.hash;
+  const snapshot = getHeaderBackSnapshot();
+  return typeof snapshot === 'string' ? snapshot : undefined;
+}
+
+export function goBack(router: Router) {
+  if (getHeaderBackSnapshot()) { router.back(); }
 }
 
 export function subscribeToHeaderBackChanges(onChange: () => void) {
   ensureLegacyHistoryTracking();
   const unsubscribe = subscribeToHistoryEntryChanges(onChange);
-  window.addEventListener('pageshow', onChange);
+  let frame: number | undefined;
+  let timer: number | undefined;
+  const refresh = () => {
+    onChange();
+    if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+    window.clearTimeout(timer);
+    frame = window.requestAnimationFrame(() => { frame = undefined; onChange(); });
+    timer = window.setTimeout(onChange, 200);
+  };
+  const onVisibility = () => { if (!document.hidden) { refresh(); } };
+  window.addEventListener('pageshow', refresh);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', onVisibility);
   return () => {
     unsubscribe();
-    window.removeEventListener('pageshow', onChange);
+    if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+    window.clearTimeout(timer);
+    window.removeEventListener('pageshow', refresh);
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', onVisibility);
   };
 }
 
@@ -157,7 +203,7 @@ export function resolveBackFallbackHref(
 export function goBackOrReplace(
   router: Router, fallbackHref: string, matchPath: boolean | 'exact' = false,
 ) {
-  const previous = previousHistoryUrl();
+  const { previous } = readPreviousHistory();
   const fallback = new URL(fallbackHref, location.href);
   if (previous?.origin === location.origin && (!matchPath || (
     getCanonicalAdminMediaPath(previous.pathname) ===

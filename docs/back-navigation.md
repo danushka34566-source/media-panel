@@ -27,6 +27,19 @@ external entries, redirects and pruned forward branches do not inherit an
 unrelated entry. The checkpoint adds no browser entries and cannot recreate
 a browser history stack that the browser itself has destroyed.
 
+Header availability is independent of whether a destination URL is exposed.
+The Navigation API's `canGoBack` flag remains authoritative while its entry
+list is restoring. Entries are resolved by stable key, rather than assuming
+the current index and returned list are aligned. A working native Back action
+with no readable URL uses the same arrow as a button; it never substitutes a
+Grid URL or writes a synthetic entry. A confirmed lack of an earlier entry
+hides the control even if older metadata remains. Normal Back/Forward stays
+with the browser. Source metadata is retained on all browsers, and the header
+resyncs on traversal, pageshow, focus and visibility recovery, with bounded
+post-resume checks instead of continuous polling.
+Distinct entries at the same URL and native hash entries also remain usable;
+a different destination URL is not required for a real Back traversal.
+
 Navigation timing also detects a traversal that happened before the inline
 script was parsed. This check excludes HTTP redirects and hash-only changes.
 Once the root client mounts, normal navigation stays with the router. An
@@ -44,3 +57,10 @@ Also simulate state loss on an older entry and traverse to it after many
 media visits. Assert the selected media renders, Back remains available after
 the corrective and explicit reloads, and browser Back/Forward still traverse
 the existing stack with the same shuffle seed.
+
+Mobile and low-memory preview playback also has a steady decoder limit of
+three, including warm previews, with at most two starting at once. Prepared
+previews no longer bypass the limit. Selected cards get priority and every
+card keeps its poster. A preview detached by a cached/hidden route releases
+its source even while its DOM is connected, and restores the source when
+reattached. Strict Mode effect replay must retain a still-active source.

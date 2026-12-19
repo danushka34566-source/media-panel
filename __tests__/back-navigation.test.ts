@@ -1,5 +1,5 @@
 import {
-  currentHistoryKey, getHeaderBackHref, goBackOrReplace, trackLegacyHistory,
+  currentHistoryKey, getHeaderBackHref, getHeaderBackSnapshot, goBack, goBackOrReplace, trackLegacyHistory,
 } from '@/utility/back-navigation';
 import { fireEvent, render } from '@testing-library/react';
 import MediaEscapeHandler from '@/media/MediaEscapeHandler';
@@ -45,7 +45,7 @@ function setPrevious(url?: string) {
   } });
 }
 
-it.each([undefined, 'https://example.org/full', origin + '/full#top',
+it.each([undefined, 'https://example.org/full',
   origin + '/sign-in?callbackUrl=/full', origin + '/verify-login',
 ])('hides the header Back control when the prior entry is %s', previous => {
   const originalUrl = location.href;
@@ -69,11 +69,12 @@ it('lets the saved feed anchor own scroll restoration during browser Back', () =
   jest.useFakeTimers();
   setPrevious();
   const mode = Object.getOwnPropertyDescriptor(history, 'scrollRestoration');
-  const key = `media-panel:scroll:${location.pathname}${location.search}`;
+  let key = `media-panel:scroll:${location.pathname}${location.search}`;
   Object.defineProperty(history, 'scrollRestoration', {
     configurable: true, writable: true, value: 'auto',
   });
   const view = render(createElement(MediaEscapeHandler));
+  if (currentHistoryKey()) { key += '#' + currentHistoryKey(); }
   try {
     fireEvent.popState(window);
     expect(history.scrollRestoration).toBe('auto');
@@ -265,5 +266,78 @@ it('recognizes a replaced previous entry after traversing forward', async () => 
     history.pushState = pushState;
     history.replaceState = replaceState;
     history.replaceState(state, '', initialUrl);
+  }
+});
+
+it('retains fallback entry metadata when the browser has the Navigation API', () => {
+  setPrevious(origin + '/grid');
+  const { pushState, replaceState, state } = history;
+  const initialUrl = location.href;
+  try {
+    trackLegacyHistory();
+    const sourceKey = history.state.mediaPanelEntryKey;
+    history.pushState({ __NA: true }, '', '/next');
+    expect(sourceKey).toBeTruthy();
+    expect(history.state.mediaPanelEntryKey).not.toBe(sourceKey);
+    expect(history.state.mediaPanelPreviousEntryKey).toBe(sourceKey);
+    expect(history.state.mediaPanelPreviousUrl).toBe(initialUrl);
+    expect(history.state.__NA).toBe(true);
+  } finally {
+    history.pushState = pushState;
+    history.replaceState = replaceState;
+    history.replaceState(state, '', initialUrl);
+  }
+});
+
+it('resolves a restored native list by current entry key', () => {
+  Object.defineProperty(window, 'navigation', { configurable: true, value: {
+    canGoBack: true, currentEntry: { index: 39, key: 'current' },
+    entries: () => [{ key: 'older', url: origin + '/older' }, { key: 'current', url: location.href }],
+  } });
+  expect(getHeaderBackHref()).toBe('/older');
+});
+
+it('keeps Back for a distinct native entry at the same URL', () => {
+  setPrevious(location.href);
+  expect(getHeaderBackSnapshot()).toBe(true);
+  expect(getHeaderBackHref()).toBeUndefined();
+  goBack(router);
+  expect(router.back).toHaveBeenCalledTimes(1);
+  expect(router.replace).not.toHaveBeenCalled();
+});
+
+it('keeps native hash history available instead of treating it as an empty trail', () => {
+  const initialUrl = location.href;
+  history.replaceState(null, '', '/full#second');
+  setPrevious(origin + '/full#first');
+  try {
+    expect(getHeaderBackHref()).toBe('/full#first');
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+  } finally {
+    history.replaceState(null, '', initialUrl);
+  }
+});
+
+it.each([false, true])('uses native Back while its destination list is unavailable (throws: %s)', throws => {
+  const state = history.state;
+  History.prototype.replaceState.call(history, null, '', location.href);
+  const navigation = {
+    canGoBack: true, currentEntry: { index: -1, key: 'current' },
+    entries: () => { if (throws) { throw new Error('List restoring'); } return []; },
+  };
+  Object.defineProperty(window, 'navigation', { configurable: true, value: navigation });
+  try {
+    expect(getHeaderBackSnapshot()).toBe(true);
+    expect(getHeaderBackHref()).toBeUndefined();
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    navigation.canGoBack = false;
+    expect(getHeaderBackSnapshot()).toBeUndefined();
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+  } finally {
+    History.prototype.replaceState.call(history, state, '', location.href);
   }
 });

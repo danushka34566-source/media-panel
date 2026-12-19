@@ -420,13 +420,13 @@ describe('video preview lifecycle policy', () => {
     unmount();
   });
 
-  it('uses five preview startup decoders on every device class', () => {
+  it('uses a smaller startup budget on mobile while retaining desktop concurrency', () => {
     expect(getPreviewStartupConcurrency({
       reducedMotion: false,
       saveData: false,
       hardwareConcurrency: 16,
       isMobile: true,
-    })).toBe(5);
+    })).toBe(2);
     expect(getPreviewStartupConcurrency({
       reducedMotion: false,
       saveData: false,
@@ -440,6 +440,47 @@ describe('video preview lifecycle policy', () => {
       hardwareConcurrency: 2,
       isMobile: false,
     })).toBe(5);
+  });
+
+  it('bounds prepared mobile decoders and gives a newly selected card a slot', () => {
+    jest.useFakeTimers();
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const content = (selected: number) => createElement('section', {},
+      ...Array.from({ length: 12 }, (_, index) => createElement(PreviewProbe, {
+        key: index, id: `mobile-${index}`, activeGroupId: 'mobile-grid',
+        sequenceStartup: true, startupPriority: index === selected,
+        preloadEnabled: true, preloadUrl: `/mobile-${index}.mp4`,
+      })),
+    );
+    const view = render(content(11));
+    try {
+      const cards = screen.getAllByTestId(/^mobile-\d+$/);
+      act(() => {
+        cards.forEach(card => MockIntersectionObserver.instance?.trigger(card, 1));
+        jest.advanceTimersToNextFrame();
+      });
+      expect(screen.getAllByTestId(/^mobile-\d+-preview$/).length).toBeLessThanOrEqual(2);
+      for (let round = 0; round < 4; round++) {
+        act(() => {
+          screen.getAllByTestId(/^mobile-\d+-preview$/).forEach(video => fireEvent.loadedData(video));
+          jest.advanceTimersToNextFrame();
+        });
+      }
+      expect(screen.getAllByTestId(/^mobile-\d+-preview$/)).toHaveLength(3);
+      expect(screen.getAllByAltText('Poster')).toHaveLength(12);
+      view.rerender(content(8));
+      act(() => {
+        MockIntersectionObserver.instance?.trigger(cards[8], 1);
+        jest.advanceTimersToNextFrame();
+      });
+      expect(screen.getByTestId('mobile-8-preview')).toBeTruthy();
+      expect(screen.getAllByTestId(/^mobile-\d+-preview$/).length).toBeLessThanOrEqual(3);
+    } finally {
+      view.unmount();
+      if (width) { Object.defineProperty(window, 'innerWidth', width); }
+      jest.useRealTimers();
+    }
   });
 
   it('starts five decoders with interaction first and activates decoded videos immediately', () => {

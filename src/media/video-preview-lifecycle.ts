@@ -71,6 +71,9 @@ const PREVIEW_PRELOAD_AHEAD_PX = 2400;
 const MAX_WARM_DESKTOP_PREVIEWS = 6;
 const MAX_WARM_MOBILE_PREVIEWS = 2;
 const PREVIEW_STARTUP_CONCURRENCY = 5;
+const CONSTRAINED_PREVIEW_LIMIT = 3;
+const isConstrainedDevice = ({ isMobile, deviceMemory }: DeviceCapabilities) =>
+  Boolean(isMobile || (deviceMemory !== undefined && deviceMemory <= 2));
 
 type PreviewGeometryCache = Map<HTMLElement, DOMRect>;
 
@@ -171,8 +174,8 @@ export const canAutoplayLargeVideoPreview = ({
   (hardwareConcurrency === undefined || hardwareConcurrency >= 4);
 
 export const getPreviewStartupConcurrency = (
-  _capabilities: DeviceCapabilities,
-) => PREVIEW_STARTUP_CONCURRENCY;
+  capabilities: DeviceCapabilities,
+) => isConstrainedDevice(capabilities) ? 2 : PREVIEW_STARTUP_CONCURRENCY;
 
 export const shouldSuspendVideoPreviews = ({
   isMainVideoActuallyPlaying,
@@ -249,10 +252,27 @@ const updateActivePreviews = (
     return;
   }
   const viewportCenter = window.innerHeight / 2;
-  const canActivate = (entry: PreviewEntry) => entry.enabled &&
+  const eligibleForPlayback = (entry: PreviewEntry) => entry.enabled &&
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
+  // A startup limit alone eventually leaves every prepared card decoding.
+  // Bound the steady decoder pool too on phones and low-memory devices.
+  const constrained = isConstrainedDevice(capabilities);
+  const visibleDecoders = constrained ? new Set([...nearbyEntries]
+    .filter(eligibleForPlayback)
+    .sort((a, b) => {
+      if (a.startupPriority !== b.startupPriority) { return a.startupPriority ? -1 : 1; }
+      if (a.isActive !== b.isActive) { return a.isActive ? -1 : 1; }
+      const aRect = getPreviewRect(a.element, geometryCache);
+      const bRect = getPreviewRect(b.element, geometryCache);
+      return Math.abs((aRect.top + aRect.height / 2) - viewportCenter) -
+        Math.abs((bRect.top + bRect.height / 2) - viewportCenter);
+    }).slice(0, CONSTRAINED_PREVIEW_LIMIT)) : undefined;
+  const canActivate = (entry: PreviewEntry) => eligibleForPlayback(entry) &&
+    (!visibleDecoders || visibleDecoders.has(entry));
+  const remainingDecoderSlots = visibleDecoders
+    ? CONSTRAINED_PREVIEW_LIMIT - visibleDecoders.size : Infinity;
   const sequenceMountedEntries = new Set<PreviewEntry>();
   const sequenceActiveEntries = new Set<PreviewEntry>();
   const sequenceGroups = new Map<string, PreviewEntry[]>();
@@ -315,11 +335,11 @@ const updateActivePreviews = (
     });
   const warmEntries = new Set(warmCandidates
     .filter(entry => !entry.sequenceStartup)
-    .slice(0, capabilities.isMobile
+    .slice(0, Math.min(remainingDecoderSlots, capabilities.isMobile
       ? MAX_WARM_MOBILE_PREVIEWS
-      : MAX_WARM_DESKTOP_PREVIEWS));
+      : MAX_WARM_DESKTOP_PREVIEWS)));
   warmCandidates.filter(entry => entry.sequenceStartup)
-    .slice(0, gridWarmSlots)
+    .slice(0, Math.min(gridWarmSlots, Math.max(0, remainingDecoderSlots - warmEntries.size)))
     .forEach(entry => warmEntries.add(entry));
   // Reconcile nearby cards plus the previous decoder owners so a card
   // leaving the viewport releases its slot on the same update.

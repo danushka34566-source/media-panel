@@ -179,6 +179,43 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
   }
 });
 
+it('resyncs the same Back control after recovery without inventing a destination', async () => {
+  mockPathname = '/media';
+  const state = history.state;
+  History.prototype.replaceState.call(history, null, '', '/media');
+  const original = Object.getOwnPropertyDescriptor(window, 'navigation');
+  let restored = false;
+  const navigation = Object.assign(new EventTarget(), {
+    canGoBack: true, currentEntry: { index: -1, key: 'current' },
+    entries: () => restored ? [
+      { key: 'earlier', url: location.origin + '/earlier' },
+      { key: 'current', url: location.href },
+    ] : [],
+  });
+  Object.defineProperty(window, 'navigation', { configurable: true, value: navigation });
+  const view = render(<NavClient navTitle="Media" animate />);
+  try {
+    const back = screen.getByRole('button', { name: 'Go back' });
+    expect(back.className).toContain('size-8');
+    fireEvent.click(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    restored = true;
+    await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+    expect(screen.getByRole('link', { name: 'Go back' }).getAttribute('href')).toBe('/earlier');
+    navigation.canGoBack = false;
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(view.container.querySelector('.site-header-back')?.getAttribute('data-open')).toBe('false');
+    expect(screen.queryByRole('link', { name: 'Go back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull();
+  } finally {
+    view.unmount();
+    if (original) { Object.defineProperty(window, 'navigation', original); }
+    else { Reflect.deleteProperty(window, 'navigation'); }
+    History.prototype.replaceState.call(history, state, '', '/');
+  }
+});
+
 it('uses one account icon and reveals the profile photo only after loading', () => {
   mockProfile = { identityPending: true };
   const view = render(<NavClient navTitle="Media" animate />);

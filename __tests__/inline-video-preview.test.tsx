@@ -1,8 +1,27 @@
 import InlineVideoPreview from '@/media/InlineVideoPreview';
 import { act, fireEvent, render } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { Activity, StrictMode } from 'react';
 
 describe('inline video preview', () => {
+  it('releases the decoder when a cached route hides its still-connected video', async () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const preview = <InlineVideoPreview src="/preview.mp4" active onError={jest.fn()} />;
+    const view = render(<Activity mode="visible">{preview}</Activity>);
+    const video = view.container.querySelector('video')!;
+    try {
+      expect(video.getAttribute('src')).toBe('/preview.mp4');
+      await act(async () => view.rerender(<Activity mode="hidden">{preview}</Activity>));
+      expect(video.isConnected).toBe(true);
+      expect(video.hasAttribute('src')).toBe(false);
+      expect(load).toHaveBeenCalled();
+      await act(async () => view.rerender(<Activity mode="visible">{preview}</Activity>));
+      expect(view.container.querySelector('video')?.getAttribute('src')).toBe('/preview.mp4');
+    } finally {
+      view.unmount(); load.mockRestore(); pause.mockRestore(); play.mockClear(); play.mockRestore();
+    }
+  });
   it('repairs a preview once for a wake event burst and cancels on removal', () => {
     jest.useFakeTimers();
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
