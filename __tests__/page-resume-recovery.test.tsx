@@ -301,3 +301,26 @@ it('keeps resume recovery soft after traversing browser history', () => {
     jest.useRealTimers();
   }
 });
+
+it('keeps resume recovery soft when native Back exists but its URL list is unavailable', () => {
+  const previous = Object.getOwnPropertyDescriptor(window, 'navigation');
+  Object.defineProperty(window, 'navigation', { configurable: true, value: {
+    canGoBack: true, currentEntry: { key: 'restored-native-entry', index: -1 }, entries: () => [],
+  } });
+  jest.useFakeTimers();
+  mockRefresh.mockClear();
+  jest.mocked(reloadPreservingShuffle).mockClear();
+  const view = render(<><PageResumeRecovery /><main data-page-content /></>);
+  try {
+    fireEvent(document, new Event('resume'));
+    act(() => jest.advanceTimersByTime(200));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(1600));
+    expect(reloadPreservingShuffle).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    if (previous) Object.defineProperty(window, 'navigation', previous);
+    else Reflect.deleteProperty(window, 'navigation');
+    jest.useRealTimers();
+  }
+});

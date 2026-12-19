@@ -7,6 +7,7 @@ import {
   PATH_ROOT,
   PATH_VERIFY_LOGIN,
 } from '@/app/path';
+import { readHeaderBackCheckpoint, saveHeaderBackCheckpoint } from './header-back-checkpoint';
 
 function browserNavigation() {
   return (window as Window & {
@@ -32,6 +33,12 @@ const entryKey = 'mediaPanelEntryKey';
 const replacedUrlPrefix = 'media-panel:history-replaced:';
 const legacyEntryChangeEvent = 'media-panel:history-entry-change';
 let hasInitializedLegacyHistory = false;
+
+function checkpointKeys() {
+  let nativeKey: string | undefined;
+  try { nativeKey = browserNavigation()?.currentEntry?.key; } catch {}
+  return [history.state?.[entryKey], nativeKey];
+}
 
 export function currentHistoryKey(): string | undefined {
   return browserNavigation()?.currentEntry?.key || history.state?.[entryKey];
@@ -146,6 +153,9 @@ function readPreviousHistory(): { available?: boolean; previous?: URL } {
   if (history.length > 1 && history.state?.[hasPreviousEntryKey] === true) {
     return { available: true };
   }
+  if (history.length > 1 && readHeaderBackCheckpoint(checkpointKeys()) === true) {
+    return { available: true };
+  }
   return { available };
 }
 
@@ -175,17 +185,21 @@ export function goBack(router: Router) {
 
 export function subscribeToHeaderBackChanges(onChange: () => void) {
   ensureLegacyHistoryTracking();
-  const unsubscribe = subscribeToHistoryEntryChanges(onChange);
+  const remember = () => saveHeaderBackCheckpoint(checkpointKeys(), Boolean(getHeaderBackSnapshot()));
+  const notify = () => { remember(); onChange(); };
+  const unsubscribe = subscribeToHistoryEntryChanges(notify);
   let frame: number | undefined;
   let timer: number | undefined;
   const refresh = () => {
-    onChange();
+    notify();
     if (frame !== undefined) { window.cancelAnimationFrame(frame); }
     window.clearTimeout(timer);
-    frame = window.requestAnimationFrame(() => { frame = undefined; onChange(); });
-    timer = window.setTimeout(onChange, 200);
+    frame = window.requestAnimationFrame(() => { frame = undefined; notify(); });
+    timer = window.setTimeout(notify, 200);
   };
-  const onVisibility = () => { if (!document.hidden) { refresh(); } };
+  const onVisibility = () => { if (!document.hidden) { refresh(); } else { remember(); } };
+  remember();
+  window.addEventListener('pagehide', remember);
   window.addEventListener('pageshow', refresh);
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', onVisibility);
@@ -194,6 +208,7 @@ export function subscribeToHeaderBackChanges(onChange: () => void) {
     if (frame !== undefined) { window.cancelAnimationFrame(frame); }
     window.clearTimeout(timer);
     window.removeEventListener('pageshow', refresh);
+    window.removeEventListener('pagehide', remember);
     window.removeEventListener('focus', refresh);
     document.removeEventListener('visibilitychange', onVisibility);
   };

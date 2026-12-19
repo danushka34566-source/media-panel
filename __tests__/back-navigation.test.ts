@@ -5,6 +5,7 @@ import { fireEvent, render } from '@testing-library/react';
 import MediaEscapeHandler from '@/media/MediaEscapeHandler';
 import BackLink from '@/components/BackLink';
 import { createElement } from 'react';
+import { saveHeaderBackCheckpoint } from '@/utility/header-back-checkpoint';
 
 jest.mock('next/navigation', () => ({
   usePathname: () => location.pathname,
@@ -31,6 +32,29 @@ jest.mock('../src/app/AppState', () => ({
 const router = { back: jest.fn(), replace: jest.fn() };
 const origin = window.location.origin;
 const nativeNavigation = Object.getOwnPropertyDescriptor(window, 'navigation');
+
+it('keeps native Back available after a restored entry loses temporary predecessor metadata', () => {
+  const state = history.state;
+  const length = Object.getOwnPropertyDescriptor(history, 'length');
+  Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
+  Object.defineProperty(history, 'length', { configurable: true, value: 7 });
+  History.prototype.replaceState.call(history, { mediaPanelEntryKey: 'closed-browser-entry' }, '', location.href);
+  saveHeaderBackCheckpoint(['closed-browser-entry'], true);
+  try {
+    expect(getHeaderBackSnapshot()).toBe(true);
+    expect(getHeaderBackHref()).toBeUndefined();
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    Object.defineProperty(history, 'length', { configurable: true, value: 1 });
+    expect(getHeaderBackSnapshot()).toBeUndefined();
+  } finally {
+    localStorage.clear();
+    History.prototype.replaceState.call(history, state, '', location.href);
+    if (length) Object.defineProperty(history, 'length', length);
+    else Reflect.deleteProperty(history, 'length');
+  }
+});
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -332,11 +356,13 @@ it('hides Back at a confirmed first entry when older entries were pruned', () =>
     canGoBack: false, currentEntry: { index: 0, key: 'first-retained' },
     entries: () => ['first-retained', 'forward-one', 'forward-two'].map(key => ({ key, url: location.href })),
   } });
+  saveHeaderBackCheckpoint(['first-retained'], true);
   try {
     expect(getHeaderBackSnapshot()).toBeUndefined();
     goBack(router);
     expect(router.back).not.toHaveBeenCalled();
   } finally {
+    localStorage.clear();
     History.prototype.replaceState.call(history, state, '', location.href);
     if (length) { Object.defineProperty(history, 'length', length); }
     else { Reflect.deleteProperty(history, 'length'); }

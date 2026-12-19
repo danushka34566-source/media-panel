@@ -11,7 +11,7 @@ import {
   DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT, getDetailNavigationVersion,
 } from '@/media/detail-navigation-status';
 import {
-  currentHistoryKey, ensureLegacyHistoryTracking, getHeaderBackHref,
+  currentHistoryKey, ensureLegacyHistoryTracking, getHeaderBackSnapshot,
   subscribeToHistoryEntryChanges,
 } from '@/utility/back-navigation';
 import { markHistoryReady } from '@/utility/history-startup';
@@ -225,7 +225,7 @@ export default function PageResumeRecovery() {
             fallbackTimer = window.setTimeout(() => {
               fallbackTimer = undefined;
               const currentContent = document.querySelector('[data-page-content]');
-              if (!hasNavigatedInDocument && !getHeaderBackHref() &&
+              if (!hasNavigatedInDocument && !getHeaderBackSnapshot() &&
                   isSameVisibleEntry() && (
                 !currentContent ||
                 !currentContent.firstElementChild ||

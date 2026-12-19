@@ -1,5 +1,38 @@
 import { HISTORY_STARTUP_SCRIPT } from '@/utility/history-startup';
 
+it('retains only Back availability when a reopened tab is reported as a fresh navigation', () => {
+  const prior = documentLoad('/start', '/start', 0, { state: { mediaPanelEntryKey: 'one' }, length: 1 });
+  prior.history.pushState({ mediaPanelEntryKey: 'two', mediaPanelPreviousEntryKey: 'one',
+    mediaPanelPreviousUrl: 'https://panel.test/start' }, '', '/current');
+  prior.hide();
+  const restored = documentLoad('/current', '/current', 0, { storage: prior.storage,
+    state: { frameworkField: true }, length: 2, type: 'navigate', referrer: '' });
+  expect(restored.history.state).toEqual({ frameworkField: true, mediaPanelHasPreviousEntry: true });
+  expect(restored.history.length).toBe(2);
+  expect(restored.originalPush).not.toHaveBeenCalled();
+  const freshTab = documentLoad('/current', '/current', 0, { storage: prior.storage,
+    length: 1, type: 'navigate', referrer: '' });
+  expect(freshTab.history.state?.mediaPanelHasPreviousEntry).not.toBe(true);
+});
+
+it('does not infer Back from an ambiguous reopened URL that also matched the first entry', () => {
+  const prior = documentLoad('/current', '/current', 0, { state: { mediaPanelEntryKey: 'one' }, length: 1 });
+  prior.history.pushState({ mediaPanelEntryKey: 'two', mediaPanelPreviousEntryKey: 'one',
+    mediaPanelPreviousUrl: 'https://panel.test/current' }, '', '/current');
+  const restored = documentLoad('/current', '/current', 0, { storage: prior.storage,
+    length: 2, type: 'navigate', referrer: '' });
+  expect(restored.history.state?.mediaPanelHasPreviousEntry).not.toBe(true);
+});
+
+it('does not revive an authentication-only predecessor when a tab reopens', () => {
+  const prior = documentLoad('/sign-in', '/sign-in', 0, { state: { mediaPanelEntryKey: 'auth' }, length: 1 });
+  prior.history.pushState({ mediaPanelEntryKey: 'current', mediaPanelPreviousEntryKey: 'auth',
+    mediaPanelPreviousUrl: 'https://panel.test/sign-in' }, '', '/current');
+  const restored = documentLoad('/current', '/current', 0, { storage: prior.storage,
+    length: 2, type: 'navigate', referrer: '' });
+  expect(restored.history.state?.mediaPanelHasPreviousEntry).not.toBe(true);
+});
+
 type EntryState = Record<string, unknown> | null;
 
 function documentLoad(path = '/current', requested = path, redirects = 0, options: {

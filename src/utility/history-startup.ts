@@ -126,7 +126,17 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
     // A cloned tab or external entry must not inherit another entry's identity.
     let localReferrer = false;
     try { localReferrer = new URL(document.referrer).origin === activation.origin; } catch {}
-    if (navigation.type !== 'reload' && navigation.type !== 'back_forward' && !localReferrer) return;
+    if (navigation.type !== 'reload' && navigation.type !== 'back_forward' && !localReferrer) {
+      // Some restored Safari tabs report an ordinary navigation. When the
+      // retained tab checkpoint and stack length agree, preserve only the
+      // fact that Back exists; never transplant an unconfirmed entry/URL.
+      const candidates = saved.entries.filter(item => item.url === location.href);
+      if (!document.referrer && history.length > 1 && candidates.length && candidates.every(item =>
+        validUrl(findEntry(item.previousKey)?.url) || validUrl(item.previousUrl) || item.hasPrevious === true)) {
+        try { originalReplace({ ...history.state, mediaPanelHasPreviousEntry: true }, '', location.href); } catch {}
+      }
+      return;
+    }
     applyEntry(entry);
   };
   const restoreTraversedEntry = () => {
