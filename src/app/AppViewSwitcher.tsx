@@ -482,6 +482,7 @@ export default function AppViewSwitcher({
                     if (isOpen) { setIsAdminMenuOpen(false); }
                   }}
                 />}
+                isInteractive={false}
                 tooltip={{
                   ...!isSortMenuOpen && SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
                     content: appText.sort.sort,
@@ -533,6 +534,7 @@ export default function AppViewSwitcher({
                     if (isOpen) { setIsSortMenuOpen(false); }
                   }}
                 />}
+                isInteractive={false}
                 tooltip={{
                   ...!isAdminMenuOpen && SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
                     content: appText.nav.admin,

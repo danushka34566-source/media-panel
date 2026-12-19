@@ -14,6 +14,16 @@ beforeEach(async () => {
   store = createStore(execute, {});
 });
 afterAll(async () => { await db.close(); });
+it('persists glass mode across restarts without changing build settings', async () => {
+  const first = await store.read();
+  expect(first.settings.PANEL_HEADER_GLASS_ENABLED).toBe('1');
+  const enabled = await store.save(first.revision, { PANEL_HEADER_GLASS_ENABLED: '1' });
+  expect(runtimeValues((await createStore(execute, {}).read()).settings, {}).PANEL_HEADER_GLASS_ENABLED).toBe('1');
+  expect(buildHashes(enabled.settings)).toEqual(buildHashes(first.settings));
+  const disabled = await store.save(enabled.revision, { PANEL_HEADER_GLASS_ENABLED: '0' });
+  expect((await createStore(execute, {}).read()).settings.PANEL_HEADER_GLASS_ENABLED).toBe('0');
+  expect(buildHashes(disabled.settings)).toEqual(buildHashes(first.settings));
+});
 it('excludes retired header settings and preserves the site description alias', () => {
   const values = seedValues({ NEXT_PUBLIC_NAV_TITLE: 'Retired title',
     NEXT_PUBLIC_NAV_CAPTION: 'Retired caption', NEXT_PUBLIC_SITE_DESCRIPTION: 'Library description' });

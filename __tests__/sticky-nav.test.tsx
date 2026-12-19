@@ -2,7 +2,7 @@ import useStickyNav from '@/app/useStickyNav';
 import { fireEvent, renderHook } from '@testing-library/react';
 
 describe('sticky navigation while scrolling', () => {
-  const setup = () => {
+  const setup = (alwaysVisible = false) => {
     const nav = document.createElement('nav');
     Object.defineProperty(nav, 'clientHeight', { value: 60 });
     const ref = { current: nav };
@@ -10,20 +10,47 @@ describe('sticky navigation while scrolling', () => {
     const scrollHeight = jest.spyOn(document.documentElement, 'scrollHeight', 'get')
       .mockReturnValue(window.innerHeight + 1000);
     const render = jest.fn();
-    function useMeasuredStickyNav() {
+    function useMeasuredStickyNav({ pinned }: { pinned: boolean }) {
       render();
-      return useStickyNav(ref);
+      return useStickyNav(ref, true, pinned);
     }
-    const { result } = renderHook(useMeasuredStickyNav);
+    const { result, rerender } = renderHook(useMeasuredStickyNav, {
+      initialProps: { pinned: alwaysVisible },
+    });
     const scrollTo = (top: number) => {
       scrollY.replaceValue(top);
       fireEvent.scroll(window);
     };
 
-    return { render, result, scrollHeight, scrollTo };
+    return { render, result, rerender, scrollHeight, scrollTo };
   };
 
   afterEach(() => { jest.restoreAllMocks(); });
+
+  it('keeps glass mode visible from the top through fast scrolls and restores hiding when disabled', () => {
+    const { render, result, rerender, scrollTo } = setup(true);
+    const initialRenders = render.mock.calls.length;
+    expect(result.current.classNameStickyContainer).toContain('sticky');
+    [30, 800, 760, 1000, 0].forEach(scrollTo);
+    expect(render).toHaveBeenCalledTimes(initialRenders);
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyNav).toBe('translate-y-0');
+
+    scrollTo(500);
+    rerender({ pinned: false });
+    expect(result.current.isNavVisible).toBe(false);
+    scrollTo(450);
+    expect(result.current.isNavVisible).toBe(true);
+    scrollTo(700);
+    expect(result.current.isNavVisible).toBe(false);
+    rerender({ pinned: true });
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyNav).toBe('translate-y-0');
+    scrollTo(0);
+    rerender({ pinned: false });
+    expect(result.current.isNavVisible).toBe(true);
+    expect(result.current.classNameStickyContainer).not.toContain('sticky');
+  });
 
   it('skips layout reads and renders within the same downward state', () => {
     const { render, result, scrollHeight, scrollTo } = setup();

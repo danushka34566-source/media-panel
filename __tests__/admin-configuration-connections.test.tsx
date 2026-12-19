@@ -232,6 +232,25 @@ it.each([
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe(String(!initiallyChecked)));
 });
 
+it('saves the panel-wide glass switch in both directions without requesting a rebuild', async () => {
+  jest.mocked(testConnectionsAction).mockResolvedValue({ databaseError: '', driveStorageError: '', cloudflareR2StorageError: '' });
+  const value = configurationFixture();
+  jest.mocked(saveConfigurationAction)
+    .mockResolvedValueOnce({ configuration: { ...value, revision: 4,
+      values: { ...value.values, PANEL_HEADER_GLASS_ENABLED: '0' } } })
+    .mockResolvedValueOnce({ configuration: { ...value, revision: 5,
+      values: { ...value.values, PANEL_HEADER_GLASS_ENABLED: '1' } } });
+  render(await AdminAppConfigurationServer());
+  const glass = screen.getByRole('switch', { name: 'Glassy effects' });
+  expect(glass.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(glass);
+  await waitFor(() => expect(glass.getAttribute('aria-checked')).toBe('false'));
+  expect(saveConfigurationAction).toHaveBeenLastCalledWith(3, { PANEL_HEADER_GLASS_ENABLED: '0' }, [], false);
+  fireEvent.click(glass);
+  await waitFor(() => expect(glass.getAttribute('aria-checked')).toBe('true'));
+  expect(saveConfigurationAction).toHaveBeenLastCalledWith(4, { PANEL_HEADER_GLASS_ENABLED: '1' }, [], false);
+});
+
 it('keeps the saved switch value when a save fails and allows a retry', async () => {
   jest.mocked(testConnectionsAction).mockResolvedValue({ databaseError: '', driveStorageError: '', cloudflareR2StorageError: '' });
   const value = configurationFixture();

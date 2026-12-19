@@ -7,16 +7,19 @@ const DIRECTION_CHANGE_DISTANCE = 12;
 export default function useStickyNav(
   ref: RefObject<HTMLElement | null>,
   isEnabled = true,
+  alwaysVisible = false,
 ) {
   const [state, setState] = useState(INITIAL_NAV_STATE);
 
   useEffect(() => {
+    // Glass mode stays sticky from the top and needs no scroll tracking.
+    if (!isEnabled || alwaysVisible) { return; }
     let nav: HTMLElement | null = null;
     let navHeight = 0;
     let previousY = 0;
     let directionAnchor = 0;
     let scrollingDown = true;
-    let previousState = INITIAL_NAV_STATE;
+    let previousState: typeof INITIAL_NAV_STATE | undefined;
     let touchY: number | undefined;
     let inputDown: boolean | undefined;
     let inputAt = -Infinity;
@@ -92,12 +95,16 @@ export default function useStickyNav(
       // A fast first scroll can jump beyond the entire header in one frame.
       // Start that new sticky header off-screen immediately; transitioning
       // from its old in-flow position would briefly bring it back into view.
-      const animate = sticky && previousState.sticky &&
+      const animate = sticky && Boolean(previousState?.sticky) &&
         (scrollY > navHeight * 2 || !scrollingDown);
-      if (previousState.sticky === sticky && previousState.hidden === hidden &&
+      if (previousState?.sticky === sticky && previousState.hidden === hidden &&
         previousState.animate === animate) { return; }
-      previousState = { sticky, hidden, animate };
-      setState(previousState);
+      const nextState = { sticky, hidden, animate };
+      previousState = nextState;
+      // Resuming scroll tracking must also reconcile a hidden state retained
+      // from before glass mode, even when the page is now back at the top.
+      setState(current => current.sticky === sticky && current.hidden === hidden &&
+        current.animate === animate ? current : nextState);
     }
 
     const onResize = () => {
@@ -142,10 +149,10 @@ export default function useStickyNav(
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [ref]);
+  }, [ref, isEnabled, alwaysVisible]);
 
-  const isNavSticky = isEnabled && state.sticky;
-  const shouldHideStickyNav = isNavSticky && state.hidden;
+  const isNavSticky = isEnabled && (alwaysVisible || state.sticky);
+  const shouldHideStickyNav = isNavSticky && !alwaysVisible && state.hidden;
 
   return {
     classNameStickyContainer: clsx(
@@ -155,7 +162,7 @@ export default function useStickyNav(
       shouldHideStickyNav
         ? 'translate-y-[-100%] has-[:focus-visible]:translate-y-0 has-[[aria-expanded=true]]:translate-y-0'
         : 'translate-y-0',
-      isNavSticky && state.animate && 'transition-transform duration-200',
+      isNavSticky && !alwaysVisible && state.animate && 'transition-transform duration-200',
     ),
     isNavVisible: !shouldHideStickyNav,
   };

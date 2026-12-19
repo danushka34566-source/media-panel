@@ -688,27 +688,54 @@ body:has(.auth-entry-page) [data-site-layout] {
 
 .site-header-glass,
 .site-header-menu {
-  background-color: color-mix(in oklab, var(--background) 92%, transparent);
+  @apply bg-main;
+}
+
+.site-header-controls,
+.site-header-menu {
+  outline-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+.site-header-controls.switcher-dividers > :not(:last-child)::after {
+  background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+/* Nested menu triggers share their group's fill instead of adding a second
+   opaque layer. Only the actual control paints its hover/open state. */
+.site-header-controls :is(button, a) {
+  background-color: transparent;
+}
+
+.site-header-controls :is(button, a):is(:hover, :active, [data-state="open"]),
+.site-header-glass:is(button, a):is(:hover, :active, [data-state="open"]) {
+  @apply bg-dim;
+}
+
+html[data-header-glassy="true"] [data-site-header] {
+  background-color: transparent;
+}
+
+html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
+  background-color: color-mix(in oklab, var(--background) 88%, transparent);
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .site-header-glass,
-  .site-header-menu {
-    background-color: color-mix(in oklab, var(--background) 72%, transparent);
+  html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
+    background-color: color-mix(in oklab, var(--background) 64%, transparent);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
   }
 }
 
-.site-header-controls :is(button, a):is(:hover, :active, [data-state="open"]),
-.site-header-menu [role="menuitem"][data-highlighted],
-.site-header-glass:is(button, a):is(:hover, :active, [data-state="open"]) {
+html[data-header-glassy="true"] .site-header-controls :is(button, a):is(:hover, :active, [data-state="open"]),
+html[data-header-glassy="true"] .site-header-menu [role="menuitem"][data-highlighted],
+html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :active, [data-state="open"]) {
   background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .site-header-glass,
-  .site-header-menu {
+  html[data-header-glassy="true"] :is(.site-header-glass, .site-header-menu) {
     background-color: var(--background);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -758,6 +785,7 @@ body:has(.auth-entry-page) [data-site-layout] {
 .site-header-avatar { width: 50px; }
 .site-header-avatar::before {
   @apply border-medium;
+  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
   content: '';
   position: absolute;
   inset-block: 0;

@@ -48,10 +48,12 @@ const BACK_TAP_MOVE_TOLERANCE_PX = 8;
 export default function NavClient({
   accessDashboard,
   animate,
+  glassy = true,
   user,
 }: {
   accessDashboard?: string
   animate: boolean
+  glassy?: boolean
   user?: {
     name?: string
     email?: string
@@ -92,7 +94,7 @@ export default function NavClient({
     classNameStickyContainer,
     classNameStickyNav,
     isNavVisible,
-  } = useStickyNav(ref, !isPathAdmin(pathname));
+  } = useStickyNav(ref, glassy || !isPathAdmin(pathname), glassy);
 
   const hasHydratedUser = Boolean(
     userEmail || userEmailEager || userName || userProfileImageUrl,
@@ -189,6 +191,7 @@ export default function NavClient({
         type="button"
         className={clsx(
           'site-header-avatar site-header-glass relative flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-1.5 pr-0',
+          'md:pl-0 md:pr-1.5',
           'border-0 py-0 text-main hover:text-main shadow-none',
           'transition-colors duration-150',
           isAvatarMenuOpen && avatarReady ? 'bg-dim' : 'bg-transparent',
@@ -198,7 +201,7 @@ export default function NavClient({
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
         <span
-          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim md:text-medium-dark"
+          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim md:order-2 md:text-medium-dark"
         >
           <span
             className="site-header-avatar-directions flex flex-col"
@@ -209,7 +212,7 @@ export default function NavClient({
           </span>
         </span>
         <span
-          className="site-header-avatar-slot flex size-7 shrink-0 items-center justify-center"
+          className="site-header-avatar-slot flex size-7 shrink-0 items-center justify-center md:order-1"
         >
           {showAvatarPhoto
             ? <UserAvatar
@@ -349,7 +352,7 @@ export default function NavClient({
       if (backPress.current?.id === event.pointerId) { backPress.current = undefined; }
     },
     'aria-label': 'Go back', title: 'Go back', tabIndex: showBack ? undefined : -1,
-    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded border-0 p-0 shadow-none hover:bg-dim',
+    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border-0 p-0 shadow-none hover:bg-dim',
   };
 
   return (
@@ -364,9 +367,9 @@ export default function NavClient({
             ref={ref}
             data-site-header
             className={clsx(
-              'w-full flex items-center bg-transparent',
+              'w-full flex items-center bg-main',
               'min-h-[4rem]',
-              // Retain the existing header alignment with a transparent surface.
+              // Keep both appearance modes aligned with the page content.
               'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
               classNameStickyNav,
             )}>
@@ -402,7 +405,7 @@ export default function NavClient({
                 if (isOpen) { setIsAvatarMenuOpen(false); }
               }}
             />
-            <div className="site-header-account ml-auto shrink-0 pl-3 sm:pl-4">
+            <div className="site-header-account ml-auto shrink-0 pl-3 sm:pl-4 md:ml-0">
               {avatarDropdown}
             </div>
           </nav>

@@ -36,6 +36,7 @@ import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPa
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
 import InlineDocumentScript from '@/components/InlineDocumentScript';
 import { HISTORY_STARTUP_SCRIPT } from '@/utility/history-startup';
+import { runtimeConfiguration } from '@/configuration/runtime';
 
 import '../tailwind.css';
 import { Geist, IBM_Plex_Mono } from 'next/font/google';
@@ -115,10 +116,15 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const groupCatalog = await getGroupCatalogSafe();
+  const [groupCatalog, configuration] = await Promise.all([
+    getGroupCatalogSafe(),
+    runtimeConfiguration().catch(() => ({} as Record<string, string>)),
+  ]);
+  const glassyHeader = configuration.PANEL_HEADER_GLASS_ENABLED !== '0';
   return (
     <html
       lang={HTML_LANG}
+      data-header-glassy={glassyHeader}
       // Suppress hydration errors due to next-themes behavior
       suppressHydrationWarning
       className={cn('font-sans', geist.variable, plexMono.variable)}
@@ -153,7 +159,7 @@ export default async function RootLayout({
                         'mx-3 mb-3',
                         'lg:mx-6 lg:mb-6',
                       )}>
-                        <Nav />
+                        <Nav glassy={glassyHeader} />
                         <DeferredAdminBatchEditPanel />
                         <main>
                           <div

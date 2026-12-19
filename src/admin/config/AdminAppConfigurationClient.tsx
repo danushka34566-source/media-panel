@@ -64,6 +64,7 @@ type SettingsDialog = {
 };
 
 const inlineToggleLabels: Record<string, string> = {
+  PANEL_HEADER_GLASS_ENABLED: 'Glassy effects',
   NEXT_PUBLIC_UNIQUE_MEDIA_NAMES: 'Unique media filenames',
   NEXT_PUBLIC_BLUR_DISABLED: 'Image blur',
   NEXT_PUBLIC_HIDE_CATEGORIES_ON_MOBILE: 'Show on mobile',
@@ -761,6 +762,16 @@ export default function AdminAppConfigurationClient({
         </>;
       case 'Display':
         return <>
+          <ChecklistRow
+            title="Glassy effects"
+            status={toggleStatus('PANEL_HEADER_GLASS_ENABLED', true)}
+            optional
+          >
+            Use translucent, blurred header controls and menus, and keep the header visible while scrolling.
+            Turn off for solid fills and the usual hide-on-scroll behavior. Applies when saved.
+            This panel-wide setting applies to everyone.
+            {renderEnvVars(['PANEL_HEADER_GLASS_ENABLED'])}
+          </ChecklistRow>
           <ChecklistRow
             title="Show keyboard shortcut tooltips"
             status={toggleStatus('NEXT_PUBLIC_HIDE_KEYBOARD_SHORTCUT_TOOLTIPS', showKeyboardShortcutTooltips)}
