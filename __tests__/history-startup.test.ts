@@ -57,7 +57,8 @@ function documentLoad(path = '/current', requested = path, redirects = 0, option
       listeners.popstate(event);
       return event;
     },
-    restore: () => listeners.pageshow({ persisted: true }) };
+    restore: () => listeners.pageshow({ persisted: true }),
+    hide: () => listeners.pagehide({}) };
 }
 
 it('loads the actual traversal target before hydration without adding history entries', () => {
@@ -163,6 +164,7 @@ it('restores only app metadata when a discarded document loses its current state
   });
   expect(resumed.history.state).toEqual({
     freshFrameworkField: true, mediaPanelEntryKey: 'two',
+    mediaPanelHasPreviousEntry: undefined,
     mediaPanelPreviousEntryKey: 'one', mediaPanelPreviousUrl: 'https://panel.test/one?sort=shuffle',
   });
   expect(resumed.originalPush).not.toHaveBeenCalled();
@@ -187,6 +189,89 @@ it('keeps the selected native entry authoritative over a stored checkpoint', () 
     storage: page.storage, length: page.history.length, state: entry('distinct', '/different', 'other'),
   });
   expect(loaded.history.state?.mediaPanelEntryKey).toBe('distinct');
+});
+
+it('repairs missing predecessor fields when a restored entry keeps only its identity', () => {
+  const page = mediaTrail();
+  const loaded = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+    state: { freshFrameworkField: true, mediaPanelEntryKey: 'two' },
+  });
+  expect(loaded.history.state).toMatchObject({
+    freshFrameworkField: true, mediaPanelEntryKey: 'two',
+    mediaPanelPreviousEntryKey: 'one', mediaPanelPreviousUrl: 'https://panel.test/one?sort=shuffle',
+  });
+  expect(loaded.originalPush).not.toHaveBeenCalled();
+});
+
+it('restores a browser-selected older entry when the dead document missed the traversal', () => {
+  const page = mediaTrail();
+  const loaded = documentLoad('/one?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'back_forward',
+    state: { freshFrameworkField: true }, referrer: '',
+  });
+  expect(loaded.history.state).toMatchObject({
+    freshFrameworkField: true, mediaPanelEntryKey: 'one',
+    mediaPanelPreviousEntryKey: 'feed', mediaPanelPreviousUrl: 'https://panel.test/grid/shuffle',
+  });
+  expect(loaded.originalPush).not.toHaveBeenCalled();
+});
+
+it('does not guess between repeated URLs when a dead document missed the traversal', () => {
+  const page = mediaTrail();
+  page.history.pushState(entry('repeat', '/two?sort=shuffle', 'two'), '', '/one?sort=shuffle');
+  page.history.pushState(entry('tip', '/one?sort=shuffle', 'repeat'), '', '/tip');
+  const loaded = documentLoad('/one?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'back_forward', state: {},
+  });
+  expect(loaded.history.state).not.toHaveProperty('mediaPanelEntryKey');
+  expect(loaded.history.state?.mediaPanelHasPreviousEntry).toBe(true);
+  loaded.restore();
+  expect(loaded.history.state).not.toHaveProperty('mediaPanelEntryKey');
+  expect(loaded.history.state?.mediaPanelHasPreviousEntry).toBe(true);
+});
+
+it('does not infer Back when a repeated URL could be the original first entry', () => {
+  const page = mediaTrail();
+  page.history.pushState(entry('repeat-root', '/two?sort=shuffle', 'two'), '', '/grid/shuffle');
+  const loaded = documentLoad('/grid/shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'back_forward', state: {},
+  });
+  expect(loaded.history.state).not.toHaveProperty('mediaPanelEntryKey');
+  expect(loaded.history.state?.mediaPanelHasPreviousEntry).not.toBe(true);
+});
+
+it('retains confirmed Back availability when its recovered identity survives another reload', () => {
+  const page = mediaTrail();
+  page.history.replaceState({ mediaPanelEntryKey: 'recovered', mediaPanelHasPreviousEntry: true }, '', '/two?sort=shuffle');
+  const loaded = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+    state: { mediaPanelEntryKey: 'recovered' },
+  });
+  expect(loaded.history.state?.mediaPanelHasPreviousEntry).toBe(true);
+  expect(loaded.history.state?.mediaPanelPreviousUrl).toBeUndefined();
+});
+
+it('does not overwrite the saved predecessor when pagehide sees partially lost state', () => {
+  const page = mediaTrail();
+  page.history.state = { mediaPanelEntryKey: 'two' };
+  page.hide();
+  const loaded = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+    state: { mediaPanelEntryKey: 'two' },
+  });
+  expect(loaded.history.state?.mediaPanelPreviousUrl).toBe('https://panel.test/one?sort=shuffle');
+  expect(loaded.history.state?.mediaPanelPreviousEntryKey).toBe('one');
+});
+
+it('preserves a surviving predecessor that conflicts with an older checkpoint', () => {
+  const page = mediaTrail();
+  const loaded = documentLoad('/two?sort=shuffle', undefined, 0, {
+    storage: page.storage, length: page.history.length, type: 'reload',
+    state: { mediaPanelEntryKey: 'two', mediaPanelPreviousUrl: 'https://panel.test/different' },
+  });
+  expect(loaded.history.state?.mediaPanelPreviousUrl).toBe('https://panel.test/different');
+  expect(loaded.history.state?.mediaPanelPreviousEntryKey).toBeUndefined();
 });
 
 it('recovers an incompatible router snapshot after hydration without replaying it', () => {

@@ -27,6 +27,7 @@ type Router = {
 // API. It supplies a URL while that API's entry list is restoring after reload.
 const previousUrlKey = 'mediaPanelPreviousUrl';
 const previousEntryKey = 'mediaPanelPreviousEntryKey';
+const hasPreviousEntryKey = 'mediaPanelHasPreviousEntry';
 const entryKey = 'mediaPanelEntryKey';
 const replacedUrlPrefix = 'media-panel:history-replaced:';
 const legacyEntryChangeEvent = 'media-panel:history-entry-change';
@@ -79,6 +80,7 @@ export function trackLegacyHistory() {
       ...state,
       [previousUrlKey]: location.href,
       [previousEntryKey]: history.state?.[entryKey],
+      [hasPreviousEntryKey]: undefined,
       [entryKey]: newEntryKey(),
     }, title, url);
     window.dispatchEvent(new Event(legacyEntryChangeEvent));
@@ -90,6 +92,7 @@ export function trackLegacyHistory() {
       ...state,
       [previousUrlKey]: history.state?.[previousUrlKey],
       [previousEntryKey]: history.state?.[previousEntryKey],
+      [hasPreviousEntryKey]: history.state?.[hasPreviousEntryKey],
       [entryKey]: key,
     }, title, url);
     if (location.href !== before) {
@@ -116,24 +119,33 @@ function readPreviousHistory(): { available?: boolean; previous?: URL } {
   if (navigation) {
     try {
       available = navigation.canGoBack;
-      if (available === false) { return { available }; }
       const entries = navigation.entries();
       const current = navigation.currentEntry;
       const index = current?.key
         ? entries.findIndex(entry => entry.key === current.key)
         : (current?.index ?? -1);
       available ??= index >= 0 ? index > 0 : undefined;
-      if (available === false) { return { available }; }
+      // If the entire browser stack is exposed, index zero really is the
+      // beginning (including an old entry pruned after a long browsing run).
+      if (available === false && index === 0 && entries.length >= history.length) {
+        return { available: false };
+      }
       const url = index > 0 ? entries[index - 1]?.url : undefined;
       if (url) { return { available: true, previous: new URL(url, location.href) }; }
     } catch { /* Native Back can be available before its URL list is restored. */ }
   }
   try {
+    // The Navigation API only sees a contiguous same-origin subset of the
+    // browser stack. A recorded predecessor can still be traversable through
+    // ordinary history.back() after that list was restored or truncated.
     const url = legacyPreviousUrl();
     if (url && history.length > 1) {
       return { available: true, previous: new URL(url, location.href) };
     }
   } catch { /* Ignore invalid metadata without breaking the persistent header. */ }
+  if (history.length > 1 && history.state?.[hasPreviousEntryKey] === true) {
+    return { available: true };
+  }
   return { available };
 }
 

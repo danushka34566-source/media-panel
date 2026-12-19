@@ -297,6 +297,90 @@ it('resolves a restored native list by current entry key', () => {
   expect(getHeaderBackHref()).toBe('/older');
 });
 
+it('retains an actual recorded predecessor outside the native API entry list', () => {
+  const state = history.state;
+  History.prototype.replaceState.call(history, {
+    mediaPanelEntryKey: 'restored-current', mediaPanelPreviousEntryKey: 'earlier',
+    mediaPanelPreviousUrl: origin + '/earlier',
+  }, '', location.href);
+  Object.defineProperty(window, 'navigation', { configurable: true, value: {
+    canGoBack: false, currentEntry: { index: 0, key: 'native-current' },
+    entries: () => [{ key: 'native-current', url: location.href }],
+  } });
+  const length = Object.getOwnPropertyDescriptor(history, 'length');
+  Object.defineProperty(history, 'length', { configurable: true, value: 8 });
+  try {
+    expect(getHeaderBackHref()).toBe('/earlier');
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  } finally {
+    History.prototype.replaceState.call(history, state, '', location.href);
+    if (length) { Object.defineProperty(history, 'length', length); }
+    else { Reflect.deleteProperty(history, 'length'); }
+  }
+});
+
+it('hides Back at a confirmed first entry when older entries were pruned', () => {
+  const state = history.state;
+  const length = Object.getOwnPropertyDescriptor(history, 'length');
+  History.prototype.replaceState.call(history, {
+    mediaPanelEntryKey: 'first-retained', mediaPanelPreviousUrl: origin + '/evicted', mediaPanelHasPreviousEntry: true,
+  }, '', location.href);
+  Object.defineProperty(history, 'length', { configurable: true, value: 3 });
+  Object.defineProperty(window, 'navigation', { configurable: true, value: {
+    canGoBack: false, currentEntry: { index: 0, key: 'first-retained' },
+    entries: () => ['first-retained', 'forward-one', 'forward-two'].map(key => ({ key, url: location.href })),
+  } });
+  try {
+    expect(getHeaderBackSnapshot()).toBeUndefined();
+    goBack(router);
+    expect(router.back).not.toHaveBeenCalled();
+  } finally {
+    History.prototype.replaceState.call(history, state, '', location.href);
+    if (length) { Object.defineProperty(history, 'length', length); }
+    else { Reflect.deleteProperty(history, 'length'); }
+  }
+});
+
+it('uses confirmed Back availability without choosing between repeated legacy URLs', () => {
+  Object.defineProperty(window, 'navigation', { configurable: true, value: undefined });
+  const state = history.state;
+  const length = Object.getOwnPropertyDescriptor(history, 'length');
+  Object.defineProperty(history, 'length', { configurable: true, value: 5 });
+  History.prototype.replaceState.call(history, { mediaPanelHasPreviousEntry: true }, '', location.href);
+  try {
+    expect(getHeaderBackSnapshot()).toBe(true);
+    expect(getHeaderBackHref()).toBeUndefined();
+    goBack(router);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    Object.defineProperty(history, 'length', { configurable: true, value: 1 });
+    expect(getHeaderBackSnapshot()).toBeUndefined();
+  } finally {
+    History.prototype.replaceState.call(history, state, '', location.href);
+    if (length) { Object.defineProperty(history, 'length', length); }
+    else { Reflect.deleteProperty(history, 'length'); }
+  }
+});
+
+it('keeps confirmed availability through framework replacement and clears it on a new entry', () => {
+  const { pushState, replaceState, state } = history;
+  const initialUrl = location.href;
+  History.prototype.replaceState.call(history, { mediaPanelHasPreviousEntry: true }, '', initialUrl);
+  try {
+    trackLegacyHistory();
+    history.replaceState({ __NA: true }, '', initialUrl);
+    expect(history.state.mediaPanelHasPreviousEntry).toBe(true);
+    history.pushState({ ...history.state }, '', '/next');
+    expect(history.state.mediaPanelHasPreviousEntry).toBeUndefined();
+    expect(history.state.mediaPanelPreviousUrl).toBe(initialUrl);
+  } finally {
+    history.pushState = pushState; history.replaceState = replaceState;
+    History.prototype.replaceState.call(history, state, '', initialUrl);
+  }
+});
+
 it('keeps Back for a distinct native entry at the same URL', () => {
   setPrevious(location.href);
   expect(getHeaderBackSnapshot()).toBe(true);

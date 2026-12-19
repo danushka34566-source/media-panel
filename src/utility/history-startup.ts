@@ -52,6 +52,7 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
     try {
       originalReplace({ ...history.state,
         mediaPanelEntryKey: entry.key,
+        mediaPanelHasPreviousEntry: entry.hasPrevious === true ? true : undefined,
         mediaPanelPreviousEntryKey: validKey(entry.previousKey) ? entry.previousKey : undefined,
         mediaPanelPreviousUrl: previous?.url ?? (validUrl(entry.previousUrl) ? entry.previousUrl : undefined)
       }, '', location.href);
@@ -67,10 +68,14 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
     }
     const previousActive = findEntry(saved.active);
     const existing = findEntry(state.mediaPanelEntryKey);
+    const hasSource = validKey(state.mediaPanelPreviousEntryKey) || validUrl(state.mediaPanelPreviousUrl);
     const entry = {
       key: state.mediaPanelEntryKey, url: location.href,
-      previousKey: validKey(state.mediaPanelPreviousEntryKey) ? state.mediaPanelPreviousEntryKey : undefined,
-      previousUrl: validUrl(state.mediaPanelPreviousUrl) ? state.mediaPanelPreviousUrl : undefined,
+      previousKey: validKey(state.mediaPanelPreviousEntryKey) ? state.mediaPanelPreviousEntryKey :
+        !hasSource ? existing?.previousKey : undefined,
+      previousUrl: validUrl(state.mediaPanelPreviousUrl) ? state.mediaPanelPreviousUrl :
+        !hasSource ? existing?.previousUrl : undefined,
+      hasPrevious: state.mediaPanelHasPreviousEntry === true || (!hasSource && existing?.hasPrevious === true),
       nextKey: existing?.nextKey
     };
     if (previousActive && previousActive.key !== entry.key) {
@@ -82,11 +87,42 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
     saved.length = history.length;
     try { window.sessionStorage.setItem(storageKey, JSON.stringify({ version: 1, ...saved })); } catch {}
   };
+  const restoreKnownEntry = () => {
+    const state = history.state;
+    if (!validKey(state?.mediaPanelEntryKey)) return false;
+    const entry = findEntry(state.mediaPanelEntryKey);
+    if (entry?.url === location.href) {
+      const previousUrl = findEntry(entry.previousKey)?.url ?? entry.previousUrl;
+      const hasKey = validKey(state.mediaPanelPreviousEntryKey);
+      const hasUrl = validUrl(state.mediaPanelPreviousUrl);
+      // Keep surviving native fields authoritative. An entry identity alone
+      // must not cause the checkpoint's predecessor to be overwritten/lost.
+      if ((!hasKey || state.mediaPanelPreviousEntryKey === entry.previousKey) &&
+          (!hasUrl || state.mediaPanelPreviousUrl === previousUrl) &&
+          ((!hasKey && validKey(entry.previousKey)) || (!hasUrl && validUrl(previousUrl)) ||
+            (state.mediaPanelHasPreviousEntry !== true && entry.hasPrevious === true))) applyEntry(entry);
+    }
+    return true;
+  };
   const restoreDocumentEntry = () => {
-    if (validKey(history.state?.mediaPanelEntryKey)) return;
-    const entry = findEntry(saved.active);
-    if (!entry || entry.url !== location.href || saved.length !== history.length ||
-        navigation?.redirectCount !== 0) return;
+    if (restoreKnownEntry() || history.state?.mediaPanelHasPreviousEntry === true) return;
+    if (saved.length !== history.length || navigation?.redirectCount !== 0) return;
+    let entry = findEntry(saved.active);
+    // A dead/evicted document cannot checkpoint a traversal. The browser can
+    // load an older entry directly, without running the old popstate handler.
+    if (navigation?.type === 'back_forward') {
+      const candidates = saved.entries.filter(item => item.url === location.href);
+      if (candidates.length > 1) {
+        // Their identities/destinations differ, but all candidates can agree
+        // that native Back exists. Keep only that fact on the selected entry.
+        if (candidates.every(item => validKey(item.previousKey) || validUrl(item.previousUrl) || item.hasPrevious === true)) {
+          try { originalReplace({ ...history.state, mediaPanelHasPreviousEntry: true }, '', location.href); } catch {}
+        }
+        return;
+      }
+      entry = candidates.length === 1 ? candidates[0] : undefined;
+    }
+    if (!entry || entry.url !== location.href) return;
     // A cloned tab or external entry must not inherit another entry's identity.
     let localReferrer = false;
     try { localReferrer = new URL(document.referrer).origin === activation.origin; } catch {}
@@ -94,7 +130,7 @@ export const HISTORY_STARTUP_SCRIPT = `(() => {
     applyEntry(entry);
   };
   const restoreTraversedEntry = () => {
-    if (validKey(history.state?.mediaPanelEntryKey)) return;
+    if (restoreKnownEntry() || history.state?.mediaPanelHasPreviousEntry === true) return;
     const active = findEntry(saved.active);
     if (!active) return;
     // Resolve only an actual adjacent entry recorded by the browser. Repeated
