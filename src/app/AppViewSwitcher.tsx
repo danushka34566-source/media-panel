@@ -469,7 +469,7 @@ export default function AppViewSwitcher({
                 'transition-transform duration-300 motion-reduce:transition-none',
                 isShuffleRefreshing ? 'motion-safe:animate-spin' : 'motion-safe:group-hover:rotate-45',
               )} />}
-              onClick={refreshShuffle} width="narrow" /> : NAV_SORT_CONTROL === 'menu'
+              onClick={refreshShuffle} /> : NAV_SORT_CONTROL === 'menu'
               ? <SwitcherItem
                 className={clsx(
                   !isSortedByDefault && '*:text-main!',
@@ -487,7 +487,6 @@ export default function AppViewSwitcher({
                     content: appText.sort.sort,
                   },
                 }}
-                width="narrow"
                 noPadding
               />
               : <SwitcherItem
@@ -513,7 +512,6 @@ export default function AppViewSwitcher({
                     ? appText.sort.viewNewest
                     : appText.sort.viewOldest,
                 }}}
-                width="narrow"
               />}
           </div>
         </motion.div>

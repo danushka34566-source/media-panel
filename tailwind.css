@@ -706,11 +706,6 @@ body:has(.auth-entry-page) [data-site-layout] {
   background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
-/* Preserve the original control sizes; use spare spacing on narrow phones. */
-@media (width < 332px) {
-  .site-header-account { padding-left: 0; }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   .site-header-glass,
   .site-header-menu {
@@ -732,6 +727,13 @@ body:has(.auth-entry-page) [data-site-layout] {
   width: 2.25rem;
   opacity: 1;
   transform: translateX(0);
+}
+
+/* Preserve equal control sizes; use spare spacing on narrow phones. */
+@media (width < 332px) {
+  .site-header-account { padding-left: 0; }
+  .site-header-controls { margin-right: 0; }
+  .site-header-back[data-open="true"] { width: 2rem; }
 }
 
 .switcher-dividers > :not(:last-child) {
