@@ -87,6 +87,7 @@ export default function SortMenu({
 
   return (
     <SwitcherItemMenu
+      className="site-header-menu"
       {...{ isOpen, setIsOpen }}
       icon={<IconSort
         sort={isAscending ? 'asc' : 'desc'}

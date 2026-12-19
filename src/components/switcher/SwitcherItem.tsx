@@ -26,6 +26,8 @@ export default function SwitcherItem({
   width = 'normal',
   showLoader = true,
   loadingDelay,
+  disabled,
+  ariaBusy,
 }: {
   icon: ReactNode
   title?: string
@@ -44,6 +46,8 @@ export default function SwitcherItem({
   width?: 'narrow' | 'normal'
   showLoader?: boolean
   loadingDelay?: number
+  disabled?: boolean
+  ariaBusy?: boolean
 }) {
   const widthClass = width === 'narrow' ? WIDTH_CLASS_NARROW : WIDTH_CLASS;
   const className = clsx(
@@ -100,6 +104,8 @@ export default function SwitcherItem({
       ? <button
         type="button"
         aria-label={label}
+        aria-busy={ariaBusy}
+        disabled={disabled}
         {...{ title, className }}
         onClick={event => {
           // Keep keyboard focus on the action when the tooltip wraps it.

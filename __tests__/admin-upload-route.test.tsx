@@ -1,4 +1,4 @@
-import UploadPage from '../app/admin/uploads/[uploadPath]/page';
+import UploadPage from '../app/admin/(media)/uploads/[uploadPath]/page';
 import { pathForAdminUploadUrl } from '../src/app/path';
 
 jest.mock('../src/app/config', () => ({

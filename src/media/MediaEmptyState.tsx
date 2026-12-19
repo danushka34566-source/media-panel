@@ -7,7 +7,7 @@ import AuthHeading from '@/auth/AuthHeading';
 import { revalidatePath } from 'next/cache';
 import SignInOrUploadClient from '@/admin/SignInOrUploadClient';
 import Link from 'next/link';
-import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
+import { PATH_ADMIN_SETTINGS } from '@/app/path';
 import { getAppText } from '@/i18n/state/server';
 import { auth } from '@/auth/server';
 import { isVerifiedSession } from '@/auth/session';
@@ -54,10 +54,10 @@ export default async function MediaEmptyState() {
                 {appText.onboarding.setupConfig}
                 {' '}
                 <Link
-                  href={PATH_ADMIN_CONFIGURATION}
+                  href={PATH_ADMIN_SETTINGS}
                   className="text-main hover:underline"
                 >
-                  /admin/configuration
+                  /admin/settings
                 </Link>
               </div>}
             </div>}

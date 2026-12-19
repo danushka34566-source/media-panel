@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const ok = (outcome: string) => new Response(null, {
     status: 303,
     headers: {
-      Location: new URL(`/admin/configuration/access?enrollment=${outcome}`, config.panel).href,
+      Location: new URL(`/admin/settings/access?enrollment=${outcome}`, config.panel).href,
       'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     },
   });

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getAccessBootstrapConfig } from './config';
 import { getAccessConnectorForEnrollment, sealAccessData } from './enrollment';
+import { META_TITLE } from '@/app/config';
 
 export type EnrollmentAttempt = {
   state: string
@@ -37,7 +38,7 @@ export async function beginAccessEnrollment(userId: string, enableUploads: boole
   const url = new URL('/setup', config.dashboard);
   url.search = new URLSearchParams({
     panel: config.panel,
-    name: process.env.NEXT_PUBLIC_NAV_TITLE?.trim().slice(0, 100) || domain,
+    name: META_TITLE.trim().slice(0, 100) || domain,
     state: attempt.state,
     challenge: createHash('sha256').update(attempt.verifier).digest('base64url'),
     ...(previous && { installation: previous.installationId }),

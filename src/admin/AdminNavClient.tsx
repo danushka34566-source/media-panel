@@ -3,13 +3,9 @@
 import { useGroups } from '@/groups/GroupProvider';
 
 
-import LinkWithIconLoader from '@/components/LinkWithIconLoader';
 import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
-import Spinner from '@/components/Spinner';
 import {
-  PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_STATS,
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
@@ -18,44 +14,33 @@ import {
 
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
-  PATH_ADMIN_USERS,
   checkPathPrefix,
   getCanonicalAdminMediaPath,
-  isPathAdminInfo,
   isPathTopLevelAdmin,
 } from '@/app/path';
 import { useAppState } from '@/app/AppState';
 import { clsx } from 'clsx/lite';
 import { differenceInMinutes } from 'date-fns';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
-  MouseEvent as ReactMouseEvent,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import { FaRegClock } from 'react-icons/fa';
-import AdminAppInfoIcon from './AdminAppInfoIcon';
-import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
-import { ADMIN_CREATE_USER_EVENT } from './users/events';
-import { ADMIN_INFO_CONTENT_READY_EVENT } from './navigation-events';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
   .some(date => differenceInMinutes(new Date(), date) < 5);
 const ACTIVE_ADMIN_REFRESH_INTERVAL_MS = 30_000;
 const IDLE_ADMIN_REFRESH_INTERVAL_MS = 180_000;
-const ADMIN_INFO_NAVIGATION_DELAY_MS = 1_000;
-const ADMIN_INFO_LOADING_TIMEOUT_MS = 120_000;
 
 export default function AdminNavClient({
   items,
   mostRecentMediaUpdateTime,
-  includeInsights = true,
 }: {
   items: {
     label: string,
@@ -63,67 +48,9 @@ export default function AdminNavClient({
     count?: number,
   }[]
   mostRecentMediaUpdateTime?: Date
-  includeInsights?: boolean
 }) {
   const pathname = getCanonicalAdminMediaPath(usePathname());
-  const router = useRouter();
   const appText = useAppText();
-  const adminInfoPath = includeInsights
-    ? PATH_ADMIN_INSIGHTS
-    : PATH_ADMIN_STATS;
-  const [isAdminInfoLoading, setIsAdminInfoLoading] = useState(false);
-  const adminInfoNavigationTimerRef = useRef<number | undefined>(undefined);
-  const adminInfoLoadingTimerRef = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    const stopAdminInfoLoading = () => {
-      setIsAdminInfoLoading(false);
-      if (adminInfoLoadingTimerRef.current !== undefined) {
-        window.clearTimeout(adminInfoLoadingTimerRef.current);
-        adminInfoLoadingTimerRef.current = undefined;
-      }
-    };
-    window.addEventListener(
-      ADMIN_INFO_CONTENT_READY_EVENT,
-      stopAdminInfoLoading,
-    );
-    return () => {
-      window.removeEventListener(
-        ADMIN_INFO_CONTENT_READY_EVENT,
-        stopAdminInfoLoading,
-      );
-      if (adminInfoNavigationTimerRef.current !== undefined) {
-        window.clearTimeout(adminInfoNavigationTimerRef.current);
-      }
-      if (adminInfoLoadingTimerRef.current !== undefined) {
-        window.clearTimeout(adminInfoLoadingTimerRef.current);
-      }
-    };
-  }, []);
-
-  const onAdminInfoClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
-    if (
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      pathname === adminInfoPath
-    ) { return; }
-    event.preventDefault();
-    if (isAdminInfoLoading) { return; }
-    setIsAdminInfoLoading(true);
-    router.prefetch(adminInfoPath);
-    adminInfoLoadingTimerRef.current = window.setTimeout(() => {
-      adminInfoLoadingTimerRef.current = undefined;
-      setIsAdminInfoLoading(false);
-    }, ADMIN_INFO_LOADING_TIMEOUT_MS);
-    adminInfoNavigationTimerRef.current = window.setTimeout(() => {
-      adminInfoNavigationTimerRef.current = undefined;
-      router.push(adminInfoPath);
-    }, ADMIN_INFO_NAVIGATION_DELAY_MS);
-  };
-
   const {
     adminUpdateTimes = [],
     startUpload,
@@ -179,7 +106,6 @@ export default function AdminNavClient({
   }, [clientUploads]);
   const hasLiveAdminWork = hasRecentUpdates ||
     activeUploadCountFromClient > 0;
-  const isUsersPage = checkPathPrefix(pathname, PATH_ADMIN_USERS);
 
   useEffect(() => {
     const refresh = () => {
@@ -251,7 +177,7 @@ export default function AdminNavClient({
   ]);
 
   return (
-    <AppGrid
+    <AppGrid data-admin-media-navigation
       contentMain={
         <div className="space-y-4">
           <div className={clsx(
@@ -289,14 +215,10 @@ export default function AdminNavClient({
             <button
               type="button"
               onClick={() => {
-                if (isUsersPage) {
-                  window.dispatchEvent(new Event(ADMIN_CREATE_USER_EVENT));
-                } else {
-                  void startUpload?.();
-                }
+                void startUpload?.();
               }}
-              aria-label={isUsersPage ? 'Add user' : 'Upload media'}
-              title={isUsersPage ? 'Add user' : 'Upload media'}
+              aria-label="Upload media"
+              title="Upload media"
               className={clsx(
                 'relative inline-flex self-center items-center justify-center',
                 'size-5! rounded-full border border-main',
@@ -322,27 +244,13 @@ export default function AdminNavClient({
                 )}
               />
             </button>
-            <LinkWithIconLoader
-              href={adminInfoPath}
-              isLoading={isAdminInfoLoading}
-              onClick={onAdminInfoClick}
-              className={clsx(
-                isPathAdminInfo(pathname)
-                  ? 'font-bold'
-                  : 'text-dim',
-                'hover:text-main active:text-dim',
-              )}
-              icon={<AdminAppInfoIcon />}
-              loader={<Spinner className="translate-y-[-0.75px]" />}
-            />
+
           </div>
           {shouldShowBanner &&
             <Note icon={<FaRegClock className="shrink-0" />}>
               Media updates detected - they may take several minutes to show up
               for visitors
             </Note>}
-          {isPathAdminInfo(pathname) &&
-            <AdminInfoNav {...{ includeInsights }} />}
         </div>
       }
     />

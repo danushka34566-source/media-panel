@@ -14,7 +14,7 @@ export default async function GroupValuesPage({ params }: { params: Promise<{ id
     const group = catalog.groups.find(group => group.id === id && group.source === 'custom' && !group.removed);
     if (!group) { notFound(); }
     const values = (await getCustomGroupValues(true)).find(set => set.id === id)?.items ?? [];
-    return <AdminChildPage backPath="/admin/configuration" backLabel="Configuration" breadcrumb={group.label}>
+    return <AdminChildPage backPath="/admin/settings" backLabel="Settings" breadcrumb={group.label}>
       <GroupValues id={id} items={values} />
     </AdminChildPage>;
 }

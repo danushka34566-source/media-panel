@@ -1,4 +1,4 @@
-import { NAV_TITLE } from '@/app/config';
+import { META_TITLE } from '@/app/config';
 import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
 import ImageContainer from '@/image-response/components/ImageContainer';
@@ -29,7 +29,7 @@ export default function HomeImageResponse({
         width,
         height,
         fontFamily,
-        title: NAV_TITLE,
+        title: META_TITLE,
       }} />
     </ImageContainer>
   );

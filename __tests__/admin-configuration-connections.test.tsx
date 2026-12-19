@@ -34,7 +34,7 @@ jest.mock('../src/app/config', () => ({
   },
 }));
 jest.mock('../src/app/path', () => ({
-  PATH_ADMIN_CONFIGURATION: '/admin/configuration',
+  PATH_ADMIN_SETTINGS: '/admin/settings',
   PATH_FEED_JSON: '/feed.json',
   PATH_RSS_XML: '/rss.xml',
 }));
@@ -156,7 +156,7 @@ it('starts reopened dialogs at the latest revision after finishing setup and sav
     .mockResolvedValueOnce({ configuration: edited })
     .mockResolvedValueOnce({ configuration: { ...edited, revision: 6 } });
   render(await AdminAppConfigurationServer());
-  fireEvent.click(screen.getByRole('button', { name: 'Finish configuration' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
   await waitFor(() => expect(saveConfigurationAction).toHaveBeenCalledWith(3, {}, [], true));
   const email = screen.getByRole('button', { name: 'Manage Email delivery' });
   expect((email as HTMLButtonElement).disabled).toBe(true);
@@ -165,7 +165,7 @@ it('starts reopened dialogs at the latest revision after finishing setup and sav
   fireEvent.click(email);
   expect(screen.queryByRole('dialog')).toBeNull();
   await act(async () => { finish({ configuration: completed }); });
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Finish configuration' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Finish setup' })).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: 'Manage Email delivery' }));
   let dialog = await screen.findByRole('dialog', { name: 'Email delivery' });
   fireEvent.change(within(dialog).getByLabelText('Sender address'), { target: { value: 'One <one@example.test>' } });
@@ -198,7 +198,7 @@ it('saves simple switches in place and serializes edits using the latest saved r
   const downloads = screen.getByRole('switch', { name: 'Public downloads' });
   expect(downloads.getAttribute('aria-disabled')).toBe('true');
   expect((screen.getByRole('button', { name: 'Edit Site title' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'Finish configuration' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Finish setup' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(downloads);
   expect(saveConfigurationAction).toHaveBeenCalledTimes(1);
   await act(async () => { finish({ configuration: saved }); });
@@ -258,5 +258,5 @@ it('preserves stale-save protection for inline switches', async () => {
   fireEvent.click(downloads);
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Configuration changed in another session. Reload before saving.');
   expect(downloads.getAttribute('aria-checked')).toBe('false');
-  expect(screen.getByRole('button', { name: 'Reload configuration' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reload settings' })).toBeTruthy();
 });

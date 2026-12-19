@@ -35,7 +35,7 @@ import SriLankaMobileInput from '@/components/SriLankaMobileInput';
 import AdminPagination from './AdminPagination';
 import { PATH_ADMIN_USERS } from '@/app/path';
 import { goBackOrReplace } from '@/utility/back-navigation';
-import { UsersRound } from 'lucide-react';
+import { Plus, UsersRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import RegistrationApprovalDialog from './users/RegistrationApprovalDialog';
 
@@ -510,10 +510,14 @@ export default function AdminUsersClient({
     <AppGrid
       contentMain={
         <>
-          {approvalRequired && <div className="mb-4 flex justify-end">
-            <Button variant="outline" onClick={() => setApprovalOpen(true)}>
-              <UsersRound data-icon="inline-start" />Pending approvals</Button>
-          </div>}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-medium">Users</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              {approvalRequired && <Button variant="outline" onClick={() => setApprovalOpen(true)}>
+                <UsersRound data-icon="inline-start" />Pending approvals</Button>}
+              <Button onClick={() => openEditor()}><Plus data-icon="inline-start" />Add user</Button>
+            </div>
+          </div>
           {users.length === 0
             ? <div className="text-sm text-dim">No users.</div>
             : <AdminTable>

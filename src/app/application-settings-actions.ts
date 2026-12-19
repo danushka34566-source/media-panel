@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
+import { PATH_ADMIN_SETTINGS } from '@/app/path';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { revalidateAllKeysAndPaths } from '@/media/cache';
 import {
@@ -32,7 +32,7 @@ export const saveApplicationSettingsAction = async (
       // Existing ISR entries should reflect the preference immediately. The
       // selected page types are picked up by the next production build.
       revalidateAllKeysAndPaths();
-      revalidatePath(PATH_ADMIN_CONFIGURATION);
+      revalidatePath(PATH_ADMIN_SETTINGS);
       return { saved: true };
     } catch (error) {
       return {

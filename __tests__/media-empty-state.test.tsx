@@ -12,7 +12,7 @@ jest.mock('../src/configuration/private-runtime', () => ({ storageAvailability: 
 jest.mock('../src/auth/server', () => ({ auth: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 jest.mock('../src/i18n/state/server', () => ({ getAppText: jest.fn() }));
-jest.mock('../src/app/path', () => ({ PATH_ADMIN_CONFIGURATION: '/admin/configuration' }));
+jest.mock('../src/app/path', () => ({ PATH_ADMIN_SETTINGS: '/admin/settings' }));
 jest.mock('../src/admin/SignInOrUploadClient', () => () => null);
 jest.mock('../src/admin/config/AdminAppConfiguration', () => {
   mockLoadDiagnostics();

@@ -294,7 +294,7 @@ export const setupSuperAdminAction = async (
     await signIn('credentials', {
       email,
       password,
-      redirectTo: '/admin/configuration/setup',
+      redirectTo: '/admin/settings/setup',
     });
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
@@ -571,7 +571,7 @@ export const setupWithGoogleAction = async (_prev: string | undefined, formData:
   if (!await verifyPanelSetupCode(formValue(formData, 'setupCode'))) { return 'Check the setup code and try again'; }
   await beginGoogleSuperAdminSetup();
   try {
-    await signIn('google', { redirectTo: '/admin/configuration/setup' }, { prompt: 'select_account' });
+    await signIn('google', { redirectTo: '/admin/settings/setup' }, { prompt: 'select_account' });
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
     await clearGoogleSuperAdminSetup();

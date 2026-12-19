@@ -13,7 +13,7 @@ Remote worker services keep their own generated deployment bindings.
 2. Visit `/setup`. Create the first owner and verify the runtime-log setup code.
    This public route closes once a super-admin exists.
 3. The verified owner continues to the configuration checklist at
-   `/admin/configuration` (`/admin/configuration/setup` redirects there).
+   `/admin/settings` (`/admin/settings/setup` redirects there).
    Simple switches save directly in their rows. Use Edit or Manage to open
    settings with fields or multiple options in a dialog.
    The original section order and sidebar also cover processing, access,
@@ -21,7 +21,7 @@ Remote worker services keep their own generated deployment bindings.
 4. Finish configuration with a panel URL and a complete storage connection.
    Optional providers can stay disabled. Rebuild/redeploy if indicated.
 
-The ongoing editor is `/admin/configuration`. All reads that expose configuration
+The ongoing editor is `/admin/settings`. All reads that expose configuration
 presence and all writes require a verified account with `manage-configuration`
 permission. Database configuration is never a public setup API.
 

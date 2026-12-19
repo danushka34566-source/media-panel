@@ -15,6 +15,7 @@ const mockInvalidateSwr = jest.fn();
 const mockSelectOrderedSort = jest.fn(async (_path: string) => {});
 let mockPathname = '/search';
 let mockPending = false;
+let mockCanEdit = false;
 let mockProfile: {
   email?: string
   eagerEmail?: string
@@ -56,6 +57,7 @@ jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/app/AppState', () => ({
   useAppState: () => ({
     shouldRespondToKeyboardCommands: true,
+    canEdit: mockCanEdit,
     setIsCommandKOpen: mockSetIsCommandKOpen,
     setIsWideGrid: mockSetIsWideGrid,
     invalidateSwr: mockInvalidateSwr,
@@ -75,9 +77,13 @@ jest.mock('../src/app/config', () => ({
   USER_DEFAULT_SORT_BY: 'takenAt',
   USER_DEFAULT_SORT_WITH_PRIORITY: false,
 }));
-jest.mock('../src/admin/AdminAppMenu', () => () => null);
+jest.mock('../src/admin/AdminAppMenu', () => function AdminMenu() {
+  return <button aria-label="Admin Menu">Admin</button>;
+});
 jest.mock('../src/toast', () => ({ toastWarning: jest.fn() }));
-jest.mock('../src/media/sort/SortMenu', () => () => null);
+jest.mock('../src/media/sort/SortMenu', () => function SortMenu() {
+  return <button aria-label="Sort Menu">Sort</button>;
+});
 jest.mock('../src/media/sort/reload', () => ({ refreshShuffleFromUser: jest.fn() }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({
   selectOrderedSortAction: (path: string) => mockSelectOrderedSort(path),
@@ -99,6 +105,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = '/search';
   mockPending = false;
+  mockCanEdit = false;
   mockProfile = {};
   window.history.replaceState(null, '', '/');
 });
@@ -127,6 +134,40 @@ it.each([
   if(button){fireEvent.click(button);expect(refreshShuffleFromUser).toHaveBeenCalledTimes(1);}
 });
 
+it('uses the shared slot for animated refresh in shuffle mode between Search and Admin', async () => {
+  mockPathname = '/grid/shuffle';
+  mockCanEdit = true;
+  const view = renderSwitcher('grid');
+  const controls = view.container.querySelector('.site-header-controls')!;
+  const labels = [...controls.querySelectorAll('button')].map(button => button.getAttribute('aria-label'));
+  expect(labels.indexOf('Search')).toBeLessThan(labels.indexOf('Refresh shuffle'));
+  expect(labels.indexOf('Refresh shuffle')).toBeLessThan(labels.indexOf('Admin Menu'));
+  expect(screen.queryByRole('button', { name: 'Sort Menu' })).toBeNull();
+  const refresh = screen.getByRole('button', { name: 'Refresh shuffle' });
+  fireEvent.click(refresh);
+  expect((refresh as HTMLButtonElement).disabled).toBe(true);
+  expect(refresh.getAttribute('aria-busy')).toBe('true');
+  expect(refresh.querySelector('.motion-safe\\:animate-spin')).toBeTruthy();
+  fireEvent.click(refresh);
+  expect(refreshShuffleFromUser).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Search' }).querySelector('.motion-safe\\:animate-spin')).toBeNull();
+  await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+  expect((refresh as HTMLButtonElement).disabled).toBe(false);
+  expect(refresh.getAttribute('aria-busy')).toBe('false');
+});
+
+it('uses the same shared slot for sort order outside shuffle mode', () => {
+  mockPathname = '/grid/taken-at/desc';
+  mockCanEdit = true;
+  const view = renderSwitcher('grid');
+  const controls = view.container.querySelector('.site-header-controls')!;
+  const buttons = [...controls.querySelectorAll<HTMLElement>('button')];
+  const sort = screen.getByRole('button', { name: /view (newest|oldest)/i });
+  expect(buttons.indexOf(screen.getByRole('button', { name: 'Search' }))).toBeLessThan(buttons.indexOf(sort));
+  expect(buttons.indexOf(sort)).toBeLessThan(buttons.indexOf(screen.getByRole('button', { name: 'Admin Menu' })));
+  expect(screen.queryByRole('button', { name: 'Refresh shuffle' })).toBeNull();
+});
+
 it('opens Back for a real in-app entry and closes it without replacing the current feed', async () => {
   mockPathname = '/full';
   history.replaceState(null, '', '/full');
@@ -136,7 +177,7 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
     entries: () => [{ url: location.origin + '/grid' }, { url: location.href }],
   });
   Object.defineProperty(window, 'navigation', { configurable: true, value: navigation });
-  const nav = <NavClient navTitle="Media" animate />;
+  const nav = <NavClient animate />;
   const view = render(nav);
   const wrapper = view.container.querySelector('.site-header-back')!;
   const header = view.container.querySelector('[data-site-header]')!;
@@ -193,7 +234,7 @@ it('resyncs the same Back control after recovery without inventing a destination
     ] : [],
   });
   Object.defineProperty(window, 'navigation', { configurable: true, value: navigation });
-  const view = render(<NavClient navTitle="Media" animate />);
+  const view = render(<NavClient animate />);
   try {
     const back = screen.getByRole('button', { name: 'Go back' });
     expect(back.className).toContain('size-8');
@@ -204,6 +245,8 @@ it('resyncs the same Back control after recovery without inventing a destination
     await act(async () => { window.dispatchEvent(new Event('pageshow')); });
     expect(screen.getByRole('link', { name: 'Go back' }).getAttribute('href')).toBe('/earlier');
     navigation.canGoBack = false;
+    restored = false;
+    History.prototype.replaceState.call(history, null, '', location.href);
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(view.container.querySelector('.site-header-back')?.getAttribute('data-open')).toBe('false');
     expect(screen.queryByRole('link', { name: 'Go back' })).toBeNull();
@@ -218,25 +261,25 @@ it('resyncs the same Back control after recovery without inventing a destination
 
 it('uses one account icon and reveals the profile photo only after loading', () => {
   mockProfile = { identityPending: true };
-  const view = render(<NavClient navTitle="Media" animate />);
+  const view = render(<NavClient animate />);
   const avatar = screen.getByRole('button', { name: 'Sign in menu' });
   const slot = avatar.querySelector('.site-header-avatar-slot')!;
   expect(slot.childElementCount).toBe(0);
   expect(avatar.dataset.avatarReady).toBe('false');
 
   mockProfile = { identityPending: true, eagerEmail: 'fixture@example.test' };
-  view.rerender(<NavClient navTitle="Media" animate />);
+  view.rerender(<NavClient animate />);
   expect(slot.childElementCount).toBe(0);
   expect(avatar.dataset.avatarReady).toBe('false');
 
   mockProfile = { identityPending: false };
-  view.rerender(<NavClient navTitle="Media" animate />);
+  view.rerender(<NavClient animate />);
   expect(slot.childElementCount).toBe(1);
   expect(slot.querySelector('svg.site-header-avatar-icon')?.getAttribute('width')).toBe('17');
   expect(avatar.dataset.avatarReady).toBe('true');
 
   mockProfile = { email: 'fixture@example.test', image: '/avatar-one.jpg' };
-  view.rerender(<NavClient navTitle="Media" animate />);
+  view.rerender(<NavClient animate />);
   expect(screen.getByRole('button', { name: 'Profile menu' })).toBe(avatar);
   expect(slot.querySelector('svg')).toBeNull();
   expect(avatar.dataset.avatarReady).toBe('false');
@@ -249,7 +292,7 @@ it('uses one account icon and reveals the profile photo only after loading', () 
   expect(photo.classList.contains('opacity-0')).toBe(false);
 
   mockProfile = { ...mockProfile, image: '/avatar-two.jpg' };
-  view.rerender(<NavClient navTitle="Media" animate />);
+  view.rerender(<NavClient animate />);
   const replacement = avatar.querySelector('img')!;
   expect(replacement.classList.contains('opacity-0')).toBe(true);
   expect(avatar.dataset.avatarReady).toBe('false');

@@ -111,40 +111,25 @@ export const APP_LOCALE = (process.env.NEXT_PUBLIC_LOCALE || 'en-us')
   .replace('_', '-');
 export const HTML_LANG = (APP_LOCALE.split('-')[0] || 'en');
 
-export const CUSTOM_NAV_TITLE =
-  process.env.NEXT_PUBLIC_NAV_TITLE;
-
-export const NAV_CAPTION =
-  process.env.NEXT_PUBLIC_NAV_CAPTION ||
-  // Legacy environment variable
-  process.env.NEXT_PUBLIC_SITE_DESCRIPTION;
-
 export const META_TITLE =
   process.env.NEXT_PUBLIC_META_TITLE ||
   // Legacy environment variable
   process.env.NEXT_PUBLIC_SITE_TITLE ||
-  CUSTOM_NAV_TITLE ||
   TEMPLATE_TITLE;
 
 export const IS_META_TITLE_CONFIGURED =
   Boolean(process.env.NEXT_PUBLIC_META_TITLE) ||
   // Legacy environment variable
-  Boolean(process.env.NEXT_PUBLIC_SITE_TITLE) ||
-  Boolean(CUSTOM_NAV_TITLE);
+  Boolean(process.env.NEXT_PUBLIC_SITE_TITLE);
 
 export const IS_META_DESCRIPTION_CONFIGURED =
   Boolean(process.env.NEXT_PUBLIC_META_DESCRIPTION) ||
-  Boolean(NAV_CAPTION);
+  Boolean(process.env.NEXT_PUBLIC_SITE_DESCRIPTION);
 
 export const META_DESCRIPTION =
   process.env.NEXT_PUBLIC_META_DESCRIPTION ||
-  NAV_CAPTION ||
+  process.env.NEXT_PUBLIC_SITE_DESCRIPTION ||
   SITE_DOMAIN_SHORT;
-
-export const NAV_TITLE =
-  CUSTOM_NAV_TITLE ||
-  SITE_DOMAIN_SHORT ||
-  META_TITLE;
 
 export const PAGE_ABOUT =
   process.env.NEXT_PUBLIC_PAGE_ABOUT ||
@@ -403,10 +388,6 @@ export const APP_CONFIGURATION = {
   isMetaTitleConfigured: IS_META_TITLE_CONFIGURED,
   metaDescription: META_DESCRIPTION,
   isMetaDescriptionConfigured: IS_META_DESCRIPTION_CONFIGURED,
-  navTitle: NAV_TITLE,
-  hasNavTitle: Boolean(CUSTOM_NAV_TITLE),
-  navCaption: NAV_CAPTION,
-  hasNavCaption: Boolean(NAV_CAPTION),
   pageAbout: PAGE_ABOUT,
   hasPageAbout: Boolean(process.env.NEXT_PUBLIC_SITE_ABOUT),
   // Performance
@@ -474,7 +455,7 @@ const ALL_DEPRECATED_ENV_VARS = [{
   replacement: 'NEXT_PUBLIC_DOMAIN',
 }, {
   old: 'NEXT_PUBLIC_SITE_DESCRIPTION',
-  replacement: 'NEXT_PUBLIC_NAV_CAPTION',
+  replacement: 'NEXT_PUBLIC_META_DESCRIPTION',
 }, {
   old: 'NEXT_PUBLIC_SITE_TITLE',
   replacement: 'NEXT_PUBLIC_META_TITLE',

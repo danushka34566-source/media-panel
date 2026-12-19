@@ -16,7 +16,6 @@ import {
 import AdminAppMenu from '@/admin/AdminAppMenu';
 import clsx from 'clsx/lite';
 import {
-  ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -57,7 +56,6 @@ import {
 export type SwitcherSelection = 'full' | 'grid' | 'admin';
 
 const GAP_CLASS_RIGHT = 'mr-1.5 sm:mr-2';
-const GAP_CLASS_LEFT  = 'ml-0.5 sm:ml-1';
 const GRID_MODE_SWITCH_DURATION_MS = 360;
 const GRID_MODE_SWITCH_FEEDBACK_MS = GRID_MODE_SWITCH_DURATION_MS + 20;
 const GRID_MODE_CAPTURE_BUFFER_PX = 96;
@@ -182,14 +180,12 @@ export default function AppViewSwitcher({
   currentSelection,
   className,
   animate = true,
-  accessoryAfter,
   isAdminMenuOpen,
   setIsAdminMenuOpen,
 }: {
   currentSelection?: SwitcherSelection
   className?: string
   animate?: boolean
-  accessoryAfter?: ReactNode
   isAdminMenuOpen: boolean
   setIsAdminMenuOpen: (isOpen: boolean) => void
 }) {
@@ -209,7 +205,6 @@ export default function AppViewSwitcher({
     setIsCommandKOpen,
     isWideGrid,
     setIsWideGrid,
-    setShouldLoadAdminData,
     isUserSignedIn,
     userEmail,
   } = useAppState();
@@ -232,8 +227,9 @@ export default function AppViewSwitcher({
   } = sortConfig;
 
   const showSortControl =
-    NAV_SORT_CONTROL !== 'none' &&
-    doesPathOfferSort && (NAV_SORT_CONTROL === 'menu' || !isShuffle);
+    NAV_SORT_CONTROL !== 'none' && doesPathOfferSort;
+  const showShuffleRefresh = isShuffle && isShuffleRefreshPath(pathname);
+  const showContextControl = showSortControl || showShuffleRefresh;
 
   const sortPreferenceSaveRef = useRef<Promise<void>>(Promise.resolve());
   const lastQueuedSortPreferenceRef = useRef<string | undefined>(undefined);
@@ -271,6 +267,34 @@ export default function AppViewSwitcher({
   const refHrefGrid = useRef<HTMLAnchorElement>(null);
 
   const [isSearchOpening, setIsSearchOpening] = useState(false);
+  const [isShuffleRefreshing, setIsShuffleRefreshing] = useState(false);
+  const shuffleRefreshingRef = useRef(false);
+  const shuffleResetTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const reset = () => {
+      shuffleRefreshingRef.current = false;
+      setIsShuffleRefreshing(false);
+      clearTimeout(shuffleResetTimerRef.current);
+    };
+    reset();
+    window.addEventListener('pageshow', reset);
+    return () => {
+      clearTimeout(shuffleResetTimerRef.current);
+      window.removeEventListener('pageshow', reset);
+    };
+  }, [pathname]);
+  const refreshShuffle = () => {
+    if (shuffleRefreshingRef.current) { return; }
+    shuffleRefreshingRef.current = true;
+    flushSync(() => setIsShuffleRefreshing(true));
+    try { refreshShuffleFromUser(); } finally {
+      // Keep a failed/cancelled document request retryable, including BFCache.
+      shuffleResetTimerRef.current = setTimeout(() => {
+        shuffleRefreshingRef.current = false;
+        setIsShuffleRefreshing(false);
+      }, 5_000);
+    }
+  };
   const [isGridModeSwitching, setIsGridModeSwitching] = useState(false);
   const gridModeSwitchTimeoutRef =
     useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -392,6 +416,8 @@ export default function AppViewSwitcher({
       <Switcher
         className={clsx(
           GAP_CLASS_RIGHT,
+          'site-header-controls site-header-glass',
+          showContextControl && 'site-header-controls-expanded',
           // Apply offset due to outline strategy
           'relative left-px',
         )}
@@ -427,6 +453,73 @@ export default function AppViewSwitcher({
             keyCommand: KEY_COMMANDS.search[1],
           }}}
         />
+        <motion.div
+          className="site-header-sort shrink-0 overflow-hidden"
+          inert={!showContextControl}
+          aria-hidden={!showContextControl}
+          initial={animate ? { opacity: 0, width: '0' } : false}
+          animate={{ opacity: 1, width: showContextControl ? 'auto' : '0' }}
+          transition={{ duration: 0.2, ease: 'easeInOut' }}
+        >
+          <div className="contents">
+            {showShuffleRefresh ? <SwitcherItem
+              ariaLabel="Refresh shuffle" title="Refresh shuffle"
+              className="group max-sm:w-7!"
+              disabled={isShuffleRefreshing} ariaBusy={isShuffleRefreshing}
+              icon={<RotateCw size={17} aria-hidden="true" className={clsx(
+                'transition-transform duration-300 motion-reduce:transition-none',
+                isShuffleRefreshing ? 'motion-safe:animate-spin' : 'motion-safe:group-hover:rotate-45',
+              )} />}
+              onClick={refreshShuffle} width="narrow" /> : NAV_SORT_CONTROL === 'menu'
+              ? <SwitcherItem
+                className={clsx(
+                  'max-sm:w-7!',
+                  !isSortedByDefault && '*:text-main!',
+                )}
+                icon={<SortMenu
+                  {...sortConfig}
+                  isOpen={isSortMenuOpen}
+                  setIsOpen={isOpen => {
+                    setIsSortMenuOpen(isOpen);
+                    if (isOpen) { setIsAdminMenuOpen(false); }
+                  }}
+                />}
+                tooltip={{
+                  ...!isSortMenuOpen && SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
+                    content: appText.sort.sort,
+                  },
+                }}
+                width="narrow"
+                noPadding
+              />
+              : <SwitcherItem
+                className={clsx(
+                  'max-sm:w-7!',
+                  '*:w-full *:h-full *:flex *:items-center *:justify-center',
+                  !isSortedByDefault && '*:text-main!',
+                )}
+                onClick={() => {
+                  if (!isSortPending) {
+                    announceMediaNavigationStart();
+                    startSortTransition(() => selectOrderedSortAction(pathSortToggle));
+                  }
+                }}
+                ariaLabel={isAscending
+                  ? appText.sort.viewNewest
+                  : appText.sort.viewOldest}
+                icon={isSortPending ? <Spinner /> : <IconSort
+                  sort={isAscending ? 'asc' : 'desc'}
+                  className="translate-x-[0.5px] translate-y-px"
+                />}
+                tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
+                  content: isAscending
+                    ? appText.sort.viewNewest
+                    : appText.sort.viewOldest,
+                }}}
+                width="narrow"
+              />}
+          </div>
+        </motion.div>
         <AnimatePresence initial={false}>
           {canEdit &&
             <motion.div
@@ -442,7 +535,6 @@ export default function AppViewSwitcher({
                   isOpen={isAdminMenuOpen}
                   setIsOpen={isOpen => {
                     setIsAdminMenuOpen(isOpen);
-                    if (isOpen) { setShouldLoadAdminData?.(true); }
                     if (isOpen) { setIsSortMenuOpen(false); }
                   }}
                 />}
@@ -456,73 +548,6 @@ export default function AppViewSwitcher({
               />
             </motion.div>}
         </AnimatePresence>
-      </Switcher>
-      {isShuffle && isShuffleRefreshPath(pathname) && <Switcher className={GAP_CLASS_LEFT} type="borderless">
-        <SwitcherItem ariaLabel="Refresh shuffle" title="Refresh shuffle" className="max-sm:w-7!"
-          icon={<RotateCw size={17} aria-hidden="true" />}
-          onClick={refreshShuffleFromUser} width="narrow" />
-      </Switcher>}
-      <motion.div
-        inert={!showSortControl}
-        aria-hidden={!showSortControl}
-        initial={animate ? { opacity: 0, width: '0' } : false}
-        animate={{ opacity: 1, width: showSortControl ? 'auto' : '0' }}
-        transition={{ duration: 0.2, ease: 'easeInOut' }}
-      >
-        <Switcher
-          className={clsx('max-sm:hidden', GAP_CLASS_LEFT)}
-          type="borderless"
-        >
-          {NAV_SORT_CONTROL === 'menu'
-            ? <SwitcherItem
-              className={clsx(
-                !isSortedByDefault && '*:bg-medium *:text-main!',
-              )}
-              icon={<SortMenu
-                {...sortConfig}
-                isOpen={isSortMenuOpen}
-                setIsOpen={isOpen => {
-                  setIsSortMenuOpen(isOpen);
-                  if (isOpen) { setIsAdminMenuOpen(false); }
-                }}
-              />}
-              tooltip={{
-                ...!isSortMenuOpen && SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
-                  content: appText.sort.sort,
-                },
-              }}
-              width="narrow"
-              noPadding
-            />
-            : <SwitcherItem
-              className={clsx(
-                '*:w-full *:h-full *:flex *:items-center *:justify-center',
-                !isSortedByDefault && '*:bg-medium *:text-main!',
-              )}
-              onClick={() => {
-                if (!isSortPending) {
-                  announceMediaNavigationStart();
-                  startSortTransition(() => selectOrderedSortAction(pathSortToggle));
-                }
-              }}
-              ariaLabel={isAscending
-                ? appText.sort.viewNewest
-                : appText.sort.viewOldest}
-              icon={isSortPending ? <Spinner /> : <IconSort
-                sort={isAscending ? 'asc' : 'desc'}
-                className="translate-x-[0.5px] translate-y-px"
-              />}
-              tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
-                content: isAscending
-                  ? appText.sort.viewNewest
-                  : appText.sort.viewOldest,
-              }}}
-              width="narrow"
-            />}
-        </Switcher>
-      </motion.div>
-      <Switcher type="borderless" className="ml-1 sm:ml-1.5 gap-1">
-        {accessoryAfter}
       </Switcher>
     </div>
   );

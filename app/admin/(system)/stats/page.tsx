@@ -5,6 +5,7 @@ import { getLatestBackendStatusSnapshot } from '@/admin/stats/backend-status-sto
 export default async function AdminStatsPage() {
   const initialStatus = await getLatestBackendStatusSnapshot();
   return <AdminInfoPage>
+    <h1 className="mb-5 text-xl font-medium">Stats</h1>
     <BackendStats initialStatus={initialStatus} />
   </AdminInfoPage>;
 }

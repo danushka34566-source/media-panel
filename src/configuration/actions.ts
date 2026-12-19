@@ -11,8 +11,8 @@ export async function saveConfigurationAction(revision: number, updates: Record<
   return runAuthenticatedAdminServerAction(async () => {
     try {
       const saved = await panelConfiguration.save(revision, updates, clearSecrets, complete);
-      revalidatePath('/admin/configuration');
-      revalidatePath('/admin/configuration/setup');
+      revalidatePath('/admin/settings');
+      revalidatePath('/admin/settings/setup');
       return { configuration: await configurationView(saved) };
     } catch (error) {
       // Validation errors are safe; don't forward database/driver details.

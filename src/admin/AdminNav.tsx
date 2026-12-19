@@ -19,12 +19,10 @@ import {
 
   PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
-  PATH_ADMIN_USERS,
 } from '@/app/path';
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
-import { AUTH_USERS_CACHE_TAG, getUsersCount } from '@/auth/users';
 import { getUnregisteredStorageUploadsCountCached } from './processing/server';
 import { unstable_cache } from 'next/cache';
 
@@ -33,12 +31,6 @@ const getAlbumsCountCached = unstable_cache(
     .catch(() => undefined),
   ['admin-nav-albums-count'],
   { revalidate: 60 },
-);
-
-const getUsersCountCached = unstable_cache(
-  () => getUsersCount().catch(() => undefined),
-  ['admin-nav-users-count'],
-  { revalidate: 60, tags: [AUTH_USERS_CACHE_TAG] },
 );
 
 const getAdminNavDataCached = unstable_cache(async () => {
@@ -51,7 +43,6 @@ const getAdminNavDataCached = unstable_cache(async () => {
     countContentTypes,
     countTags,
 
-    countUsers,
     countRegistering,
     countVideoProcessing,
     mostRecentMediaUpdateTime,
@@ -71,7 +62,6 @@ const getAdminNavDataCached = unstable_cache(async () => {
     getUniqueTagsCached().then(tags => tags.length)
       .catch(() => undefined),
 
-    getUsersCountCached(),
     getUnregisteredStorageUploadsCountCached().catch(() => undefined),
     countMediaProcessingCached().catch(() => undefined),
     getMediaMostRecentUpdateCached().catch(() => undefined),
@@ -86,7 +76,6 @@ const getAdminNavDataCached = unstable_cache(async () => {
     countContentTypes,
     countTags,
 
-    countUsers,
     countRegistering,
     countVideoProcessing,
     mostRecentMediaUpdateTime,
@@ -103,7 +92,6 @@ export default async function AdminNav() {
     countContentTypes,
     countTags,
 
-    countUsers,
     countRegistering,
     countVideoProcessing,
     mostRecentMediaUpdateTime,
@@ -112,7 +100,6 @@ export default async function AdminNav() {
     getAppText(),
   ]);
 
-  const includeInsights = countMedia !== 0;
 
   // Media
   const items = [{
@@ -167,17 +154,12 @@ export default async function AdminNav() {
 
 
 
-  items.push({
-    label: 'Users',
-    href: PATH_ADMIN_USERS,
-    count: countUsers,
-  });
+
 
   return (
     <AdminNavClient {...{
       items,
       mostRecentMediaUpdateTime,
-      includeInsights,
     }} />
   );
 }

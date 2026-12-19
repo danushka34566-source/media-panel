@@ -60,11 +60,15 @@ module.exports = async (phase: string) => {
       }),
     },
     async redirects() {
-      return ['grid', 'full'].map(view => ({
+      return [{
+        source: '/admin/configuration/:path*',
+        destination: '/admin/settings/:path*',
+        permanent: true,
+      }, ...['grid', 'full'].map(view => ({
         source: `/${view}/shuffle/:order(ascending|descending)`,
         destination: `/${view}/shuffle`,
         permanent: true,
-      }));
+      }))];
     },
     async rewrites() {
       // Reuse the existing sorted-feed handlers for the single Shuffle mode.

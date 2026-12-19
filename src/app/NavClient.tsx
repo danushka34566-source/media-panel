@@ -22,7 +22,6 @@ import {
 } from '@/app/path';
 import {
   GRID_HOMEPAGE_ENABLED,
-  NAV_CAPTION,
 } from './config';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import useStickyNav from './useStickyNav';
@@ -44,20 +43,13 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { getHeaderBackSnapshot, goBack, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
 import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
-const NAV_HEIGHT_CLASS = NAV_CAPTION
-  ? 'min-h-[4rem] sm:min-h-[5rem]'
-  : 'min-h-[4rem]';
 const BACK_TAP_MOVE_TOLERANCE_PX = 8;
 
 export default function NavClient({
-  navTitle,
-  navCaption,
   accessDashboard,
   animate,
   user,
 }: {
-  navTitle: string
-  navCaption?: string
   accessDashboard?: string
   animate: boolean
   user?: {
@@ -101,14 +93,6 @@ export default function NavClient({
     classNameStickyNav,
     isNavVisible,
   } = useStickyNav(ref, !isPathAdmin(pathname));
-
-  const renderLink = (
-    text: string,
-    linkOrAction: string | (() => void),
-  ) =>
-    typeof linkOrAction === 'string'
-      ? <Link href={linkOrAction}>{text}</Link>
-      : <button onClick={linkOrAction} type="button">{text}</button>;
 
   const hasHydratedUser = Boolean(
     userEmail || userEmailEager || userName || userProfileImageUrl,
@@ -204,7 +188,7 @@ export default function NavClient({
       <button
         type="button"
         className={clsx(
-          'site-header-avatar relative flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
+          'site-header-avatar site-header-glass relative flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-1.5 pr-0',
           'border-0 py-0 text-main hover:text-main shadow-none',
           'transition-colors duration-150',
           isAvatarMenuOpen && avatarReady ? 'bg-dim' : 'bg-transparent',
@@ -213,6 +197,17 @@ export default function NavClient({
         data-avatar-ready={avatarReady}
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
+        <span
+          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim md:text-medium-dark"
+        >
+          <span
+            className="site-header-avatar-directions flex flex-col"
+            data-open={isAvatarMenuOpen}
+          >
+            <IoChevronDown aria-hidden="true" size={13} className="shrink-0" />
+            <IoChevronUp aria-hidden="true" size={13} className="shrink-0" />
+          </span>
+        </span>
         <span
           className="site-header-avatar-slot flex size-7 shrink-0 items-center justify-center"
         >
@@ -231,25 +226,14 @@ export default function NavClient({
             : showAvatarIcon && <FiUser aria-hidden="true" size={17} strokeWidth={1.6}
               className="site-header-avatar-icon text-dim md:text-medium-dark" />}
         </span>
-        <span
-          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim md:text-medium-dark"
-        >
-          <span
-            className="site-header-avatar-directions flex flex-col"
-            data-open={isAvatarMenuOpen}
-          >
-            <IoChevronDown aria-hidden="true" size={13} className="shrink-0" />
-            <IoChevronUp aria-hidden="true" size={13} className="shrink-0" />
-          </span>
-        </span>
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content
-        align="start"
+        align="end"
         sideOffset={10}
         className={clsx(
-          'z-50 min-w-56 overflow-hidden rounded-xl border border-medium bg-main p-1.5',
+          'site-header-menu z-50 min-w-56 overflow-hidden rounded-xl border border-medium p-1.5',
           'shadow-sm shadow-black/10 dark:shadow-black/25',
           'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
@@ -365,7 +349,7 @@ export default function NavClient({
       if (backPress.current?.id === event.pointerId) { backPress.current = undefined; }
     },
     'aria-label': 'Go back', title: 'Go back', tabIndex: showBack ? undefined : -1,
-    className: 'mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim',
+    className: 'site-header-glass mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim',
   };
 
   return (
@@ -380,9 +364,9 @@ export default function NavClient({
             ref={ref}
             data-site-header
             className={clsx(
-              'w-full flex items-center bg-main',
-              NAV_HEIGHT_CLASS,
-              // Enlarge nav to ensure it fully masks underlying content
+              'w-full flex items-center bg-transparent',
+              'min-h-[4rem]',
+              // Retain the existing header alignment with a transparent surface.
               'md:-mx-1 md:w-[calc(100%+8px)] md:px-1',
               classNameStickyNav,
             )}>
@@ -412,27 +396,14 @@ export default function NavClient({
               currentSelection={switcherSelectionForPath()}
               className="translate-x-[-1px]"
               animate={hasLoadedWithAnimations && isNavVisible}
-              accessoryAfter={avatarDropdown}
               isAdminMenuOpen={isAdminMenuOpen}
               setIsAdminMenuOpen={isOpen => {
                 setIsAdminMenuOpen(isOpen);
                 if (isOpen) { setIsAvatarMenuOpen(false); }
               }}
             />
-            <div className={clsx(
-              'grow text-right min-w-0 pl-3 sm:pl-4',
-              'translate-y-[-1px]',
-            )}>
-              <div className="truncate overflow-hidden select-none">
-                {renderLink(navTitle, PATH_ROOT)}
-              </div>
-              {navCaption &&
-                  <div className={clsx(
-                    'hidden sm:block truncate overflow-hidden',
-                    'leading-tight text-dim md:text-medium-dark',
-                  )}>
-                    {navCaption}
-                  </div>}
+            <div className="site-header-account ml-auto shrink-0 pl-3 sm:pl-4">
+              {avatarDropdown}
             </div>
           </nav>
         </div>}</div>

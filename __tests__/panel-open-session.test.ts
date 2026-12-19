@@ -18,7 +18,7 @@ jest.mock('../src/access/request', () => ({ accessRequest: jest.fn() }));
 jest.mock('../src/access/config', () => ({
   getPanelOrigin: () => 'https://panel.example', ACCESS_LINK_PATH: '/api/v1/web/start?action=link',
   accessStateCookie: () => '__Host-nileframe-access-state',
-  getPanelHandoffDestination: (section: string) => section === 'users' ? '/admin/users' : section === 'integrations' ? '/admin/configuration/access' : '/',
+  getPanelHandoffDestination: (section: string) => section === 'users' ? '/admin/users' : section === 'integrations' ? '/admin/settings/access' : '/',
 }));
 
 const config = { panel: 'https://panel.example', dashboard: 'https://dashboard.example', installationId: 'fixture', credential: 'fixture-secret' };

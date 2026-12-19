@@ -11,7 +11,7 @@ export default async function AdminAppConfiguration({ simplifiedView }: { simpli
   if (simplifiedView) return <div className="space-y-3 text-center">
     <h2 className="text-xl font-semibold tracking-tight">Finish configuring your panel</h2>
     <p className="text-sm text-muted-foreground">Connect storage and review the panel settings with your verified owner account.</p>
-    <Button render={<Link href="/admin/configuration" />} nativeButton={false}>Continue configuration</Button>
+    <Button render={<Link href="/admin/settings" />} nativeButton={false}>Open settings</Button>
   </div>;
   return <AdminAppConfigurationServer />;
 }

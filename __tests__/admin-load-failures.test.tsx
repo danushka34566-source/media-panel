@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import AdminMediaPage from '../app/admin/media/page';
-import AdminPhotosPage from '../app/admin/photos/page';
-import AdminProcessingPage from '../app/admin/processing/page';
+import AdminMediaPage from '../app/admin/(media)/media/page';
+import AdminPhotosPage from '../app/admin/(media)/photos/page';
+import AdminProcessingPage from '../app/admin/(media)/processing/page';
 import AdminAppConfigurationServer from '../src/admin/config/AdminAppConfigurationServer';
 import {
   getMedia,

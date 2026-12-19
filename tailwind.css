@@ -686,6 +686,43 @@ body:has(.auth-entry-page) [data-site-layout] {
   to { transform: scale(1); }
 }
 
+.site-header-glass,
+.site-header-menu {
+  background-color: color-mix(in oklab, var(--background) 92%, transparent);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .site-header-glass,
+  .site-header-menu {
+    background-color: color-mix(in oklab, var(--background) 72%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+}
+
+.site-header-controls :is(button, a):is(:hover, :active, [data-state="open"]),
+.site-header-menu [role="menuitem"][data-highlighted],
+.site-header-glass:is(button, a):is(:hover, :active, [data-state="open"]) {
+  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+/* Keep the shared sort/refresh slot and account menu reachable on narrow phones. */
+@media (width < 640px) {
+  .site-header-controls-expanded > :not(.site-header-sort),
+  .site-header-controls-expanded > :not(.site-header-sort) > :is(button, a, div) {
+    width: 32px !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .site-header-glass,
+  .site-header-menu {
+    background-color: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 .site-header-back {
   display: grid;
   flex: none;

@@ -9,7 +9,7 @@ import { isVerifiedSession } from '@/auth/session';
 import { notFound, redirect } from 'next/navigation';
 import AccessToggles from './AccessToggles';
 
-const page = '/admin/configuration/access';
+const page = '/admin/settings/access';
 
 async function administrator() {
   const session = await auth();

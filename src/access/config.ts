@@ -46,7 +46,7 @@ export const ACCESS_LINK_PATH = '/api/v1/web/start?action=link';
 export const ACCESS_DIRECTORY_PATH = '/?view=panels';
 export const PANEL_HANDOFF_DESTINATIONS = {
   users: '/admin/users',
-  integrations: '/admin/configuration/access',
+  integrations: '/admin/settings/access',
 } as const;
 
 export function getPanelHandoffDestination(section: unknown) {

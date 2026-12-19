@@ -19,7 +19,7 @@ import {
 import {
   PATH_ADMIN_BASELINE,
   PATH_ADMIN_COMPONENTS,
-  PATH_ADMIN_CONFIGURATION,
+  PATH_ADMIN_SETTINGS,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_STATS,
   PATH_ADMIN_MEDIA,
@@ -1113,7 +1113,7 @@ function CommandKContents({
     if (canManageConfiguration) { adminSection.items.push({
       label: appText.admin.appConfig,
       annotation: <IconLock narrow />,
-      path: PATH_ADMIN_CONFIGURATION,
+      path: PATH_ADMIN_SETTINGS,
     }); }
     if (areAdminDebugToolsEnabled) {
       adminSection.items.push({

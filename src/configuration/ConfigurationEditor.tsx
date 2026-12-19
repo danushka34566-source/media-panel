@@ -55,7 +55,7 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
         if (result.error) { setError(result.error); return; }
         if (result.configuration) {
           setSaved(result.configuration); setDraft(result.configuration.values); setClearSecrets([]);
-          setMessage(complete ? 'Configuration complete. Rebuild and redeploy to apply any pending build settings.'
+          setMessage(complete ? 'Settings saved. Rebuild and redeploy to apply any pending build settings.'
             : result.configuration.pendingBuild.length ? 'Settings saved. Build-dependent changes remain pending.' : 'Settings saved. Runtime changes are active.');
           if (next !== undefined) setSection(next);
           onSaved?.(result.configuration);
@@ -79,7 +79,7 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
       </details>
     </aside>}</>}
     <div className={embedded ? 'min-w-0' : 'grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)]'}>
-      {!embedded && <nav aria-label="Configuration sections" className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible pb-1">
+      {!embedded && <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible pb-1">
         {sections.map(([key, name], index) => <button key={key} type="button" disabled={pending}
           aria-current={section === index ? 'step' : undefined} onClick={() => { setSection(index); setError(''); }}
           className={`shrink-0 rounded-lg px-3 py-2 text-left text-sm transition-colors ${section === index ? 'bg-foreground text-background font-medium' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
@@ -131,14 +131,14 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
           {connections && <dl aria-live="polite" className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">{Object.entries(connections).map(([name, status]) =>
             <div key={name} className="rounded-lg border border-border p-3 space-y-1"><dt className="font-medium">{name}</dt><dd className="text-muted-foreground">{status}</dd></div>)}</dl>}
         </div>}
-        {error.includes('another session') && <Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload configuration</Button>}
+        {error.includes('another session') && <Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload settings</Button>}
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           {wizard && section > 0 ? <Button type="button" variant="ghost" disabled={pending} onClick={() => setSection(section - 1)}><ArrowLeft />Back</Button>
             : <span className="text-xs text-muted-foreground">{dirty ? 'Unsaved changes' : 'All changes saved'}</span>}
           <Button type="submit" disabled={pending || !wizard && !dirty}>{pending && <LoaderCircle className="animate-spin" />}
-            {wizard ? section === sections.length - 1 ? 'Finish configuration' : 'Save & continue' : 'Save changes'}{wizard && !pending && <ArrowRight />}</Button>
+            {wizard ? section === sections.length - 1 ? 'Finish setup' : 'Save & continue' : 'Save changes'}{wizard && !pending && <ArrowRight />}</Button>
         </footer>
-        {wizard && saved.completed && <Button variant="outline" render={<Link href="/admin/configuration" />} nativeButton={false}>Open configuration</Button>}
+        {wizard && saved.completed && <Button variant="outline" render={<Link href="/admin/settings" />} nativeButton={false}>Open settings</Button>}
       </form>
     </div>
   </section>;

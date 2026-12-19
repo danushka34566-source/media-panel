@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
+import { PATH_ADMIN_SETTINGS } from '@/app/path';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { parseProcessingSettings } from './settings-schema';
 import { ensureProcessingSettingsTable, saveProcessingSettings } from './settings';
@@ -65,7 +65,7 @@ export const saveProcessingSettingsAction = async (
             : undefined,
         }, execute);
       });
-      revalidatePath(PATH_ADMIN_CONFIGURATION);
+      revalidatePath(PATH_ADMIN_SETTINGS);
       return { saved: true };
     } catch (error) {
       return {

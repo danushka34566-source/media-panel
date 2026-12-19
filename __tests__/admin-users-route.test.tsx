@@ -1,4 +1,4 @@
-import AdminUsersPage from '../app/admin/users/page';
+import AdminUsersPage from '../app/admin/(system)/users/page';
 import { findUserById, getUsersPage } from '@/auth/users';
 
 jest.mock('../src/auth/server', () => ({

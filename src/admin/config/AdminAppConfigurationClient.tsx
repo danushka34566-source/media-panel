@@ -28,7 +28,7 @@ import clsx from 'clsx/lite';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  PATH_ADMIN_CONFIGURATION,
+  PATH_ADMIN_SETTINGS,
   PATH_FEED_JSON,
   PATH_RSS_XML,
 } from '@/app/path';
@@ -110,10 +110,6 @@ export default function AdminAppConfigurationClient({
   isMetaTitleConfigured,
   metaDescription,
   isMetaDescriptionConfigured,
-  navTitle,
-  hasNavTitle,
-  navCaption,
-  hasNavCaption,
   pageAbout,
   hasPageAbout,
   // Performance
@@ -320,7 +316,7 @@ export default function AdminAppConfigurationClient({
       {error && <div className="basis-full flex flex-col items-start gap-1">
         <p role="alert" id={`toggle-error-${error.key}`} className="text-xs text-destructive">{error.message}</p>
         {error.message.includes('another session') && <Button type="button" size="sm" variant="outline"
-          onClick={() => window.location.reload()}>Reload configuration</Button>}
+          onClick={() => window.location.reload()}>Reload settings</Button>}
       </div>}
     </div>;
   };
@@ -465,7 +461,7 @@ export default function AdminAppConfigurationClient({
                   : 'SSL disabled for Neon (manual override).'}
             </div>
             <div className="mt-3">
-              <AdminLink href={`${PATH_ADMIN_CONFIGURATION}/storage-cleanup`}>
+              <AdminLink href={`${PATH_ADMIN_SETTINGS}/storage-cleanup`}>
                 Audit and clean storage objects
               </AdminLink>
             </div>
@@ -621,24 +617,6 @@ export default function AdminAppConfigurationClient({
               {renderContent(metaDescription)}
               The description shown in search results.
               {renderEnvVars(['NEXT_PUBLIC_META_DESCRIPTION'])}
-            </ChecklistRow>
-            <ChecklistRow
-              title="Nav title"
-              status={hasNavTitle}
-              optional
-            >
-              {renderContent(navTitle)}
-              Replaces the domain in the navigation.
-              {renderEnvVars(['NEXT_PUBLIC_NAV_TITLE'])}
-            </ChecklistRow>
-            <ChecklistRow
-              title="Nav caption"
-              status={hasNavCaption}
-              optional
-            >
-              {hasNavCaption && renderContent(navCaption)}
-              Appears under the navigation title.
-              {renderEnvVars(['NEXT_PUBLIC_NAV_CAPTION'])}
             </ChecklistRow>
             <ChecklistRow
               title="Page about"
@@ -993,8 +971,8 @@ export default function AdminAppConfigurationClient({
                 const result = await saveConfigurationAction(configuration.revision, {}, [], true);
                 if (result.error) setCompletionError(result.error);
                 else if (result.configuration) setUpdatedConfiguration(result.configuration);
-              } catch { setCompletionError('Could not finish configuration. Try again.'); }
-            })}>{isFinishing ? 'Saving…' : 'Finish configuration'}</Button>
+              } catch { setCompletionError('Could not finish setup. Try again.'); }
+            })}>{isFinishing ? 'Saving…' : 'Finish setup'}</Button>
         </div>}
       </div>
       <ConfigurationSettingsDialog open={dialogOpen} title={dialog?.title ?? 'Settings'}

@@ -14,6 +14,13 @@ beforeEach(async () => {
   store = createStore(execute, {});
 });
 afterAll(async () => { await db.close(); });
+it('excludes retired header settings and preserves the site description alias', () => {
+  const values = seedValues({ NEXT_PUBLIC_NAV_TITLE: 'Retired title',
+    NEXT_PUBLIC_NAV_CAPTION: 'Retired caption', NEXT_PUBLIC_SITE_DESCRIPTION: 'Library description' });
+  expect(values).not.toHaveProperty('NEXT_PUBLIC_NAV_TITLE');
+  expect(values).not.toHaveProperty('NEXT_PUBLIC_NAV_CAPTION');
+  expect(values.NEXT_PUBLIC_META_DESCRIPTION).toBe('Library description');
+});
 it('bootstraps once without requiring an auth secret and protects the table', async () => {
   const first = await store.read();
   expect(first.settings.AUTH_SECRET.length).toBeGreaterThanOrEqual(64);

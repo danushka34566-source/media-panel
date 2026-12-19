@@ -25,7 +25,7 @@ jest.mock('@/auth/server', () => ({ runAuthenticatedAdminServerAction: (fn: () =
 } }));
 jest.mock('@/app/config', () => ({}));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
-jest.mock('@/app/path', () => ({ PATH_ADMIN_CONFIGURATION: '/admin/configuration' }));
+jest.mock('@/app/path', () => ({ PATH_ADMIN_SETTINGS: '/admin/settings' }));
 const form = (overrides: Record<string, unknown> = {}) => {
   const data = new FormData();
   Object.entries({ ...PROCESSING_SETTINGS_DEFAULTS, ...overrides }).forEach(([key, value]) => {

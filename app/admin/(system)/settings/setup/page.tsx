@@ -6,5 +6,5 @@ import { hasCapability } from '@/auth/permissions';
 export default async function ConfigurationSetupPage() {
   const session = await auth();
   if (!isVerifiedSession(session) || !hasCapability(session.user.role, 'manage-configuration')) notFound();
-  redirect('/admin/configuration');
+  redirect('/admin/settings');
 }

@@ -140,8 +140,8 @@ export const TEXT = {
 
     selectMedia: 'Select Media ...',
     selectMediaExit: 'Stop Selecting',
-    appInsights: 'App Insights',
-    appConfig: 'App Configuration',
+    appInsights: 'Insights',
+    appConfig: 'Settings',
     edit: 'Edit',
     quickEdit: 'Quick Edit',
     favorite: 'Favorite',

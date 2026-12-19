@@ -33,7 +33,7 @@ import EnvVar from '@/components/EnvVar';
 import { IoSyncCircle } from 'react-icons/io5';
 import clsx from 'clsx/lite';
 import {
-  PATH_ADMIN_CONFIGURATION,
+  PATH_ADMIN_SETTINGS,
   PATH_ADMIN_MEDIA_UPDATES,
 } from '@/app/path';
 import { LiaBroomSolid } from 'react-icons/lia';
@@ -411,7 +411,7 @@ export default function AdminAppInsightsClient({
                 optimization options in the
                 {' '}
                 <AdminLink
-                  href={`${PATH_ADMIN_CONFIGURATION}#performance`}
+                  href={`${PATH_ADMIN_SETTINGS}#performance`}
                 >
                   Performance settings
                 </AdminLink>

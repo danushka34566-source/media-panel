@@ -1,75 +1,76 @@
 'use client';
 
 import {
-  PATH_ADMIN_CONFIGURATION,
+  PATH_ADMIN_SETTINGS,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_STATS,
+  PATH_ADMIN_USERS,
+  checkPathPrefix,
 } from '@/app/path';
-import ResponsiveText from '@/components/primitives/ResponsiveText';
 import clsx from 'clsx/lite';
-import ClearCacheButton from '@/admin/ClearCacheButton';
 import { usePathname } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import InsightsIndicatorDot from './insights/InsightsIndicatorDot';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
+import { Activity, ChartNoAxesCombined, Settings2, UsersRound } from 'lucide-react';
 
 const ADMIN_INFO_PAGES = [{
-  title: 'App Insights',
-  titleShort: 'Insights',
+  title: 'Insights',
   path: PATH_ADMIN_INSIGHTS,
+  icon: ChartNoAxesCombined,
 }, {
   title: 'Stats',
-  titleShort: 'Stats',
   path: PATH_ADMIN_STATS,
+  icon: Activity,
 }, {
-  title: 'Configuration',
-  titleShort: 'Config',
-  path: PATH_ADMIN_CONFIGURATION,
+  title: 'Users',
+  path: PATH_ADMIN_USERS,
+  icon: UsersRound,
+}, {
+  title: 'Settings',
+  path: PATH_ADMIN_SETTINGS,
+  icon: Settings2,
 }];
 
-export default function AdminInfoNav({
-  includeInsights,
-}: {
-  includeInsights: boolean
-}) {
+export default function AdminInfoNav() {
   const pathname = usePathname();
-  const { canManageConfiguration, insightsIndicatorStatus } = useAppState();
+  const { canManageConfiguration, canManageUsers, insightsIndicatorStatus } = useAppState();
 
   const pages = ADMIN_INFO_PAGES.filter(({ path }) =>
-    (path !== PATH_ADMIN_INSIGHTS || includeInsights) &&
-    (path !== PATH_ADMIN_CONFIGURATION || canManageConfiguration));
+    (path !== PATH_ADMIN_SETTINGS || canManageConfiguration) &&
+    (path !== PATH_ADMIN_USERS || canManageUsers));
 
   const hasMultiplePages = pages.length > 1;
 
   return (
-    <div className="flex min-w-0 items-center gap-4 min-h-9">
+    <nav aria-label="Administration" className="flex min-w-0 items-center gap-3 min-h-10 border-b border-gray-400/25 pb-3 dark:border-gray-800">
       <MaskedScroll
         className="grow min-w-0 -mx-1"
         direction="horizontal"
       >
         <div className={clsx(
-          'flex min-w-max items-center gap-1.5 px-1 md:gap-3',
+                'flex min-w-max items-center gap-1 px-1',
         )}>
           {pages
-            .map(({ title, titleShort, path }) =>
+            .map(({ title, path, icon: Icon }) =>
               <LinkWithLoaderBackground
                 key={path}
                 href={path}
                 className={clsx(
-                  'relative inline-flex shrink-0 whitespace-nowrap',
+                  'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs transition-colors sm:px-2.5 sm:text-sm',
                   hasMultiplePages
-                    ? pathname === path
-                      ? 'font-medium'
-                      : 'text-dim'
+                    ? checkPathPrefix(pathname, path)
+                      ? 'bg-dim text-main font-medium'
+                      : 'text-dim hover:bg-extra-dim'
                     : undefined,
                   'hover:text-main active:text-dim',
                 )}
+                aria-current={checkPathPrefix(pathname, path) ? 'page' : undefined}
               >
-                <ResponsiveText shortText={titleShort}>
-                  {title}
-                </ResponsiveText>
-                {title === 'App Insights' && insightsIndicatorStatus &&
+                <Icon size={15} aria-hidden="true" className="max-sm:hidden" />
+                <span>{title}</span>
+                {path === PATH_ADMIN_INSIGHTS && insightsIndicatorStatus &&
                   <InsightsIndicatorDot
                     size="small"
                     top={4}
@@ -78,7 +79,6 @@ export default function AdminInfoNav({
               </LinkWithLoaderBackground>)}
         </div>
       </MaskedScroll>
-      <ClearCacheButton />
-    </div>
+    </nav>
   );
 }

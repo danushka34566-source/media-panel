@@ -123,7 +123,7 @@ local requirements before publishing an installation.
 The only required panel environment value is `DATABASE_URL`. The first build
 imports existing application environment settings into protected PostgreSQL
 configuration, retains the current authentication secret, or creates one securely.
-After owner verification, `/admin/configuration/setup` opens the existing
+After owner verification, `/admin/settings/setup` opens the existing
 **Admin → Configuration** checklist. Simple switches save directly in the row;
 use Edit or Manage for settings with fields or multiple options.
 
@@ -230,7 +230,7 @@ authoritative evidence.
 | --- | --- |
 | Public library | `/`, `/full`, `/grid`, `/recents`, `/favorites`, `/search`, and entity pages such as `/album/...`, `/tag/...`, `/studio/...`, `/performer/...`, `/year/...`, `/lens/...`, `/shot-on/...`, `/recipe/...`, `/film/...`, and `/focal/...`. |
 | Public media | `/<photoId>` and entity-scoped media detail routes. |
-| Admin | `/admin/media`, `/admin/uploads`, `/admin/processing`, `/admin/insights`, `/admin/stats`, `/admin/configuration`, and entity management pages. |
+| Admin | `/admin/media`, `/admin/uploads`, `/admin/processing`, `/admin/insights`, `/admin/stats`, `/admin/settings`, and entity management pages. |
 | Auth/setup | `/setup`, `/sign-in`, `/sign-up`, `/profile`, password reset, and verification routes. |
 | Panel APIs | Authenticated media, upload, processing, deletion-status, full-video, subtitle, storage, revalidation, and deployment-config endpoints. |
 | Worker | `/health`, `/status`, `/logs`, registration/recovery endpoints, and the scheduled scan. |
