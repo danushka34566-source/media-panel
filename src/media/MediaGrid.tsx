@@ -815,10 +815,6 @@ const MediaGridContent = memo(function MediaGridContent({
       'xl:[--media-grid-columns:4] 2xl:[--media-grid-columns:5]',
     imageSizes: '(min-width: 96rem) 192px, (min-width: 80rem) 240px, ' +
       '(min-width: 48rem) 25vw, (min-width: 40rem) 33.34vw, 50vw',
-  } : fixedSquareLayout ? {
-    columnsClass: '[--media-grid-columns:2] xs:[--media-grid-columns:4] lg:[--media-grid-columns:6]',
-    imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
-      '(min-width: 48rem) 18.75vw, (min-width: 24.5rem) 25vw, 50vw',
   } : {
     columnsClass: '[--media-grid-columns:4] lg:[--media-grid-columns:6]',
     imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
@@ -1156,11 +1152,15 @@ const MediaGridContent = memo(function MediaGridContent({
     if (useLinkAsTile) { return dormantLink; }
     return <div
       key={photo.id}
+      // The grid item itself owns its ratio. Percentage-height descendants
+      // must not contribute an intrinsic image/video height to auto rows.
+      className="min-w-0 min-h-0"
       ref={renderMedia ? observeEntrance : undefined}
       data-media-grid-enter={animateTile ? '' : undefined}
       style={animateTile ? {
+        ...tileStyle,
         '--media-grid-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,
-      } as CSSProperties : undefined}
+      } as CSSProperties : tileStyle}
     >
       {bareLink ? dormantLink : <div
         {...tileAttributes}
@@ -1210,7 +1210,7 @@ const MediaGridContent = memo(function MediaGridContent({
     focusedBatch, focusedPreviewId, isTouchSelection,
     renderTile, renderTileMedia, smartPreviewIdsByBatch,
   ]);
-  const tileGridClassName = clsx('grid items-center', GRID_GAP_CLASSNAME, columnsClass,
+  const tileGridClassName = clsx('grid auto-rows-fr items-center', GRID_GAP_CLASSNAME, columnsClass,
     'grid-cols-[repeat(var(--media-grid-columns),minmax(0,1fr))]');
   return (
     <div

@@ -228,9 +228,9 @@ it('keeps detail cards square and at the same density across grid preferences', 
   const sizes = card.dataset.imageSizes;
   expect(card.parentElement?.style.aspectRatio).toBe('1');
   expect(Array.from(card.closest('[data-media-grid-layout-group]')!.classList)).toEqual(expect.arrayContaining([
-    '[--media-grid-columns:2]', 'xs:[--media-grid-columns:4]', 'lg:[--media-grid-columns:6]',
+    '[--media-grid-columns:4]', 'lg:[--media-grid-columns:6]',
   ]));
-  expect(sizes).toContain('(min-width: 24.5rem) 25vw, 50vw');
+  expect(sizes).toContain('18.75vw, 25vw');
 
   for (const isWideGrid of [true, false]) {
     mockAppState.mockReturnValueOnce({
@@ -254,6 +254,7 @@ it.each([
   const card = view.getByTestId('a');
   expect(card.closest('[data-media-grid-layout-group]')?.classList.contains(`[--media-grid-columns:${columns}]`)).toBe(true);
   expect(card.parentElement?.style.aspectRatio).toBe(String(aspectRatio));
+  expect(getGridCardTile(card.parentElement!)?.style.aspectRatio).toBe(String(aspectRatio));
   expect(card.dataset.imageSizes?.endsWith(String(sizes))).toBe(true);
 });
 

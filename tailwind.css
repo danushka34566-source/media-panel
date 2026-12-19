@@ -846,7 +846,8 @@ html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :act
   contain: layout;
 }
 
-@supports (content-visibility: auto) and (width: 1cqi) {
+/* Grid geometry must also apply to Safari versions without paint skipping. */
+@supports (width: 1cqi) {
   .media-grid-size-container {
     container-type: inline-size;
   }
@@ -856,11 +857,12 @@ html[data-header-glassy="true"] .site-header-glass:is(button, a):is(:hover, :act
     --media-grid-rows: calc(var(--media-grid-group-size) / var(--media-grid-columns));
     --media-grid-tile-width: calc((100cqi - (var(--media-grid-columns) - 1) * var(--media-grid-gap)) / var(--media-grid-columns));
     block-size: calc(var(--media-grid-rows) * var(--media-grid-tile-width) / var(--media-grid-tile-aspect) + (var(--media-grid-rows) - 1) * var(--media-grid-gap));
-    grid-auto-rows: minmax(0, 1fr);
   }
 
-  .media-grid-size-container > .media-grid-dormant-group[data-media-grid-complete-group] {
-    content-visibility: auto;
+  @supports (content-visibility: auto) {
+    .media-grid-size-container > .media-grid-dormant-group[data-media-grid-complete-group] {
+      content-visibility: auto;
+    }
   }
 }
 

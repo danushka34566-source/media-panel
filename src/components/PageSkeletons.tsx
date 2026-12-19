@@ -11,8 +11,6 @@ function SkeletonMediaCard({ wide = false }: { wide?: boolean }) {
     className="relative min-w-0 overflow-hidden rounded-[3px]"
     style={{
       aspectRatio: wide ? 16 / 9 : 1,
-      contentVisibility: 'auto',
-      containIntrinsicSize: '240px',
     }}
   >
     <Skeleton className="absolute inset-0 rounded-none" />
@@ -32,7 +30,7 @@ export function MediaGridSkeleton({
       GRID_GAP_CLASSNAME,
       wide
         ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
-        : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+        : 'grid-cols-4 lg:grid-cols-6',
     )}
     aria-hidden="true"
   >
