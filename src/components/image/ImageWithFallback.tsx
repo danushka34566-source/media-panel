@@ -45,6 +45,27 @@ const imageStateSyncCallbacks = new Map<HTMLImageElement, () => void>();
 const pendingImageStateSyncs = new Set<HTMLImageElement>();
 let sharedImageResizeObserver: ResizeObserver | undefined;
 let imageStateSyncFrame: number | undefined;
+const pendingImageReadiness = new Set<HTMLImageElement>();
+let imageReadinessTimer: number | undefined;
+let unsubscribeImageReadiness: (() => void) | undefined;
+
+const scheduleImageReadiness = () => {
+  if (!pendingImageReadiness.size || imageReadinessTimer !== undefined ||
+      document.hidden || !navigator.onLine) { return; }
+  imageReadinessTimer = window.setTimeout(syncImageReadiness, 250);
+};
+
+const syncImageReadiness = () => {
+  window.clearTimeout(imageReadinessTimer);
+  imageReadinessTimer = undefined;
+  if (document.hidden || !navigator.onLine) { return; }
+  // Read completion flags only: no layout, probes or additional downloads.
+  // Visible images with a lost load event must still release their slots.
+  pendingImageReadiness.forEach(image => {
+    if (isImageLoaded(image)) { imageStateSyncCallbacks.get(image)?.(); }
+  });
+  scheduleImageReadiness();
+};
 
 const flushPendingImageStateSyncs = () => {
   imageStateSyncFrame = undefined;
@@ -73,13 +94,28 @@ const getSharedImageResizeObserver = () => {
 const observeImageState = (
   image: HTMLImageElement,
   sync: () => void,
+  { resize = true, readiness = false } = {},
 ) => {
   imageStateSyncCallbacks.set(image, sync);
-  getSharedImageResizeObserver()?.observe(image);
+  if (resize) { getSharedImageResizeObserver()?.observe(image); }
+  image.addEventListener('load', sync);
+  if (readiness) {
+    pendingImageReadiness.add(image);
+    unsubscribeImageReadiness ??= subscribeToImageRecovery(syncImageReadiness);
+    scheduleImageReadiness();
+  }
   return () => {
     sharedImageResizeObserver?.unobserve(image);
+    image.removeEventListener('load', sync);
     imageStateSyncCallbacks.delete(image);
     pendingImageStateSyncs.delete(image);
+    pendingImageReadiness.delete(image);
+    if (!pendingImageReadiness.size) {
+      window.clearTimeout(imageReadinessTimer);
+      imageReadinessTimer = undefined;
+      unsubscribeImageReadiness?.();
+      unsubscribeImageReadiness = undefined;
+    }
     if (imageStateSyncCallbacks.size === 0) {
       sharedImageResizeObserver?.disconnect();
       sharedImageResizeObserver = undefined;
@@ -439,8 +475,12 @@ export default function ImageWithFallback({
     // compositors decode those images during the geometry change without
     // delivering another React load event, leaving the opaque fallback over
     // a valid bitmap until refresh. Track size only until the image is ready.
-    if (observeImageResize) { return observeImageState(image, syncLoadedState); }
-  }, [directRetry, isLoading, markImageReady, observeImageResize, placeholderOnly, refProp]);
+    if (observeImageResize || recoverVisibleImage) {
+      return observeImageState(image, syncLoadedState, {
+        resize: observeImageResize, readiness: recoverVisibleImage,
+      });
+    }
+  }, [directRetry, isLoading, markImageReady, observeImageResize, placeholderOnly, recoverVisibleImage, refProp]);
 
   useEffect(() => {
     if (!cancelOnUnmount || placeholderOnly || didStall) { return; }

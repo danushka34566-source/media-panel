@@ -46,6 +46,43 @@ jest.mock('next/image', () => ({
 }));
 
 describe('optimized image fallback', () => {
+  it('settles a visible decoded image when neither load nor resize is delivered', () => {
+    jest.useFakeTimers();
+    const ready = jest.fn();
+    const view = render(<ImageWithFallback src="/lost-load.jpg" alt="Lost load"
+      width={300} height={200} recoverVisibleImage onImageReady={ready} />);
+    const image = view.getByAltText('Lost load');
+    try {
+      Object.defineProperty(image, 'complete', { configurable: true, value: true });
+      Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 300 });
+      act(() => jest.advanceTimersByTime(300));
+      expect(ready).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(view.getByAltText('Lost load')).toBe(image);
+      act(() => jest.advanceTimersByTime(8_000));
+      expect(ready).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); jest.useRealTimers(); }
+  });
+
+  it('suspends readiness checks while hidden and reconciles cached pixels on return', () => {
+    jest.useFakeTimers();
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const ready = jest.fn();
+    const view = render(<ImageWithFallback src="/resumed-bitmap.jpg" alt="Resumed bitmap"
+      width={300} height={200} recoverVisibleImage onImageReady={ready} />);
+    const image = view.getByAltText('Resumed bitmap');
+    try {
+      Object.defineProperty(image, 'complete', { configurable: true, value: true });
+      Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 300 });
+      act(() => jest.advanceTimersByTime(5_000));
+      expect(ready).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event('visibilitychange'));
+      expect(ready).toHaveBeenCalledTimes(1);
+      expect(view.getByAltText('Resumed bitmap')).toBe(image);
+    } finally { view.unmount(); hidden.mockRestore(); jest.useRealTimers(); }
+  });
+
   beforeEach(() => {
     jest.spyOn(HTMLImageElement.prototype, 'getBoundingClientRect')
       .mockImplementation(() => new DOMRect(0, 100, 300, 200));
