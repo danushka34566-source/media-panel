@@ -86,6 +86,9 @@ function VideoCard({
   pausePosterProbe?: boolean
   pausePosterRecovery?: boolean
 }) {
+  // This component's own DOM ref is attached before its layout effects.
+  // The enclosing Link's ref may still be null during that commit.
+  const previewRef = useRef<HTMLDivElement>(null);
   const posterImage = useRef<HTMLImageElement>(null);
   const stopPosterRecovery = useRef<(() => void) | undefined>(undefined);
   const failedPosterImage = useRef<HTMLImageElement | null>(null);
@@ -248,7 +251,7 @@ function VideoCard({
   }, [activePosterSrc, onPosterSettled, posterSrc, preloadVideoAfterPoster, recovery?.attempt, stableDrivePoster]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
-  const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview, cardRef);
+  const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview, previewRef);
   const { src: playbackPreviewSrc, failed: hasVideoFailed } = previewSource;
   const shouldRequestPreview = enableVideoPreview && wantsVideoPreview &&
     Boolean(previewSrc) && !hasVideoFailed;
@@ -256,7 +259,7 @@ function VideoCard({
   const {
     shouldMount, shouldPlay, isActive, isExiting, markPrepared,
   } = useVideoPreviewLifecycle({
-    ref: cardRef,
+    ref: previewRef,
     getObservationTarget: getGridMediaObservationTarget,
     enabled: shouldRequestPreview,
     userRequested: smartPreviewSelected || hovered,
@@ -275,7 +278,7 @@ function VideoCard({
   const aspectRatio = getMediaAspectRatio(photo);
   const showPosterPlaceholderOnly = !canRequestPoster || recovery?.attempt === 'failed';
 
-  return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
+  return <div ref={previewRef} className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
     {activePosterSrc && (!showPosterPlaceholderOnly || photo.blurData)
       ? <ImageMedium
         key={`${posterKey}:${activePosterSrc}`}

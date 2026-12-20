@@ -70,8 +70,20 @@ export default function InlineVideoPreview({
     };
   }, []);
   const revealFrame = () => {
-    if (priority) { setHasStartedPlaying(true); }
+    if (hasStartedPlaying) { return; }
+    // Revealing an already decoded requested frame is a small, urgent paint.
+    // It must not wait behind background grid/pagination transitions.
+    if (priority || play) { setHasStartedPlaying(true); }
     else { startTransition(() => setHasStartedPlaying(true)); }
+  };
+  const reportPlayingFrame = () => {
+    revealFrame();
+    if (!hasReportedPreparedRef.current) {
+      hasReportedPreparedRef.current = true;
+      onPrepared?.();
+    }
+    recovery.onPlaying();
+    onPlaying?.();
   };
   const reportPreparedFrame = () => {
     if (hasReportedPreparedRef.current) {
@@ -110,14 +122,16 @@ export default function InlineVideoPreview({
     // the earlier loadeddata event. Treat either event as a decoded frame so
     // the queue cannot leave a ready preview paused and unaccounted for.
     onCanPlay={reportPreparedFrame}
-    onPlaying={() => {
-      revealFrame();
-      if (!hasReportedPreparedRef.current) {
-        hasReportedPreparedRef.current = true;
-        onPrepared?.();
+    onPlaying={reportPlayingFrame}
+    onTimeUpdate={() => {
+      // Cached/resumed media can advance without delivering the initial
+      // playing event to React. Recover from real playback progress once,
+      // leaving paused preloads behind their posters.
+      const video = ref.current;
+      if (!hasStartedPlaying && play && video && !video.paused && !video.error &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime > 0) {
+        reportPlayingFrame();
       }
-      recovery.onPlaying();
-      onPlaying?.();
     }}
     onPause={() => {
       if (!play) { setHasStartedPlaying(false); }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { GRID_PREVIEW_USER_GESTURE_EVENT } from './smart-preview-rows';
 
 const PREVIEW_RETRY_COOLDOWN_MS = 15_000;
 let retrySequence = 0;
@@ -49,6 +50,7 @@ export default function usePreviewSourceRecovery(
     const retry = (automatic: boolean) => {
       if (document.hidden) { return; }
       automaticRetrySource.current = automatic ? src : undefined;
+      setRetrySrc(getFreshDrivePreviewUrl(src));
       setFailure(current => current === failure ? undefined : current);
     };
     const scheduleRetry = () => {
@@ -75,11 +77,18 @@ export default function usePreviewSourceRecovery(
     // A failed card can remain selected after its bounded automatic retry.
     // A fresh touch/hover is a new request, even when requested stayed true.
     const onInteraction = () => retry(false);
+    const onSelectionGesture = (event: Event) => {
+      const id = element?.closest<HTMLElement>('[data-preview-id]')?.dataset.previewId;
+      if (id && (event as CustomEvent<{ activeIds: string[] }>).detail.activeIds.includes(id)) {
+        retry(false);
+      }
+    };
     element?.addEventListener('touchstart', onInteraction, { passive: true });
     element?.addEventListener('pointerenter', onInteraction);
     scheduleRetry();
     document.addEventListener('visibilitychange', scheduleRetry);
     window.addEventListener('online', onOnline);
+    window.addEventListener(GRID_PREVIEW_USER_GESTURE_EVENT, onSelectionGesture);
     return () => {
       window.clearTimeout(timer);
       observer?.disconnect();
@@ -87,6 +96,7 @@ export default function usePreviewSourceRecovery(
       element?.removeEventListener('pointerenter', onInteraction);
       document.removeEventListener('visibilitychange', scheduleRetry);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener(GRID_PREVIEW_USER_GESTURE_EVENT, onSelectionGesture);
     };
   }, [failure, ref, requested, src]);
 
@@ -95,7 +105,6 @@ export default function usePreviewSourceRecovery(
     failed: Boolean(failure),
     onFatalError: () => {
       if (src) {
-        setRetrySrc(getFreshDrivePreviewUrl(src));
         setFailure({
           automaticRetryUsed: automaticRetrySource.current === src,
         });

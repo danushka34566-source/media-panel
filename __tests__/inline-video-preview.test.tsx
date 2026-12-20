@@ -3,6 +3,33 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { Activity, StrictMode } from 'react';
 
 describe('inline video preview', () => {
+  it.each([false, true])('recovers a missed playing event only for requested playback (play: %s)', play => {
+    const previousPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = jest.fn().mockResolvedValue(undefined);
+    const onPrepared = jest.fn(() => true);
+    const onPlaying = jest.fn();
+    const view = render(<InlineVideoPreview src="/missed-event.mp4" active={play} play={play}
+      onError={jest.fn()} onPrepared={onPrepared} onPlaying={onPlaying} />);
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 4 });
+    Object.defineProperty(video, 'paused', { configurable: true, value: true });
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 0.25 });
+    try {
+      fireEvent.timeUpdate(video);
+      expect(video.classList.contains('opacity-0')).toBe(true);
+      Object.defineProperty(video, 'paused', { configurable: true, value: false });
+      Object.defineProperty(video, 'currentTime', { configurable: true, value: 0 });
+      fireEvent.timeUpdate(video);
+      expect(video.classList.contains('opacity-0')).toBe(true);
+      Object.defineProperty(video, 'currentTime', { configurable: true, value: 0.25 });
+      fireEvent.timeUpdate(video);
+      expect(video.classList.contains('opacity-100')).toBe(play);
+      expect(onPrepared).toHaveBeenCalledTimes(play ? 1 : 0);
+      fireEvent.timeUpdate(video);
+      expect(onPlaying).toHaveBeenCalledTimes(play ? 1 : 0);
+    } finally { view.unmount(); HTMLMediaElement.prototype.play = previousPlay; }
+  });
+
   it('releases the decoder when a cached route hides its still-connected video', async () => {
     const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);

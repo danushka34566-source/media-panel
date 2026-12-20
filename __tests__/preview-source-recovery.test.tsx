@@ -1,4 +1,5 @@
 import usePreviewSourceRecovery from '@/media/usePreviewSourceRecovery';
+import { GRID_PREVIEW_USER_GESTURE_EVENT } from '@/media/smart-preview-rows';
 import { act, renderHook } from '@testing-library/react';
 
 describe('preview source recovery', () => {
@@ -75,6 +76,33 @@ describe('preview source recovery', () => {
       expect(result.current.failed).toBe(false);
     } finally { unmount(); global.IntersectionObserver = previous; }
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('retries every failed member of the selected rows on their next gesture, excluding other cards', () => {
+    const cards = ['a', 'b', 'unselected'].map(id => {
+      const card = document.createElement('a');
+      card.dataset.previewId = id;
+      return card;
+    });
+    const hooks = cards.map(card => renderHook(() => usePreviewSourceRecovery(
+      `https://drive.example/storage/library/${card.dataset.previewId}-preview.mp4`,
+      true, { current: card },
+    )));
+    try {
+      act(() => hooks.forEach(hook => hook.result.current.onFatalError()));
+      act(() => jest.advanceTimersByTime(15_000));
+      const sources = hooks.map(hook => hook.result.current.src);
+      act(() => hooks.forEach(hook => hook.result.current.onFatalError()));
+      act(() => jest.advanceTimersByTime(30_000));
+      expect(hooks.every(hook => hook.result.current.failed)).toBe(true);
+      act(() => window.dispatchEvent(new CustomEvent(GRID_PREVIEW_USER_GESTURE_EVENT, {
+        detail: { activeIds: ['a', 'b'] },
+      })));
+      expect(hooks.map(hook => hook.result.current.failed)).toEqual([false, false, true]);
+      expect(hooks[0].result.current.src).not.toBe(sources[0]);
+      expect(hooks[1].result.current.src).not.toBe(sources[1]);
+      expect(hooks[2].result.current.src).toBe(sources[2]);
+    } finally { hooks.forEach(hook => hook.unmount()); }
   });
 
   it('fetches a new Drive redirect after a failed preview', () => {

@@ -637,15 +637,97 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(['c', 'd', 'e']);
   });
 
+  it('commits all twelve selected videos when a quick swipe ends before the selection frame', () => {
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `quick-${index}` }) as Media);
+    const { cards, playing } = setup(photos, 4);
+    hitTest.mockReturnValue(cards[9]);
+    fireEvent.touchStart(cards[9], { touches: [{ clientX: 100, clientY: 200 }] });
+    expect(playing()).toEqual([]);
+    fireEvent.touchEnd(cards[9]);
+    expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+    nextFrame();
+    expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+  });
+
+  it('owns the first selection even before its window subscription is attached', () => {
+    const add = window.addEventListener;
+    const subscribe = jest.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type !== 'media-grid-smart-preview-activation') {
+        add.call(window, type, listener, options);
+      }
+    });
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `early-${index}` }) as Media);
+    const { cards, playing, view } = setup(photos, 4);
+    try {
+      hitTest.mockReturnValue(cards[9]);
+      fireEvent.touchStart(cards[9], { touches: [{ clientX: 100, clientY: 200 }] });
+      fireEvent.touchEnd(cards[9]);
+      expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+    } finally { view.unmount(); subscribe.mockRestore(); }
+  });
+
+  it('can reselect the same card after a different grid takes ownership', () => {
+    const photos = (prefix: string) => Array.from({ length: 20 }, (_, index) => ({
+      id: `${prefix}-${index}`,
+    }) as Media);
+    const left = setup(photos('left'), 4);
+    const right = setup(photos('right'), 4);
+    const swipe = (card: HTMLElement) => {
+      hitTest.mockReturnValue(card);
+      fireEvent.touchStart(card, { touches: [{ clientX: 100, clientY: 200 }] });
+      fireEvent.touchEnd(card);
+    };
+    try {
+      swipe(left.cards[9]);
+      expect(left.playing()).toHaveLength(12);
+      swipe(right.cards[9]);
+      expect(left.playing()).toEqual([]);
+      expect(right.playing()).toHaveLength(12);
+      swipe(left.cards[9]);
+      expect(left.playing()).toHaveLength(12);
+      expect(right.playing()).toEqual([]);
+    } finally { left.view.unmount(); right.view.unmount(); }
+  });
+
+  it('wakes all selected rows across dormant groups before a scroll frame and releases the old selection', () => {
+    const photos = Array.from({ length: 360 }, (_, index) => ({ id: String(index) }) as Media);
+    const view = render(<MediaGrid photos={photos} />);
+    const links = [...view.container.querySelectorAll<HTMLElement>('a[data-media-id]')];
+    links.forEach((link, index) => Object.defineProperty(getGridCardTile(link), 'offsetTop', {
+      value: Math.floor(index / 4) * 100,
+    }));
+    const untouched = links[359];
+    const selected = () => [...view.container.querySelectorAll<HTMLElement>('[data-playing="true"]')]
+      .map(card => card.dataset.mediaId);
+    try {
+      expect(links[237].hasAttribute('data-media-dormant-link')).toBe(true);
+      hitTest.mockReturnValue(links[237]);
+      fireEvent.touchStart(links[237], { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchEnd(links[237]);
+      expect(selected()).toEqual(photos.slice(232, 244).map(photo => photo.id));
+      expect(view.container.querySelector('a[data-media-id="359"]')).toBe(untouched);
+
+      const next = view.container.querySelector<HTMLElement>('a[data-media-id="61"]')!;
+      hitTest.mockReturnValue(next);
+      fireEvent.touchStart(next, { touches: [{ clientX: 100, clientY: 300 }] });
+      fireEvent.touchEnd(next);
+      expect(selected()).toEqual(photos.slice(56, 68).map(photo => photo.id));
+      expect(view.container.querySelector('a[data-media-id="237"]')
+        ?.hasAttribute('data-media-dormant-link')).toBe(true);
+    } finally { view.unmount(); }
+  });
+
   it('keeps a touch selection through layout mouse boundaries until deliberate mouse input', () => {
     const { cards, playing } = setup();
     hitTest.mockReturnValue(cards[1]);
     fireEvent.touchStart(cards[1], { touches: [{ clientX: 10, clientY: 100 }] });
     nextFrame();
     expect(playing()).toEqual(['a', 'b', 'c']);
-    const pointer = (type: string, card: HTMLElement) => {
+    const pointer = (type: string, card: HTMLElement, movement = 0) => {
       const event = new MouseEvent(type, { bubbles: true, relatedTarget: document.body });
       Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      Object.defineProperty(event, 'movementX', { value: movement });
+      Object.defineProperty(event, 'movementY', { value: 0 });
       fireEvent(card, event);
     };
     pointer('pointerover', cards[3]);
@@ -655,6 +737,9 @@ describe('grid Smart preview input', () => {
     nextFrame();
     expect(playing()).toEqual(['a', 'b', 'c']);
     pointer('pointermove', cards[3]);
+    nextFrame();
+    expect(playing()).toEqual(['a', 'b', 'c']);
+    pointer('pointermove', cards[3], 1);
     nextFrame();
     expect(playing()).toEqual(['d']);
     pointer('pointerout', cards[3]);

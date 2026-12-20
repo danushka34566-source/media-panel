@@ -4,6 +4,7 @@ import MediaMedium from '@/media/MediaMedium';
 import type { Media } from '@/media';
 import type useMediaPreload from '@/media/useMediaPreload';
 import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
+import { playSelectedGridPreviews } from '@/media/video-preview-lifecycle';
 
 const mockPrefetch = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -370,6 +371,37 @@ it.each(['photo', 'video'] as const)('starts a fresh poster lifecycle when a %s 
   expect(replacement.getAttribute('src')).toBe('/replacement.jpg');
   view.rerender(tile('/replacement.jpg'));
   expect(view.getByAltText('Poster')).toBe(replacement);
+});
+
+it('mounts and requests every selected video before a quick touch-end returns', () => {
+  jest.useFakeTimers();
+  const width = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 100, 80, 80));
+  const previousPlay = HTMLMediaElement.prototype.play;
+  const play = jest.fn().mockResolvedValue(undefined);
+  HTMLMediaElement.prototype.play = play;
+  const view = render(<>{Array.from({ length: 12 }, (_, index) => <MediaMedium
+    key={index}
+    photo={{ id: `selected-${index}`, mediaType: 'video' } as Media}
+    smartPreviewSelected
+    autoPreviewEnabled
+    sequencePreviewStartup
+    previewGroupId="touch-selection"
+  />)}</>);
+  try {
+    // No preparation events, animation frame or enclosing Link ref is needed.
+    act(() => playSelectedGridPreviews());
+    const videos = [...view.container.querySelectorAll('video')];
+    expect(videos).toHaveLength(12);
+    expect(new Set(play.mock.contexts)).toEqual(new Set(videos));
+  } finally {
+    view.unmount(); bounds.mockRestore();
+    HTMLMediaElement.prototype.play = previousPlay;
+    if (width) { Object.defineProperty(window, 'innerWidth', width); }
+    jest.useRealTimers();
+  }
 });
 
 it.each([false, true])('only waits for a poster for offscreen preview warm-up (visible: %s)', visible => {

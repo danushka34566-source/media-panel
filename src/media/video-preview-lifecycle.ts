@@ -5,10 +5,12 @@ import {
   startTransition,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 type DeviceCapabilities = {
   reducedMotion: boolean
@@ -36,7 +38,7 @@ type PreviewEntry = {
   intersectionRatio: number
   isActive: boolean
   isPlaybackRequested: boolean
-  setMounted: (mounted: boolean) => void
+  setMounted: (mounted: boolean, immediate?: boolean) => void
   setActive: (active: boolean, immediate?: boolean) => void
   setPlaybackRequested: (requested: boolean) => void
 }
@@ -210,12 +212,12 @@ const isInPreviewPreloadRange = (
     left < window.innerWidth;
 };
 
-const setPreviewMounted = (entry: PreviewEntry, mounted: boolean) => {
-  if (entry.isMounted === mounted) { return; }
+const setPreviewMounted = (entry: PreviewEntry, mounted: boolean, immediate = false) => {
+  if (entry.isMounted === mounted && !immediate) { return; }
   entry.isMounted = mounted;
   if (mounted) { mountedEntries.add(entry); }
   else { mountedEntries.delete(entry); }
-  entry.setMounted(mounted);
+  entry.setMounted(mounted, immediate);
 };
 
 const requestPreviewPlayback = (entry: PreviewEntry, requested: boolean) => {
@@ -257,11 +259,14 @@ const updateActivePreviews = (
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
-  // A startup limit alone eventually leaves every prepared card decoding.
-  // Bound the steady decoder pool too on phones and low-memory devices.
+  // Bound ambient autoplay, but honor the entire visible Smart selection.
+  // A steady cap on explicit selections starves the remaining rows forever
+  // in an all-video grid. Visibility and the selected rows bound that work.
   const constrained = isConstrainedDevice(capabilities);
+  const explicitCount = [...nearbyEntries]
+    .filter(entry => entry.userRequested && eligibleForPlayback(entry)).length;
   const visibleDecoders = constrained ? new Set([...nearbyEntries]
-    .filter(eligibleForPlayback)
+    .filter(entry => !entry.userRequested && eligibleForPlayback(entry))
     .sort((a, b) => {
       if (a.startupPriority !== b.startupPriority) { return a.startupPriority ? -1 : 1; }
       if (a.isActive !== b.isActive) { return a.isActive ? -1 : 1; }
@@ -269,16 +274,16 @@ const updateActivePreviews = (
       const bRect = getPreviewRect(b.element, geometryCache);
       return Math.abs((aRect.top + aRect.height / 2) - viewportCenter) -
         Math.abs((bRect.top + bRect.height / 2) - viewportCenter);
-    }).slice(0, CONSTRAINED_PREVIEW_LIMIT)) : undefined;
+    }).slice(0, Math.max(0, CONSTRAINED_PREVIEW_LIMIT - explicitCount))) : undefined;
   const canActivate = (entry: PreviewEntry) => eligibleForPlayback(entry) &&
-    (!visibleDecoders || visibleDecoders.has(entry));
+    (entry.userRequested || !visibleDecoders || visibleDecoders.has(entry));
   const remainingDecoderSlots = visibleDecoders
-    ? CONSTRAINED_PREVIEW_LIMIT - visibleDecoders.size : Infinity;
+    ? Math.max(0, CONSTRAINED_PREVIEW_LIMIT - explicitCount - visibleDecoders.size) : Infinity;
   const sequenceMountedEntries = new Set<PreviewEntry>();
   const sequenceActiveEntries = new Set<PreviewEntry>();
   const sequenceGroups = new Map<string, PreviewEntry[]>();
   nearbyEntries.forEach(entry => {
-    if (!entry.sequenceStartup || !entry.activeGroupId || !canActivate(entry)) {
+    if (entry.userRequested || !entry.sequenceStartup || !entry.activeGroupId || !canActivate(entry)) {
       return;
     }
     let group = sequenceGroups.get(entry.activeGroupId);
@@ -346,7 +351,7 @@ const updateActivePreviews = (
   // Reconcile nearby cards plus the previous decoder owners so a card
   // leaving the viewport releases its slot on the same update.
   new Set([...nearbyEntries, ...mountedEntries]).forEach(entry => {
-    const isSequenced = entry.sequenceStartup && Boolean(entry.activeGroupId);
+    const isSequenced = !entry.userRequested && entry.sequenceStartup && Boolean(entry.activeGroupId);
     const shouldBeActive = canActivate(entry) && (
       !isSequenced || sequenceActiveEntries.has(entry)
     );
@@ -355,7 +360,7 @@ const updateActivePreviews = (
     // A browser may defer preload on a paused video. A visible card can
     // request muted playback as soon as it gets a slot, even before it has
     // a frame ready to show. Warmed cards outside the selection stay paused.
-    requestPreviewPlayback(entry, hasStartupSlot);
+    requestPreviewPlayback(entry, hasStartupSlot || (entry.userRequested && shouldBeActive));
     if (!shouldBeMounted && entry.isPrepared) {
       entry.isPrepared = false;
     }
@@ -544,14 +549,29 @@ export const setFullVideoPlaybackActive = (isActive: boolean) => {
   updateActivePreviews();
 };
 
-// Safari can require play() in the touch-end task itself. Reuse only the
-// selected cards that already own a visible decoder/startup lease; do not
-// mount more players, reload their streams, or expand the pool for a gesture.
+// Safari can require play() in the touch-end task itself. Commit every visible
+// selected player before issuing play, including mounts previously queued in
+// a transition. Serving only the first startup slots loses the gesture for the
+// rest of an all-video selection. Offscreen and ambient cards stay excluded.
 export const playSelectedGridPreviews = () => {
   if (document.hidden || isFullVideoPlaybackActive) { return; }
-  mountedEntries.forEach(entry => {
-    if (!entry.userRequested || !entry.enabled || entry.intersectionRatio <= 0 ||
-        (!entry.isActive && !entry.isPlaybackRequested)) { return; }
+  const geometryCache: PreviewGeometryCache = new Map();
+  const selected = [...entries.values()].filter(entry => {
+    if (!entry.userRequested || !entry.enabled) { return false; }
+    entry.intersectionRatio = isInViewport(entry.element, geometryCache) ? 1 : 0;
+    syncNearbyEntry(entry);
+    return entry.intersectionRatio > 0;
+  });
+  flushSync(() => {
+    updateActivePreviews(geometryCache);
+    selected.forEach(entry => {
+      if (!entry.isActive) { return; }
+      setPreviewMounted(entry, true, true);
+      entry.setActive(true);
+    });
+  });
+  selected.forEach(entry => {
+    if (!entry.isActive) { return; }
     const video = entry.element.querySelector<HTMLVideoElement>('.media-card-inline-preview');
     void video?.play().catch(() => undefined);
   });
@@ -675,7 +695,10 @@ export default function useVideoPreviewLifecycle({
   const startupPriorityRef = useRef(startupPriority);
   startupPriorityRef.current = startupPriority;
 
-  useEffect(() => {
+  // Explicit selection and its touch-end play request can share one commit.
+  // Register the owner before flushSync returns; a passive effect can run
+  // after the browser has already ended that gesture.
+  useLayoutEffect(() => {
     const anchor = ref.current;
     if (!anchor || !shouldObserve) { return; }
     const element = getObservationTarget?.(anchor) ?? anchor;
@@ -699,12 +722,12 @@ export default function useVideoPreviewLifecycle({
       isActive: false,
       isPlaybackRequested: false,
       setPlaybackRequested,
-      setMounted: mounted => {
+      setMounted: (mounted, immediate) => {
         // Decoder-slot refills can mount five videos together. Treat ordinary
         // preview mounts as background rendering so React can interrupt that
         // work for a tap on navigation, tags, or controls. The card the user
         // explicitly targeted remains urgent for immediate feedback.
-        if (startupPriorityRef.current) {
+        if (immediate || startupPriorityRef.current) {
           setIsMounted(mounted);
         } else {
           startTransition(() => setIsMounted(mounted));
@@ -716,7 +739,7 @@ export default function useVideoPreviewLifecycle({
             cancelAnimationFrame(exitFrame.current);
             exitFrame.current = undefined;
           }
-          setPreviewState(state => ({
+          setPreviewState(state => state.activeKey === activationKey ? state : ({
             activeKey: activationKey,
             activationId: state.activationId + 1,
           }));
@@ -818,7 +841,7 @@ export default function useVideoPreviewLifecycle({
     scheduleActivePreviewUpdate();
   }, [preloadEnabled]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const entry = entryRef.current;
     if (!entry || (entry.enabled === enabled && entry.userRequested === userRequested &&
       entry.startupPriority === startupPriority)) { return; }

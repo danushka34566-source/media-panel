@@ -15,6 +15,7 @@ import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
 import {
+  GRID_PREVIEW_USER_GESTURE_EVENT,
   getSmartPreviewIds,
   shouldAutoplayGridPreview,
   shouldPreloadGridPreview,
@@ -909,6 +910,7 @@ const MediaGridContent = memo(function MediaGridContent({
     ? undefined
     : Math.floor(getCurrentPreviewIndex(focusedPreview, photos) / GRID_RENDER_BATCH_SIZE);
   const smartActivationFrameRef = useRef<number | undefined>(undefined);
+  const activeSmartIdsRef = useRef<string[]>([]);
   const pendingSmartCardRef = useRef<{
     getCard: () => HTMLElement | null | undefined
     includeAdjacentRows: boolean
@@ -932,78 +934,102 @@ const MediaGridContent = memo(function MediaGridContent({
   const allowIdlePreviewWarmup = useIdleGridPreviewsAllowed(enableVideoPreviews && manualSmartPreviews);
   const committedPhotos = useRef(photos);
   useLayoutEffect(() => { committedPhotos.current = photos; }, [photos]);
+  const applySmartSelection = useCallback(({
+    activeIds, origin, positions, isTouchSelection = false,
+  }: SmartPreviewActivationDetail) => {
+    if (origin !== gridRef.current) { activeSmartCardRef.current = undefined; }
+    if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
+    smartInputModeRef.current = isTouchSelection ? 'touch' : activeIds.length ? 'mouse' : undefined;
+    activeSmartIdsRef.current = activeIds;
+    const nextPositions = origin === gridRef.current && positions
+      ? positions
+      : activeIds.flatMap(id => {
+        const index = committedPhotos.current.findLastIndex(photo => photo.id === id);
+        return index < 0 ? [] : [{ id, index }];
+      });
+    setSmartSelection(current => (
+      current.isTouchSelection === isTouchSelection &&
+      current.positions.length === nextPositions.length &&
+      current.positions.every(({ id, index }, offset) =>
+        nextPositions[offset].id === id && nextPositions[offset].index === index)
+    ) ? current : { positions: nextPositions, isTouchSelection });
+  }, []);
   useEffect(() => {
     if (!followsSmartInput) { return; }
     const syncActivePreviews = (event: Event) => {
-      const { activeIds, origin, positions, isTouchSelection = false } = (
-        event as CustomEvent<SmartPreviewActivationDetail>
-      ).detail;
-      if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
-      smartInputModeRef.current = isTouchSelection ? 'touch' : activeIds.length ? 'mouse' : undefined;
-      const nextPositions = origin === gridRef.current && positions
-        ? positions
-        : activeIds.flatMap(id => {
-          const index = committedPhotos.current.findLastIndex(photo => photo.id === id);
-          return index < 0 ? [] : [{ id, index }];
-        });
-      setSmartSelection(current => (
-        current.isTouchSelection === isTouchSelection &&
-        current.positions.length === nextPositions.length &&
-        current.positions.every(({ id, index }, offset) =>
-          nextPositions[offset].id === id && nextPositions[offset].index === index)
-      ) ? current : { positions: nextPositions, isTouchSelection });
+      const detail = (event as CustomEvent<SmartPreviewActivationDetail>).detail;
+      if (detail.origin !== gridRef.current) { applySmartSelection(detail); }
     };
     window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, syncActivePreviews);
     return () => window.removeEventListener(
       SMART_PREVIEW_ACTIVATION_EVENT,
       syncActivePreviews,
     );
-  }, [followsSmartInput]);
+  }, [applySmartSelection, followsSmartInput]);
+  const activatePendingSmartRows = useCallback(() => {
+    if (smartActivationFrameRef.current !== undefined) {
+      cancelAnimationFrame(smartActivationFrameRef.current);
+    }
+    smartActivationFrameRef.current = undefined;
+    const pending = pendingSmartCardRef.current;
+    pendingSmartCardRef.current = undefined;
+    const grid = gridRef.current;
+    const activeCard = pending?.getCard();
+    if (!pending || !grid || !activeCard || !grid.contains(activeCard)) { return; }
+    const { includeAdjacentRows } = pending;
+    const activeId = activeCard.dataset.previewId;
+    const current = activeSmartCardRef.current;
+    if (!activeId ||
+      (current?.id === activeId && current.includeAdjacentRows === includeAdjacentRows)) {
+      return;
+    }
+    activeSmartCardRef.current = { id: activeId, includeAdjacentRows };
+    setFocusedPreview(getPreviewPosition(activeCard));
+    // Fixed aspect ratio tiles fill the grid in DOM order. Measure the
+    // target row and its neighbors without walking the accumulated feed.
+    const cards = getNearbyRowCards(activeCard, includeAdjacentRows);
+    // Entrance animations transform wrappers temporarily, so
+    // viewport coordinates can temporarily split one visual row. offsetTop
+    // on the direct grid child is stable because transforms do not affect
+    // layout. Scope the scan to this grid to avoid remeasuring every loaded
+    // infinite-scroll page on each touch move.
+    const activeIds = getSmartPreviewIds(cards.flatMap(item => {
+      const id = item.dataset.previewId;
+      return id ? [{ id, layoutTop: getDocumentLayoutTop(item) }] : [];
+    }), activeId, includeAdjacentRows);
+    const positions = cards.flatMap(card => {
+      if (!activeIds.has(card.dataset.previewId ?? '')) { return []; }
+      const position = getPreviewPosition(card);
+      return position ? [position] : [];
+    });
+    const detail = {
+      activeIds: [...activeIds], positions, origin: grid, isTouchSelection: includeAdjacentRows,
+    };
+    // Own the selection synchronously, even before passive subscriptions run.
+    // The window event only coordinates the other grids on an infinite feed.
+    applySmartSelection(detail);
+    window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
+      SMART_PREVIEW_ACTIVATION_EVENT,
+      { detail },
+    ));
+  }, [applySmartSelection, isWideGrid]);
   const queueSmartRows = useCallback((
     getCard: () => HTMLElement | null | undefined,
     includeAdjacentRows: boolean,
   ) => {
     pendingSmartCardRef.current = { getCard, includeAdjacentRows };
-    if (smartActivationFrameRef.current !== undefined) { return; }
-    smartActivationFrameRef.current = requestAnimationFrame(() => {
-      smartActivationFrameRef.current = undefined;
-      const pending = pendingSmartCardRef.current;
-      pendingSmartCardRef.current = undefined;
-      const grid = gridRef.current;
-      const activeCard = pending?.getCard();
-      if (!pending || !grid || !activeCard || !grid.contains(activeCard)) { return; }
-      const { includeAdjacentRows } = pending;
-      const activeId = activeCard.dataset.previewId;
-      const current = activeSmartCardRef.current;
-      if (!activeId ||
-        (current?.id === activeId && current.includeAdjacentRows === includeAdjacentRows)) {
-        return;
-      }
-      activeSmartCardRef.current = { id: activeId, includeAdjacentRows };
-      setFocusedPreview(getPreviewPosition(activeCard));
-      // Fixed aspect ratio tiles fill the grid in DOM order. Measure the
-      // target row and its neighbors without walking the accumulated feed.
-      const cards = getNearbyRowCards(activeCard, includeAdjacentRows);
-      // Entrance animations transform wrappers temporarily, so
-      // viewport coordinates can temporarily split one visual row. offsetTop
-      // on the direct grid child is stable because transforms do not affect
-      // layout. Scope the scan to this grid to avoid remeasuring every loaded
-      // infinite-scroll page on each touch move.
-      const activeIds = getSmartPreviewIds(cards.flatMap(item => {
-        const id = item.dataset.previewId;
-        return id ? [{ id, layoutTop: getDocumentLayoutTop(item) }] : [];
-      }), activeId, includeAdjacentRows);
-      const positions = cards.flatMap(card => {
-        if (!activeIds.has(card.dataset.previewId ?? '')) { return []; }
-        const position = getPreviewPosition(card);
-        return position ? [position] : [];
-      });
-      window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
-        SMART_PREVIEW_ACTIVATION_EVENT,
-        { detail: { activeIds: [...activeIds], positions, origin: grid, isTouchSelection: includeAdjacentRows } },
-      ));
-    });
-  }, [isWideGrid]);
+    smartActivationFrameRef.current ??= requestAnimationFrame(activatePendingSmartRows);
+  }, [activatePendingSmartRows]);
+
+  const finishTouch = () => {
+    // A quick swipe can end before the selection RAF. Commit it, and retry
+    // failed members of the whole selected area, in the same user gesture.
+    flushSync(activatePendingSmartRows);
+    flushSync(() => window.dispatchEvent(new CustomEvent(GRID_PREVIEW_USER_GESTURE_EVENT, {
+      detail: { activeIds: activeSmartIdsRef.current },
+    })));
+    playSelectedGridPreviews();
+  };
 
   const cancelQueuedSmartRows = useCallback(() => {
     mousePreviewPointRef.current = undefined;
@@ -1043,9 +1069,13 @@ const MediaGridContent = memo(function MediaGridContent({
   };
   const trackMouse = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!followsSmartInput || event.pointerType !== 'mouse') { return; }
-    // Scrolling/resizing can move DOM under a stationary compatibility
-    // pointer. Boundary events must not take ownership from a touch swipe.
-    if (event.type === 'pointerover' && smartInputModeRef.current === 'touch') { return; }
+    // WebKit emits both boundary events and zero-movement pointermove when
+    // scrolling changes the DOM under a stationary compatibility cursor.
+    // Neither may take ownership from a touch swipe.
+    if (smartInputModeRef.current === 'touch' && (
+      event.type === 'pointerover' ||
+      (event.type === 'pointermove' && event.movementX === 0 && event.movementY === 0)
+    )) { return; }
     smartInputModeRef.current = 'mouse';
     mousePreviewPointRef.current = { x: event.clientX, y: event.clientY };
     const target = event.target;
@@ -1224,7 +1254,7 @@ const MediaGridContent = memo(function MediaGridContent({
       ref={gridRef}
       onTouchStart={followsSmartInput ? trackTouch : undefined}
       onTouchMove={followsSmartInput ? trackTouch : undefined}
-      onTouchEnd={followsSmartInput ? playSelectedGridPreviews : undefined}
+      onTouchEnd={followsSmartInput ? finishTouch : undefined}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <div
@@ -1279,9 +1309,11 @@ const MediaGridContent = memo(function MediaGridContent({
             setFocusedPreview(undefined);
             cancelQueuedSmartRows();
             if (followsSmartInput) {
+              const detail = { activeIds: [], origin: gridRef.current ?? undefined };
+              applySmartSelection(detail);
               window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
                 SMART_PREVIEW_ACTIVATION_EVENT,
-                { detail: { activeIds: [] } },
+                { detail },
               ));
             }
           }
@@ -1297,10 +1329,25 @@ const MediaGridContent = memo(function MediaGridContent({
           const last = windowMedia ? Math.min(end, nearbyBatches.last) : end;
           // Use the same empty range on either side of the viewport so
           // scrolling only updates the groups whose mounted batches change.
-          const firstActiveBatch = first <= last ? first - start : 0;
-          const lastActiveBatch = first <= last ? last - start : -1;
+          let firstActiveBatch = first <= last ? first - start : 0;
+          let lastActiveBatch = first <= last ? last - start : -1;
+          // A fling and touch-end can precede the viewport band's next RAF.
+          // Wake only the explicitly selected batches in this commit so the
+          // gesture reaches their players, including across layout groups.
+          if (followsSmartInput) {
+            smartPreviewIdsByBatch?.forEach((_, batch) => {
+              if (batch < start || batch > end) { return; }
+              const local = batch - start;
+              if (lastActiveBatch < firstActiveBatch) {
+                firstActiveBatch = lastActiveBatch = local;
+              } else {
+                firstActiveBatch = Math.min(firstActiveBatch, local);
+                lastActiveBatch = Math.max(lastActiveBatch, local);
+              }
+            });
+          }
           const showLinks = group < renderedPrefix || visitedGroups.has(group) ||
-            first <= last || groupPhotos.length !== GRID_LAYOUT_GROUP_SIZE;
+            firstActiveBatch <= lastActiveBatch || groupPhotos.length !== GRID_LAYOUT_GROUP_SIZE;
           return <GridLayoutGroup key={group}
             photos={groupPhotos}
             {...{ start, firstActiveBatch, lastActiveBatch, showLinks, categories, favorites,
@@ -1309,7 +1356,8 @@ const MediaGridContent = memo(function MediaGridContent({
           />;
         }) : tileBatches?.map((batch, index) => renderBatch(
           batch, index, categories,
-          !windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last),
+          !windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last) ||
+            (followsSmartInput && Boolean(smartPreviewIdsByBatch?.has(index))),
           favorites, pathParts,
         ))}
         {additionalTile && <div key="more">{additionalTile}</div>}

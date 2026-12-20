@@ -1,3 +1,5 @@
+export const GRID_PREVIEW_USER_GESTURE_EVENT = 'media-grid-preview-user-gesture';
+
 export type SmartPreviewCard = {
   id: string
   layoutTop: number

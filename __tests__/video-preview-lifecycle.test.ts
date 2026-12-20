@@ -162,7 +162,7 @@ describe('video preview lifecycle policy', () => {
     })).toBe(true);
   });
 
-  it('uses a touch-end gesture only for visible selected decoder owners', () => {
+  it('uses a touch-end gesture only for visible selected players', () => {
     jest.useFakeTimers();
     Object.defineProperty(global, 'IntersectionObserver', { configurable: true, value: MockIntersectionObserver });
     const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
@@ -177,6 +177,7 @@ describe('video preview lifecycle policy', () => {
       play.mockClear();
       playSelectedGridPreviews();
       expect(play.mock.contexts).toEqual([screen.getByTestId('gesture-preview')]);
+      bounds.mockReturnValue(new DOMRect(0, -200, 100, 100));
       act(() => MockIntersectionObserver.instance?.trigger(screen.getByTestId('gesture'), 0));
       play.mockClear();
       playSelectedGridPreviews();
@@ -564,6 +565,42 @@ describe('video preview lifecycle policy', () => {
       expect(screen.getAllByTestId(/^mobile-\d+-preview$/).length).toBeLessThanOrEqual(3);
     } finally {
       view.unmount();
+      if (width) { Object.defineProperty(window, 'innerWidth', width); }
+      jest.useRealTimers();
+    }
+  });
+
+  it('serves every visible video in a deliberate three-row selection before touch-end returns', () => {
+    jest.useFakeTimers();
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function(this: HTMLElement) {
+        return new DOMRect(0, this.dataset.testid === 'selected-12' ? 2000 : 100, 80, 80);
+      });
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const view = render(createElement('section', {},
+      ...Array.from({ length: 13 }, (_, index) => createElement(PreviewProbe, {
+        key: index, id: `selected-${index}`, userRequested: true,
+        activeGroupId: 'selected-grid', sequenceStartup: true,
+        preloadEnabled: true, preloadUrl: `/selected-${index}.mp4`,
+      })), createElement(PreviewProbe, { id: 'ambient' })));
+    try {
+      act(() => playSelectedGridPreviews());
+      const previews = screen.getAllByTestId(/^selected-\d+-preview$/);
+      expect(previews).toHaveLength(12);
+      expect(previews.every(video => video.getAttribute('data-active') === 'true')).toBe(true);
+      expect(play.mock.contexts).toEqual(expect.arrayContaining(previews));
+      expect(new Set(play.mock.contexts).size).toBe(12);
+      expect(screen.queryByTestId('selected-12-preview')).toBeNull();
+      expect(screen.queryByTestId('ambient-preview')).toBeNull();
+      act(() => setFullVideoPlaybackActive(true));
+      act(() => jest.advanceTimersByTime(40));
+      expect(screen.queryAllByTestId(/^selected-\d+-preview$/)).toHaveLength(0);
+    } finally {
+      view.unmount();
+      act(() => setFullVideoPlaybackActive(false));
+      bounds.mockRestore(); play.mockRestore();
       if (width) { Object.defineProperty(window, 'innerWidth', width); }
       jest.useRealTimers();
     }
