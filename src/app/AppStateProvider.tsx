@@ -57,10 +57,12 @@ export default function AppStateProvider({
   children,
   areAdminDebugToolsEnabled,
   initialAuth,
+  referenceCodesEnabled = true,
 }: {
   children: ReactNode
   areAdminDebugToolsEnabled?: boolean
   initialAuth?: Session | null
+  referenceCodesEnabled?: boolean
 }) {
   const router = useRouter();
 
@@ -365,6 +367,7 @@ export default function AppStateProvider({
   // upload and other app updates that do not change their presentation.
   const favoritesPreloadEmail = auth === undefined && !authError ? userEmailEager : undefined;
   const appMediaState = useMemo<AppMediaState>(() => ({
+    referenceCodesEnabled,
     hasLoadedWithAnimations,
     timezone,
     videoPreviewMode,
@@ -379,7 +382,7 @@ export default function AppStateProvider({
     setShouldRespondToKeyboardCommands,
     setShareModalProps,
   }), [
-    hasLoadedWithAnimations, timezone, videoPreviewMode, isWideGrid,
+    hasLoadedWithAnimations, timezone, videoPreviewMode, isWideGrid, referenceCodesEnabled,
     areZoomControlsShown,  isUserSignedIn,
     userEmail, favoritesPreloadEmail, mediaNavigationAnimation,
     setShouldRespondToKeyboardCommands, setShareModalProps,
@@ -392,6 +395,7 @@ export default function AppStateProvider({
   return (
     <AppStateContext.Provider
       value={{
+        referenceCodesEnabled,
         // CORE
         hasLoadedWithAnimations,
         invalidateSwr,

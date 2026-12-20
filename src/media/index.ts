@@ -121,6 +121,7 @@ export interface MediaExif {
 // Raw db insert
 export interface MediaDbInsert extends MediaExif {
   customGroups?: GroupAssignments
+  referenceCode?: string | null
   id: string
   url: string
   extension: string
@@ -171,6 +172,7 @@ export interface MediaDb extends
 
 // Parsed db response
 export interface Media extends MediaDb {
+  referenceCode?: string
   mediaType: MediaType
   categories: string[]
   studio?: string
@@ -268,6 +270,8 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
     delete (photoDb as unknown as Record<string, unknown>)[field];
   }
   const mediaType = (photoDb.mediaType ?? 'photo') as MediaType;
+  const referenceCode = typeof photoDb.referenceCode === 'string'
+    ? photoDb.referenceCode.trim() || undefined : undefined;
   const dimensions = {
     mediaWidth: photoDb.mediaWidth != null ? Number(photoDb.mediaWidth) : undefined,
     mediaHeight: photoDb.mediaHeight != null ? Number(photoDb.mediaHeight) : undefined,
@@ -285,6 +289,7 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
       mediaType,
       transcodeStatus,
       title: normalizeStoredText(photoDb.title),
+      referenceCode,
 
       categories: [],
       performers: [],
@@ -312,6 +317,7 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card
     ...dimensions,
     transcodeStatus,
     title: normalizeStoredText(photoDb.title),
+    referenceCode,
     tags: normalizeStoredArray(photoDb.tags),
     focalLengthFormatted:
       photoDb.focalLength
@@ -617,6 +623,7 @@ export const getKeywordsForMedia = (photo: Media) =>
     photo.id,
     photo.url,
     photo.title,
+    photo.referenceCode,
     photo.caption,
     photo.semanticDescription,
     photo.make,
@@ -631,6 +638,7 @@ export const getKeywordsForMedia = (photo: Media) =>
   ]
     .flatMap(value => (value ?? '').split(/[\/\s?&=,_{}[\]-]+/))
     .concat(photo.tags)
+    .concat(photo.referenceCode ? [photo.referenceCode] : [])
     .concat(photo.categories)
     .concat((photo.studio ?? '').split(' '))
     .concat(photo.contentType)

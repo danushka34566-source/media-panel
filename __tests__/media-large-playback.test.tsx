@@ -8,6 +8,7 @@ import { VideoPlaybackManager } from '@/utility/VideoPlaybackManager';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
+let mockReferenceCodesEnabled = true;
 const mockRouter = { prefetch: jest.fn(), push: jest.fn() };
 
 jest.mock('next/navigation', () => ({
@@ -25,6 +26,7 @@ jest.mock('../src/app/AppState', () => ({
   }),
   useAppMediaState: () => ({
     videoPreviewMode: mockVideoPreviewMode,
+    referenceCodesEnabled: mockReferenceCodesEnabled,
 
   }),
 }));
@@ -60,6 +62,23 @@ const photo = {
   contentType: [],
   performers: [],
 } as unknown as Media;
+
+it('shows a saved reference code only while enabled and omits empty metadata rows', () => {
+  const item = { ...photo, referenceCode: '0007-AB' };
+  const view = render(<MediaLarge photo={item} />);
+  try {
+    expect(screen.getByText('0007-AB')).toBeTruthy();
+    mockReferenceCodesEnabled = false;
+    view.rerender(<MediaLarge photo={item} />);
+    expect(screen.queryByText('0007-AB')).toBeNull();
+    expect(view.container.textContent).not.toContain('Reference code');
+    mockReferenceCodesEnabled = true;
+    view.rerender(<MediaLarge photo={item} />);
+    expect(screen.getByText('0007-AB')).toBeTruthy();
+    view.rerender(<MediaLarge photo={{ ...item, referenceCode: undefined }} />);
+    expect(view.container.textContent).not.toContain('Reference code');
+  } finally { mockReferenceCodesEnabled = true; view.unmount(); }
+});
 
 
 

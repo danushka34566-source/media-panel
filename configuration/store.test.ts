@@ -14,6 +14,16 @@ beforeEach(async () => {
   store = createStore(execute, {});
 });
 afterAll(async () => { await db.close(); });
+it('persists reference code visibility without deleting data or requiring a rebuild', async () => {
+  const first = await store.read();
+  expect(first.settings.PANEL_MEDIA_REFERENCE_CODES_ENABLED).toBe('1');
+  const saved = await store.save(first.revision, { PANEL_MEDIA_REFERENCE_CODES_ENABLED: '0' });
+  expect(buildHashes(saved.settings)).toEqual(buildHashes(first.settings));
+  const restarted = await createStore(execute, {}).read();
+  expect(restarted.settings.PANEL_MEDIA_REFERENCE_CODES_ENABLED).toBe('0');
+  const enabled = await store.save(restarted.revision, { PANEL_MEDIA_REFERENCE_CODES_ENABLED: '1' });
+  expect(enabled.settings.PANEL_MEDIA_REFERENCE_CODES_ENABLED).toBe('1');
+});
 it('persists glass mode across restarts without changing build settings', async () => {
   const first = await store.read();
   expect(first.settings.PANEL_HEADER_GLASS_ENABLED).toBe('1');

@@ -42,6 +42,7 @@ module.exports = [
   setting('NEXT_PUBLIC_NAV_SORT_CONTROL', 'Sort control', 'appearance', 'select', { default: '', choices: ['', 'none', 'toggle', 'menu'] }),
   setting('NEXT_PUBLIC_DEFAULT_THEME', 'Default theme', 'appearance', 'select', { default: 'system', choices: ['system', 'light', 'dark'] }),
   setting('PANEL_HEADER_GLASS_ENABLED', 'Glassy effects', 'appearance', 'boolean', { default: '1' }),
+  setting('PANEL_MEDIA_REFERENCE_CODES_ENABLED', 'Reference codes', 'appearance', 'boolean', { default: '1' }),
   ...[
     ['GRID_HOMEPAGE', 'Grid homepage'], ['HIDE_CATEGORIES_ON_MOBILE', 'Hide groups on mobile'],
     ['HIDE_CATEGORY_IMAGE_HOVERS', 'Hide group image previews'], ['EXHAUSTIVE_SIDEBAR_CATEGORIES', 'Expand sidebar groups'],

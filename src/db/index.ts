@@ -30,6 +30,7 @@ const buildSearchDocument = () =>
     COALESCE(id::text, ''),
     COALESCE(url, ''),
     COALESCE(title, ''),
+    COALESCE(reference_code, ''),
     COALESCE(caption, ''),
     COALESCE(semantic_description, ''),
     COALESCE(tags::text, ''),

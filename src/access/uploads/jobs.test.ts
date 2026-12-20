@@ -6,6 +6,8 @@ import { uploadDetails } from './details';
 
 let mockDb: PGlite;
 let mockUniqueNames = false;
+let mockReferenceCodesEnabled = true;
+jest.mock('@/media/reference-code-configuration', () => ({ mediaReferenceCodesEnabled: async () => mockReferenceCodesEnabled }));
 let mockTail: Promise<unknown> = Promise.resolve();
 const mockQuery = async (text: string, params?: unknown[]) => {
   const result = !params && text.trim().includes(';')
@@ -40,9 +42,9 @@ jest.mock('./storage', () => ({
 }));
 jest.mock('@/media/query', () => ({
   insertMediaWithSql: async (media: Record<string, unknown>) => {
-    await mockQuery(`INSERT INTO media(id,url,media_type,title,tags,hidden,caption,semantic_description,categories,studio,performers,content_type,exclude_from_feeds,poster_url,preview_url,transcode_status,custom_groups)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-    ['id','url','mediaType','title','tags','hidden','caption','semanticDescription','categories','studio','performers','contentType','excludeFromFeeds','posterUrl','previewUrl','transcodeStatus','customGroups'].map(key => key === 'customGroups' ? JSON.stringify(media[key] ?? {}) : media[key] ?? null));
+    await mockQuery(`INSERT INTO media(id,url,media_type,title,tags,hidden,caption,semantic_description,categories,studio,performers,content_type,exclude_from_feeds,poster_url,preview_url,transcode_status,custom_groups,reference_code)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+    ['id','url','mediaType','title','tags','hidden','caption','semanticDescription','categories','studio','performers','contentType','excludeFromFeeds','posterUrl','previewUrl','transcodeStatus','customGroups','referenceCode'].map(key => key === 'customGroups' ? JSON.stringify(media[key] ?? {}) : media[key] ?? null));
     return media.id;
   },
 }));
@@ -62,7 +64,8 @@ beforeAll(async () => {
     CREATE TABLE nileframe_connector_settings(id boolean PRIMARY KEY,sync_enabled boolean);
     CREATE TABLE media(id text PRIMARY KEY,url varchar(255),media_type text,title text,tags text[],hidden boolean,
       caption text,semantic_description text,categories text[],studio text,performers text[],content_type text[],
-      exclude_from_feeds boolean,poster_url text,preview_url text,transcode_status text,custom_groups jsonb DEFAULT '{}'::jsonb,updated_at timestamptz DEFAULT now());
+      exclude_from_feeds boolean,poster_url text,preview_url text,transcode_status text,reference_code text,custom_groups jsonb DEFAULT '{}'::jsonb,updated_at timestamptz DEFAULT now());
+    CREATE UNIQUE INDEX media_reference_code_unique ON media(lower(btrim(reference_code))) WHERE NULLIF(btrim(reference_code),'') IS NOT NULL;
     CREATE TABLE albums(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),title text,slug text UNIQUE);
     CREATE TABLE album_media(album_id uuid REFERENCES albums(id),media_id text REFERENCES media(id),PRIMARY KEY(album_id,media_id));
   `);
@@ -174,4 +177,55 @@ it('persists custom groups from the uploading draft through registration and lat
   await updateJobDetails(owner, file.id, { revision: 2, details: { ...first, title: 'Only the title changed', customGroups: JSON.stringify({ 'custom-project': ['Work'] }) } });
   expect((await mockQuery('SELECT custom_groups FROM media WHERE id=$1', [mediaId])).rows[0])
     .toEqual({ custom_groups: { 'custom-project': ['Updated elsewhere'] } });
+});
+
+it('retains a reference code across registration and older draft clients, and clears it explicitly', async () => {
+  const file = input();
+  await createJob(owner, file);
+  await updateJobDetails(owner, file.id, { revision: 0, details: { ...details(), referenceCode: '  0007-AB  ' } });
+  // An older client updates another field before registration.
+  await updateJobDetails(owner, file.id, { revision: 1, details: details('Older client') });
+  await completeJob(owner, file.id, { source: [] });
+  const { mediaId } = await registerJob(owner, file.id);
+  expect((await mockQuery('SELECT reference_code FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ reference_code: '0007-AB' });
+  await updateJobDetails(owner, file.id, { revision: 2, details: details('After registration') });
+  expect((await mockQuery('SELECT reference_code FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ reference_code: '0007-AB' });
+  await updateJobDetails(owner, file.id, { revision: 3, details: { ...details(), referenceCode: '' } });
+  expect((await mockQuery('SELECT reference_code FROM media WHERE id=$1', [mediaId])).rows[0])
+    .toEqual({ reference_code: null });
+});
+
+it('rejects an assigned reference code without committing the draft edit', async () => {
+  const first = input(), second = input();
+  await createJob(owner, first);
+  await updateJobDetails(owner, first.id, { revision: 0, details: { ...details(), referenceCode: 'MOV-001' } });
+  await completeJob(owner, first.id, { source: [] });
+  await registerJob(owner, first.id);
+  await createJob(owner, second);
+  await expect(updateJobDetails(owner, second.id, { revision: 0, details: { ...details(), referenceCode: 'mov-001' } }))
+    .rejects.toThrow('already assigned');
+  expect((await readJob(owner, second.id)).revision).toBe(0);
+  await updateJobDetails(owner, second.id, { revision: 0, details: { ...details(), referenceCode: 'MOV-002' } });
+  await completeJob(owner, second.id, { source: [] });
+  await registerJob(owner, second.id);
+  expect((await mockQuery('SELECT reference_code FROM media ORDER BY reference_code')).rows)
+    .toEqual([{ reference_code: 'MOV-001' }, { reference_code: 'MOV-002' }]);
+});
+
+it('preserves a saved draft code while disabled even if a stale editor tries to clear it', async () => {
+  const file = input(); await createJob(owner, file);
+  await updateJobDetails(owner, file.id, { revision: 0, details: { ...details(), referenceCode: 'KEEP-001' } });
+  try {
+    mockReferenceCodesEnabled = false;
+    await updateJobDetails(owner, file.id, { revision: 1, details: { ...details('Updated title'), referenceCode: '' } });
+    await completeJob(owner, file.id, { source: [] });
+    const { mediaId } = await registerJob(owner, file.id);
+    expect((await mockQuery('SELECT reference_code FROM media WHERE id=$1', [mediaId])).rows[0])
+      .toEqual({ reference_code: 'KEEP-001' });
+    await updateJobDetails(owner, file.id, { revision: 2, details: { ...details(), referenceCode: 'REPLACE-001' } });
+    expect((await mockQuery('SELECT reference_code FROM media WHERE id=$1', [mediaId])).rows[0])
+      .toEqual({ reference_code: 'KEEP-001' });
+  } finally { mockReferenceCodesEnabled = true; }
 });

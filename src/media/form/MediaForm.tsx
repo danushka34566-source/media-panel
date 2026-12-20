@@ -288,7 +288,7 @@ export default function MediaForm({
     .sort((a, b) => a.localeCompare(b))
     .join(',');
 
-  const { canDelete, confirmDialog, invalidateSwr, shouldDebugImageFallbacks } =
+  const { canDelete, confirmDialog, invalidateSwr, shouldDebugImageFallbacks, referenceCodesEnabled } =
     useAppState();
 
   const appText = useAppText();
@@ -652,6 +652,7 @@ export default function MediaForm({
     hideIfEmpty?: boolean,
     shouldHide?: FormMeta['shouldHide'],
   ) => {
+    if (key === 'referenceCode' && referenceCodesEnabled === false) return true;
     const group = GROUP_FOR_MEDIA_FIELD[key];
     if (group && !groupEnabled(group, formData.mediaType || initialMediaForm.mediaType || 'photo')) return true;
     if (
@@ -749,6 +750,7 @@ export default function MediaForm({
     excludeFields,
     visibleSectionNames,
     groupEnabled,
+    referenceCodesEnabled,
   ]);
 
   const hiddenFields = useMemo(() =>
@@ -775,6 +777,7 @@ export default function MediaForm({
     excludeFields,
     visibleSectionNames,
     groupEnabled,
+    referenceCodesEnabled,
   ]);
 
   const ref = useRef<HTMLDivElement>(null);
@@ -965,12 +968,21 @@ export default function MediaForm({
         action={async data => {
           try {
             if (uploadDraft) { await uploadDraft.onSave(); return; }
-            await (type === 'create'
+            const result = await (type === 'create'
               ? createMediaAction
               : inlineEdit
                 ? updateMediaInlineAction
                 : updateMediaAction
             )(data);
+            if (result && 'error' in result) {
+              setFormErrors(current => ({ ...current, [result.field]: result.error }));
+              requestAnimationFrame(() => {
+                const field = document.getElementById(result.field);
+                field?.focus({ preventScroll: true });
+                field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              });
+              return;
+            }
             if (inlineEdit) { onUpdated?.(); }
           } catch (e: any) {
             if (e.message !== 'NEXT_REDIRECT') {

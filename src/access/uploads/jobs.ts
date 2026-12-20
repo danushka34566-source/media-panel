@@ -9,6 +9,11 @@ import type { PoolClient } from 'pg';
 import { query, sqlInTransaction, withPostgresTransaction } from '@/platforms/postgres';
 import { safelyQuery } from '@/db/query';
 import { insertMediaWithSql } from '@/media/query';
+import { mediaReferenceCodesEnabled } from '@/media/reference-code-configuration';
+import {
+  MEDIA_REFERENCE_CODE_CONFLICT, MediaReferenceCodeError,
+  normalizeMediaReferenceCode,
+} from '@/media/reference-code';
 import { generateLocalNaivePostgresString, generateLocalPostgresString } from '@/utility/date';
 import { generateMediaNanoid } from '@/utility/nanoid';
 import { assignProcessor, ensureProcessorDevices } from '@/access/processor-devices';
@@ -320,6 +325,8 @@ function editorialValues(details: UploadDetails) {
   return {
     customGroups: parseGroupAssignments(details.customGroups),
     title: details.title, caption: details.caption, semanticDescription: details.semanticDescription,
+    referenceCode: details.referenceCode === undefined
+      ? undefined : normalizeMediaReferenceCode(details.referenceCode) ?? null,
     tags: [...new Set([...detailList(details.tags).filter(tag => tag !== 'favs'), ...(details.favorite === 'true' ? ['favs'] : [])])],
     categories: detailList(details.categories), studio: details.studio || undefined,
     performers: detailList(details.performers), contentType: detailList(details.contentType),
@@ -344,11 +351,18 @@ async function replaceAlbums(client: PoolClient, mediaId: string, titles: string
 
 export async function updateJobDetails(owner: string, id: string, update: z.infer<typeof detailsUpdate>) {
   await schema();
+  const referenceCodesEnabled = await mediaReferenceCodesEnabled();
   return safelyQuery(() => withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
     if (job.status === 'cancelled') throw new UploadError(409, 'upload_closed', 'This upload was cancelled.');
     if (job.details_closed) throw new UploadError(409, 'editor_opened', 'Continue editing on the media edit page.');
-    const details = uploadDetails.parse(update.details);
+    const codeWasProvided = referenceCodesEnabled && update.details.referenceCode !== undefined;
+    const details = uploadDetails.parse({
+      ...update.details,
+      ...!referenceCodesEnabled && { referenceCode: undefined },
+      ...!codeWasProvided && job.details?.referenceCode !== undefined
+        && { referenceCode: job.details.referenceCode },
+    });
     const customGroups = parseGroupAssignments(details.customGroups);
     if (Object.keys(customGroups).length) {
       const previous = parseGroupAssignments(job.details?.customGroups ?? '{}');
@@ -371,19 +385,31 @@ export async function updateJobDetails(owner: string, id: string, update: z.infe
     const permission = await client.query('SELECT id FROM auth_users WHERE id=$1 AND status=\'active\' AND role IN (\'admin\',\'superadmin\') FOR SHARE', [owner]);
     if (!permission.rowCount) throw new UploadError(403, 'access_revoked', 'Your panel access changed.');
     // Registration holds the same row lock: edits immediately before or after it are retained.
+    const code = normalizeMediaReferenceCode(details.referenceCode);
+    if (codeWasProvided && code && code !== job.details?.referenceCode) {
+      const conflict = await client.query(`
+        SELECT id FROM media WHERE lower(btrim(reference_code))=lower($1)
+          AND ($2::text IS NULL OR id<>$2) LIMIT 1
+      `, [code, job.media_id ?? null]);
+      if (conflict.rowCount) {
+        throw new MediaReferenceCodeError(MEDIA_REFERENCE_CODE_CONFLICT);
+      }
+    }
     if (job.media_id) {
       const values = editorialValues(details);
       const result = await client.query(`
         UPDATE media SET custom_groups=CASE WHEN $17::boolean THEN $16::jsonb ELSE custom_groups END,
           title=$2,caption=$3,semantic_description=$4,tags=$5,categories=$6,
           studio=$7,performers=$8,content_type=$9,hidden=$10,exclude_from_feeds=$11,
+          reference_code=CASE WHEN $19::boolean THEN $18 ELSE reference_code END,
           poster_url=CASE WHEN $14::boolean THEN $12 ELSE poster_url END,
           preview_url=CASE WHEN $15::boolean THEN $13 ELSE preview_url END,updated_at=now() WHERE id=$1
       `, [job.media_id,values.title,values.caption,values.semanticDescription,values.tags,values.categories,
         values.studio ?? null,values.performers,values.contentType,values.hidden,values.excludeFromFeeds,
         values.posterUrl ?? null,values.previewUrl ?? null,
         details.posterUrl !== (job.details?.posterUrl ?? ''), details.previewUrl !== (job.details?.previewUrl ?? ''),
-        JSON.stringify(values.customGroups), details.customGroups !== (job.details?.customGroups ?? '{}')]);
+        JSON.stringify(values.customGroups), details.customGroups !== (job.details?.customGroups ?? '{}'),
+        values.referenceCode ?? null, codeWasProvided]);
       if (!result.rowCount) throw new UploadError(410, 'media_removed', 'This media was removed.');
       await replaceAlbums(client, job.media_id, details.albums);
     }

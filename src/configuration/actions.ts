@@ -11,7 +11,7 @@ export async function saveConfigurationAction(revision: number, updates: Record<
   return runAuthenticatedAdminServerAction(async () => {
     try {
       const saved = await panelConfiguration.save(revision, updates, clearSecrets, complete);
-      if ('PANEL_HEADER_GLASS_ENABLED' in updates) revalidatePath('/', 'layout');
+      if ('PANEL_HEADER_GLASS_ENABLED' in updates || 'PANEL_MEDIA_REFERENCE_CODES_ENABLED' in updates) revalidatePath('/', 'layout');
       revalidatePath('/admin/settings');
       revalidatePath('/admin/settings/setup');
       return { configuration: await configurationView(saved) };

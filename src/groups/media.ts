@@ -3,10 +3,20 @@ import { GroupAssignments, parseGroupAssignments, GROUP_FOR_MEDIA_FIELD, groupAl
 import { getGroupCatalog } from './server';
 import { getMedia } from '@/media/query';
 import { convertFormDataToMediaDbInsert } from '@/media/form';
+import { mediaReferenceCodesEnabled } from '@/media/reference-code-configuration';
 // Validate once before the normal INSERT/UPDATE. Assignments live in the same
 // media row, so metadata and groups are committed by the same SQL statement.
 export async function convertMediaFormWithGroups(form: FormData) {
   const raw = form.get('customGroups');
+  // Disabled fields from an older open editor must neither overwrite nor
+  // clear stored codes. Remove the field before its normal validation.
+  if (!await mediaReferenceCodesEnabled()) {
+    const enabledForm = new FormData();
+    for (const [key, value] of form) {
+      if (key !== 'referenceCode') enabledForm.append(key, value);
+    }
+    form = enabledForm;
+  }
   const photo = convertFormDataToMediaDbInsert(form);
   if (raw === null) { return photo; }
   const assignments = parseGroupAssignments(raw);

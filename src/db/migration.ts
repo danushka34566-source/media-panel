@@ -321,6 +321,15 @@ export const MIGRATIONS: Migration[] = [{
   fields: ['custom_groups'],
   run: () => query(`ALTER TABLE media ADD COLUMN IF NOT EXISTS custom_groups JSONB NOT NULL DEFAULT '{}'::jsonb;
     CREATE INDEX IF NOT EXISTS media_custom_groups_idx ON media USING GIN(custom_groups);`),
+}, {
+  label: '17: Media Reference Codes',
+  fields: ['reference_code'],
+  run: () => query(`
+    ALTER TABLE media ADD COLUMN IF NOT EXISTS reference_code VARCHAR(255);
+    CREATE UNIQUE INDEX IF NOT EXISTS media_reference_code_unique
+      ON media (lower(btrim(reference_code)))
+      WHERE NULLIF(btrim(reference_code), '') IS NOT NULL;
+  `),
 }];
 
 export const migrationForError = (e: any) =>

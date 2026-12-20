@@ -2,10 +2,12 @@
 
 import { convertFormDataToMediaDbInsert } from './form';
 import { convertMediaFormWithGroups } from '@/groups/media';
+import { referenceCodeActionError } from './reference-code';
 
 
 import {
   insertMedia,
+  assertMediaReferenceCodeAvailable,
   deleteMediaCategoryGlobally,
   deleteMediaContentTypeGlobally,
   deleteMediaPerformerGlobally,
@@ -482,8 +484,18 @@ const applyConvertedMediaToMedia = (
 
 // Private actions
 
-export const createMediaAction = async (formData: FormData) =>
+const runMediaFormAction = <T>(action: () => Promise<T>) =>
   runAuthenticatedAdminServerAction(async () => {
+    try { return await action(); }
+    catch (error) {
+      const message = referenceCodeActionError(error);
+      if (message) { return { error: message, field: 'referenceCode' as const }; }
+      throw error;
+    }
+  });
+
+export const createMediaAction = async (formData: FormData) =>
+  runMediaFormAction(async () => {
 
     const originalFileNameFromForm =
       formData.get('uploadOriginalFileName')?.toString();
@@ -495,6 +507,10 @@ export const createMediaAction = async (formData: FormData) =>
     if (!formData.get('id')) {
       photo.id = await generateUniqueMediaId();
     }
+    // A create/re-register form with an empty code must not clear a code
+    // already owned by the canonical record. Clearing belongs to editing.
+    if (photo.referenceCode === null) { photo.referenceCode = undefined; }
+    await assertMediaReferenceCodeAvailable(photo.referenceCode, photo.id);
 
     const generatedTitleFromUploadFileName =
       deriveTitleFromOriginalFileName(
@@ -1405,23 +1421,23 @@ const updateMediaFromFormData = async (formData: FormData) => {
   photo.title = normalizedUpdatedTitle ?? photo.title ?? undefined;
 
   const albumTitles = getAlbumTitlesFromFormData(formData);
-  await addAlbumTitlesToMedia(albumTitles, photo.id);
-
+  // A rejected code must not modify the item's album membership.
   await updateMedia(photo);
+  await addAlbumTitlesToMedia(albumTitles, photo.id);
 
   revalidateAllKeysAndPaths();
   return photo;
 };
 
 export const updateMediaAction = async (formData: FormData) =>
-  runAuthenticatedAdminServerAction(async () => {
+  runMediaFormAction(async () => {
     await updateMediaFromFormData(formData);
 
     redirect(PATH_ADMIN_MEDIA);
   });
 
 export const updateMediaInlineAction = async (formData: FormData) =>
-  runAuthenticatedAdminServerAction(async () => {
+  runMediaFormAction(async () => {
     const photo = await updateMediaFromFormData(formData);
     return { success: true, title: photo.title } as const;
   });

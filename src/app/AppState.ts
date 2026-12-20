@@ -38,6 +38,7 @@ export type AppStateContextType = {
   timezone?: string
   supportsHover?: boolean
   videoPreviewMode?: VideoPreviewMode
+  referenceCodesEnabled?: boolean
   setVideoPreviewMode?: Dispatch<SetStateAction<VideoPreviewMode>>
   // MODAL
   isCommandKOpen?: boolean
@@ -113,7 +114,7 @@ export const AppStateContext = createContext<AppStateContextType>({
 export const useAppState = () => use(AppStateContext);
 
 export type AppMediaState = Pick<AppStateContextType,
-  'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' |
+  'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' | 'referenceCodesEnabled' |
   'isWideGrid' | 'areZoomControlsShown'  |
   'isUserSignedIn' | 'userEmail' | 'favoritesPreloadEmail' | 'setNextMediaAnimation' |
   'setShouldRespondToKeyboardCommands' | 'setShareModalProps'>;

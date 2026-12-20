@@ -2,6 +2,7 @@
 import {
   sql,
   query,
+  withPostgresTransaction,
   type Primitive,
 } from '@/platforms/postgres';
 import { convertArrayToPostgresString } from '@/db';
@@ -52,6 +53,10 @@ import {
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 import { mapWithConcurrency } from '@/utility/concurrency';
+import {
+  MEDIA_REFERENCE_CODE_CONFLICT, MediaReferenceCodeError,
+  normalizeMediaReferenceCode,
+} from './reference-code';
 
 const parseMediaRowsSafely = (
   rows: MediaDb[],
@@ -277,6 +282,7 @@ export const createMediaTable = () =>
       aspect_ratio REAL DEFAULT 1.5,
       blur_data TEXT,
       title VARCHAR(255),
+      reference_code VARCHAR(255),
       caption TEXT,
       semantic_description TEXT,
       tags VARCHAR(255)[],
@@ -302,6 +308,9 @@ export const createMediaTable = () =>
       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS media_custom_groups_idx ON media USING GIN(custom_groups);
+    CREATE UNIQUE INDEX IF NOT EXISTS media_reference_code_unique
+      ON media (lower(btrim(reference_code)))
+      WHERE NULLIF(btrim(reference_code), '') IS NOT NULL;
   `;
 
 // Must provide id as 12-digit media id
@@ -330,6 +339,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       aspect_ratio,
       blur_data,
       title,
+      reference_code,
       caption,
       semantic_description,
       tags,
@@ -374,6 +384,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
       ${photo.aspectRatio},
       ${photo.blurData},
       ${photo.title},
+      ${normalizeMediaReferenceCode(photo.referenceCode)},
       ${photo.caption},
       ${photo.semanticDescription},
       ${convertArrayToPostgresString(photo.tags)},
@@ -422,6 +433,7 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
           THEN media.title
         ELSE EXCLUDED.title
       END,
+      reference_code=COALESCE(EXCLUDED.reference_code, media.reference_code),
       caption=EXCLUDED.caption,
       semantic_description=EXCLUDED.semantic_description,
       tags=EXCLUDED.tags,
@@ -450,6 +462,25 @@ export const insertMediaWithSql = (photo: MediaDbInsert, execute: typeof sql) =>
 export const insertMedia = (photo: MediaDbInsert) =>
   safelyQuery(() => insertMediaWithSql(photo, sql), 'insertMedia');
 
+// Check before moving/processing an upload. The unique index also protects
+// simultaneous saves; normal edits use one atomic UPDATE below.
+export const assertMediaReferenceCodeAvailable = async (
+  value: string | null | undefined,
+  excludedId?: string,
+) => {
+  const code = normalizeMediaReferenceCode(value);
+  if (!code) { return; }
+  const result = await safelyQuery(() => query<{ id: string }>(`
+    SELECT id FROM media
+    WHERE lower(btrim(reference_code))=lower($1)
+      AND ($2::text IS NULL OR id<>$2)
+    LIMIT 1
+  `, [code, excludedId ?? null]), 'checkMediaReferenceCode');
+  if (result.rows.length) {
+    throw new MediaReferenceCodeError(MEDIA_REFERENCE_CODE_CONFLICT);
+  }
+};
+
 export const updateMedia = (photo: MediaDbInsert) =>
   safelyQuery(() => sql`
     UPDATE media SET
@@ -474,6 +505,9 @@ export const updateMedia = (photo: MediaDbInsert) =>
       aspect_ratio=${photo.aspectRatio},
       blur_data=${photo.blurData},
       title=${photo.title},
+      reference_code=CASE WHEN ${photo.referenceCode !== undefined}
+        THEN ${normalizeMediaReferenceCode(photo.referenceCode)}
+        ELSE reference_code END,
       caption=${photo.caption},
       semantic_description=${photo.semanticDescription},
       tags=${convertArrayToPostgresString(photo.tags)},
@@ -670,14 +704,25 @@ export const consolidateDuplicateMediaRecords = (
 ) =>
   duplicateIds.length === 0
     ? Promise.resolve()
-    : safelyQuery(async () => {
+    : safelyQuery(() => withPostgresTransaction(async client => {
       const duplicateIdArray = convertArrayToPostgresString(duplicateIds);
-      const hasAlbumMediaTable = await query<{ exists: boolean }>(`
+      const { rows: records } = await client.query<{ id: string, reference_code: string | null }>(`
+        SELECT id,reference_code FROM media
+        WHERE id=$1 OR id=ANY($2) ORDER BY id FOR UPDATE
+      `, [canonicalId, duplicateIdArray]);
+      const canonical = records.find(record => record.id === canonicalId);
+      if (!canonical) { throw new Error('The media record to keep was not found.'); }
+      if (records.filter(record => record.reference_code?.trim()).length > 1) {
+        throw new MediaReferenceCodeError(
+          'These records have different reference codes. Resolve the codes before merging.',
+        );
+      }
+      const hasAlbumMediaTable = await client.query<{ exists: boolean }>(`
         SELECT to_regclass('album_media') IS NOT NULL AS exists
       `).then(({ rows }) => rows[0]?.exists);
 
       if (hasAlbumMediaTable) {
-        await query(`
+        await client.query(`
           INSERT INTO album_media (album_id, media_id, sort_order)
           SELECT album_id, $1, sort_order
           FROM album_media
@@ -689,15 +734,22 @@ export const consolidateDuplicateMediaRecords = (
         ]);
       }
 
-      return query(`
+      const removed = await client.query<{ reference_code: string | null }>(`
         DELETE FROM media
         WHERE id = ANY($1)
         AND id <> $2
+        RETURNING reference_code
       `, [
         duplicateIdArray,
         canonicalId,
       ]);
-    }, 'consolidateDuplicateMediaRecords');
+      const inheritedCode = removed.rows.find(record => record.reference_code?.trim())?.reference_code;
+      if (!canonical.reference_code?.trim() && inheritedCode) {
+        await client.query('UPDATE media SET reference_code=$2,updated_at=now() WHERE id=$1',
+          [canonicalId, normalizeMediaReferenceCode(inheritedCode)]);
+      }
+      return removed;
+    }), 'consolidateDuplicateMediaRecords');
 
 export const cleanupExactDuplicateMediaRecords = () =>
   safelyQuery(() => query(`
@@ -708,6 +760,12 @@ export const cleanupExactDuplicateMediaRecords = () =>
         WHERE table_name='media'
       ) THEN
         IF EXISTS (
+          SELECT url FROM media GROUP BY url
+          HAVING COUNT(*) FILTER (WHERE NULLIF(btrim(reference_code), '') IS NOT NULL) > 1
+        ) THEN
+          RAISE EXCEPTION 'Resolve different reference codes before merging duplicate media.';
+        END IF;
+        IF EXISTS (
           SELECT 1 FROM information_schema.tables
           WHERE table_name='album_media'
         ) THEN
@@ -716,11 +774,13 @@ export const cleanupExactDuplicateMediaRecords = () =>
               id,
               FIRST_VALUE(id) OVER (
                 PARTITION BY url
-                ORDER BY created_at ASC, updated_at ASC, id ASC
+                ORDER BY (NULLIF(btrim(reference_code), '') IS NOT NULL) DESC,
+                  created_at ASC, updated_at ASC, id ASC
               ) AS keeper_id,
               ROW_NUMBER() OVER (
                 PARTITION BY url
-                ORDER BY created_at ASC, updated_at ASC, id ASC
+                ORDER BY (NULLIF(btrim(reference_code), '') IS NOT NULL) DESC,
+                  created_at ASC, updated_at ASC, id ASC
               ) AS duplicate_rank
             FROM media
           )
@@ -737,7 +797,8 @@ export const cleanupExactDuplicateMediaRecords = () =>
             id,
             ROW_NUMBER() OVER (
               PARTITION BY url
-              ORDER BY created_at ASC, updated_at ASC, id ASC
+              ORDER BY (NULLIF(btrim(reference_code), '') IS NOT NULL) DESC,
+                created_at ASC, updated_at ASC, id ASC
             ) AS duplicate_rank
           FROM media
         )
@@ -1059,7 +1120,7 @@ const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
 const gridMediaColumns = (alias: 'p' | 'm') => `${alias}.id, ${alias}.url, ${alias}.extension,
   ${alias}.media_type, ${alias}.aspect_ratio,
   ${alias}.media_width, ${alias}.media_height, ${alias}.poster_url, ${alias}.preview_url,
-  ${alias}.title, ${alias}.semantic_description, ${alias}.custom_groups,
+  ${alias}.title, ${alias}.reference_code, ${alias}.semantic_description, ${alias}.custom_groups,
   ${alias}.taken_at, ${alias}.taken_at_naive, ${alias}.updated_at, ${alias}.created_at,
   ${alias}.hidden, ${alias}.exclude_from_feeds`;
 

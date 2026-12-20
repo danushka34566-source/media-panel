@@ -20,6 +20,10 @@ import { convertStringToArray } from '@/utility/string';
 import { generateMediaNanoid } from '@/utility/nanoid';
 import { TAG_FAVS, getValidationMessageForTags } from '@/tag';
 import { GROUP_VALUES_ERROR, parseGroupAssignments } from '@/groups';
+import {
+  MEDIA_REFERENCE_CODE_MAX_LENGTH, normalizeMediaReferenceCode,
+  referenceCodeValidationMessage,
+} from '../reference-code';
 
 
 import { ReactNode } from 'react';
@@ -118,6 +122,16 @@ const FORM_METADATA = (
     capitalize: true,
     validateStringMaxLength: STRING_MAX_LENGTH_SHORT,
     shouldNotOverwriteWithNullDataOnSync: true,
+  },
+  referenceCode: {
+    section: 'text',
+    label: 'reference code',
+    note: 'Optional. Unique within this panel; codes are not case-sensitive.',
+    spellCheck: false,
+    validate: referenceCodeValidationMessage,
+    validateStringMaxLength: MEDIA_REFERENCE_CODE_MAX_LENGTH,
+    shouldNotOverwriteWithNullDataOnSync: true,
+    shouldHide: hideIfNotVideo,
   },
   caption: {
     section: 'text',
@@ -504,6 +518,10 @@ export const convertFormDataToMediaDbInsert = (
   const photoForm = formData instanceof FormData
     ? Object.fromEntries(formData) as MediaFormData
     : formData;
+  // null explicitly clears a code; an omitted field leaves it unchanged
+  // during worker refreshes and older clients' metadata updates.
+  const referenceCode = Object.hasOwn(photoForm, 'referenceCode')
+    ? normalizeMediaReferenceCode(photoForm.referenceCode) ?? null : undefined;
 
   // Capture tags before 'favorite' is excluded from insert
   const tags = (convertStringToArray(photoForm.tags) ?? [])
@@ -542,6 +560,7 @@ export const convertFormDataToMediaDbInsert = (
 
   return {
     ...(photoForm as MediaFormData & { film?: FujifilmSimulation }),
+    referenceCode,
     ...!photoForm.id && { id: generateMediaNanoid() },
     // Delete array field when empty
     tags: tags.length > 0 ? tags : undefined,

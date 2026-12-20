@@ -7,6 +7,7 @@ import { getConnectorSettings } from '@/access/settings';
 import { readBoundedJson } from '@/access/request';
 import { UploadError } from './jobs';
 import { desktopUploadStorage } from './storage';
+import { MEDIA_REFERENCE_CODE_CONFLICT, referenceCodeActionError } from '@/media/reference-code';
 
 const headers = { 'Cache-Control': 'no-store' };
 
@@ -41,6 +42,14 @@ export async function desktopRequest(handler: () => Promise<Response>) {
   try {
     return await handler();
   } catch (error) {
+    const referenceError = referenceCodeActionError(error);
+    if (referenceError) {
+      const conflict = referenceError === MEDIA_REFERENCE_CODE_CONFLICT;
+      return desktopResponse({
+        code: conflict ? 'reference_code_conflict' : 'invalid_reference_code',
+        error: referenceError,
+      }, conflict ? 409 : 400);
+    }
     if (error instanceof UploadError) {
       return desktopResponse({ code: error.code, error: error.message }, error.status);
     }

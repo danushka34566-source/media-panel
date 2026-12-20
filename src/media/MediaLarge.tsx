@@ -253,7 +253,7 @@ function MediaPictureInPictureButton({ onClick }: { onClick: () => Promise<void>
 }
 
 type MediaLargeAppState = Pick<AppStateContextType,
-  'videoPreviewMode' | 'areZoomControlsShown'  |
+  'videoPreviewMode' | 'areZoomControlsShown' | 'referenceCodesEnabled' |
   'isUserSignedIn' | 'setNextMediaAnimation' |
   'setShouldRespondToKeyboardCommands'>;
 
@@ -263,6 +263,7 @@ export default function MediaLarge(
   const pathname = usePathname();
   const {
     videoPreviewMode,
+    referenceCodesEnabled,
     areZoomControlsShown,
 
 
@@ -275,6 +276,7 @@ export default function MediaLarge(
   // and upload updates out of the player subtree unless its inputs change.
   return <MediaLargeContent {...props} sortBy={props.sortBy ?? getFeedSortByFromPath(pathname)} {...{
     videoPreviewMode,
+    referenceCodesEnabled,
     areZoomControlsShown,
 
 
@@ -339,6 +341,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   sortBy: feedSortBy,
   shuffleSeed,
   videoPreviewMode = 'smart',
+  referenceCodesEnabled = true,
   areZoomControlsShown,
 
 
@@ -1587,9 +1590,11 @@ const MediaLargeContent = memo(function MediaLargeContent({
     Boolean(photo.studio) ||
     photo.performers.length > 0
   );
+  const showReferenceCode = referenceCodesEnabled && isVideo && Boolean(photo.referenceCode);
   const showVideoMeta =
     isVideo &&
     (
+      showReferenceCode ||
       photo.durationSeconds ||
       (photo.mediaWidth && photo.mediaHeight) ||
       photo.frameRate ||
@@ -1621,6 +1626,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     showCameraContent || showLensContent || showTagsContent;
 
   const hasMetaContent =
+    showReferenceCode ||
     showCameraContent ||
     showLensContent ||
     showTagsContent ||
@@ -2337,6 +2343,11 @@ const MediaLargeContent = memo(function MediaLargeContent({
                   </div>
                   {showVideoMeta &&
                   <ul className="text-medium space-y-1">
+                    {showReferenceCode && <li className="break-words">
+                      Reference code · <span className="normal-case">
+                        {photo.referenceCode}
+                      </span>
+                    </li>}
                     {videoDurationText &&
                       <li>
                         Duration · {videoDurationText}
