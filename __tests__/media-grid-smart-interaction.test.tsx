@@ -649,6 +649,136 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
   });
 
+  it('finishes a Smart swipe when its end is retargeted to the document', () => {
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `document-${index}` }) as Media);
+    const { cards, playing } = setup(photos, 4);
+    hitTest.mockReturnValue(cards[9]);
+    fireEvent.touchStart(cards[9], { touches: [{ identifier: 7, clientX: 100, clientY: 200 }] });
+    fireEvent.touchEnd(document, { touches: [], changedTouches: [{ identifier: 7 }] });
+    expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+  });
+
+  it('commits a selection already queued by a frame before dispatching the gesture retry', () => {
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `queued-${index}` }) as Media);
+    const { cards, playing, view } = setup(photos, 4);
+    const atGesture: unknown[] = [];
+    const retry = () => atGesture.push(playing());
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const reactTestGlobal = globalThis as typeof globalThis & {
+      IS_REACT_ACT_ENVIRONMENT?: boolean
+    };
+    const environment = reactTestGlobal.IS_REACT_ACT_ENVIRONMENT;
+    try {
+      hitTest.mockReturnValue(cards[9]);
+      fireEvent.touchStart(cards[9], { touches: [{ identifier: 7, clientX: 100, clientY: 200 }] });
+      // Deliberately leave this ordinary frame update uncommitted. The native
+      // end must promote it itself, before returning the browser's gesture.
+      reactTestGlobal.IS_REACT_ACT_ENVIRONMENT = false;
+      jest.advanceTimersToNextFrame();
+      expect(playing()).toEqual([]);
+      const end = new Event('touchend', { bubbles: true });
+      Object.defineProperties(end, {
+        touches: { value: [] },
+        changedTouches: { value: [{ identifier: 7 }] },
+      });
+      cards[9].dispatchEvent(end);
+      expect(atGesture).toEqual([photos.slice(4, 16).map(photo => photo.id)]);
+    } finally {
+      reactTestGlobal.IS_REACT_ACT_ENVIRONMENT = environment;
+      view.unmount();
+      window.removeEventListener('media-grid-preview-user-gesture', retry);
+    }
+  });
+
+  it('finishes a Smart swipe on a touched poster even after that poster was detached', () => {
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `detached-${index}` }) as Media);
+    const { cards, playing } = setup(photos, 4);
+    const poster = document.createElement('img');
+    cards[9].appendChild(poster);
+    hitTest.mockReturnValue(cards[9]);
+    fireEvent.touchStart(poster, { touches: [{ identifier: 4, clientX: 100, clientY: 200 }] });
+    poster.remove();
+    fireEvent.touchEnd(poster, { touches: [], changedTouches: [{ identifier: 4 }] });
+    expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+  });
+
+  it('reserves horizontal Smart gestures while allowing vertical panning and pinch zoom', () => {
+    const { view } = setup();
+    expect(view.container.querySelector<HTMLElement>('[data-grid]')?.style.touchAction)
+      .toBe('pan-y pinch-zoom');
+  });
+
+  it('completes a swipe once when capture and React handlers receive the same end', () => {
+    const retry = jest.fn();
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const { cards, view } = setup();
+    try {
+      hitTest.mockReturnValue(cards[2]);
+      fireEvent.touchStart(cards[2], { touches: [{ identifier: 3, clientX: 10, clientY: 200 }] });
+      fireEvent.touchEnd(cards[2], { touches: [], changedTouches: [{ identifier: 3 }] });
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect((retry.mock.calls[0][0] as CustomEvent).detail.activeIds).toEqual(['b', 'c', 'd']);
+    } finally {
+      view.unmount();
+      window.removeEventListener('media-grid-preview-user-gesture', retry);
+    }
+  });
+
+  it('ignores the end of an unrelated finger', () => {
+    const { cards, playing } = setup();
+    hitTest.mockReturnValue(cards[2]);
+    fireEvent.touchStart(cards[2], { touches: [{ identifier: 3, clientX: 10, clientY: 200 }] });
+    fireEvent.touchEnd(document, { touches: [], changedTouches: [{ identifier: 8 }] });
+    expect(playing()).toEqual([]);
+    fireEvent.touchEnd(document, { touches: [], changedTouches: [{ identifier: 3 }] });
+    expect(playing()).toEqual(['b', 'c', 'd']);
+  });
+
+  it('cancels pending swipe work and removes detached-target completion listeners', () => {
+    const retry = jest.fn();
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const { cards, playing, view } = setup();
+    const poster = document.createElement('img');
+    cards[2].appendChild(poster);
+    try {
+      hitTest.mockReturnValue(cards[2]);
+      fireEvent.touchStart(poster, { touches: [{ identifier: 3, clientX: 10, clientY: 200 }] });
+      poster.remove();
+      fireEvent.touchCancel(poster, { touches: [], changedTouches: [{ identifier: 3 }] });
+      nextFrame();
+      fireEvent.touchEnd(poster, { touches: [], changedTouches: [{ identifier: 3 }] });
+      expect(playing()).toEqual([]);
+      expect(retry).not.toHaveBeenCalled();
+      cards[2].appendChild(poster);
+      fireEvent.touchStart(poster, { touches: [{ identifier: 4, clientX: 10, clientY: 200 }] });
+      view.unmount();
+      fireEvent.touchEnd(poster, { touches: [], changedTouches: [{ identifier: 4 }] });
+      nextFrame();
+      expect(retry).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      window.removeEventListener('media-grid-preview-user-gesture', retry);
+    }
+  });
+
+  it('releases swipe ownership and panning restrictions when manual Smart mode ends', () => {
+    const retry = jest.fn();
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const { cards, view } = setup();
+    try {
+      hitTest.mockReturnValue(cards[2]);
+      fireEvent.touchStart(cards[2], { touches: [{ identifier: 3, clientX: 10, clientY: 200 }] });
+      view.rerender(<MediaGrid photos={media} autoplaySmartPreviews />);
+      expect(view.container.querySelector<HTMLElement>('[data-grid]')?.style.touchAction).toBe('');
+      fireEvent.touchEnd(document, { touches: [], changedTouches: [{ identifier: 3 }] });
+      nextFrame();
+      expect(retry).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      window.removeEventListener('media-grid-preview-user-gesture', retry);
+    }
+  });
+
   it('owns the first selection even before its window subscription is attached', () => {
     const add = window.addEventListener;
     const subscribe = jest.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {

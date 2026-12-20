@@ -10,6 +10,7 @@ import { useSelectMediaState } from './SelectMediaState';
 
 const AdminBatchEditPanelClient = dynamic(
   () => import('./AdminBatchEditPanelClient'),
+  { loading: () => null },
 );
 
 export default function DeferredAdminBatchEditPanel() {

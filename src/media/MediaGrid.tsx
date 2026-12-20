@@ -886,6 +886,7 @@ const MediaGridContent = memo(function MediaGridContent({
     positions: [] as PreviewPosition[],
     isTouchSelection: false,
   });
+  const requestedSmartSelectionRef = useRef(smartSelection);
   const { positions: smartPreviewPositions, isTouchSelection } = smartSelection;
   const mainPlayerSuspendsPreviews = useDetailPreviewSuspended(mainPlaybackMediaId);
   const [focusedPreview, setFocusedPreview] = useState<PreviewPosition>();
@@ -911,6 +912,10 @@ const MediaGridContent = memo(function MediaGridContent({
     : Math.floor(getCurrentPreviewIndex(focusedPreview, photos) / GRID_RENDER_BATCH_SIZE);
   const smartActivationFrameRef = useRef<number | undefined>(undefined);
   const activeSmartIdsRef = useRef<string[]>([]);
+  const smartTouchRef = useRef<{
+    identifier: number
+    release: () => void
+  } | undefined>(undefined);
   const pendingSmartCardRef = useRef<{
     getCard: () => HTMLElement | null | undefined
     includeAdjacentRows: boolean
@@ -947,12 +952,14 @@ const MediaGridContent = memo(function MediaGridContent({
         const index = committedPhotos.current.findLastIndex(photo => photo.id === id);
         return index < 0 ? [] : [{ id, index }];
       });
+    const nextSelection = { positions: nextPositions, isTouchSelection };
+    requestedSmartSelectionRef.current = nextSelection;
     setSmartSelection(current => (
       current.isTouchSelection === isTouchSelection &&
       current.positions.length === nextPositions.length &&
       current.positions.every(({ id, index }, offset) =>
         nextPositions[offset].id === id && nextPositions[offset].index === index)
-    ) ? current : { positions: nextPositions, isTouchSelection });
+    ) ? current : nextSelection);
   }, []);
   useEffect(() => {
     if (!followsSmartInput) { return; }
@@ -1021,15 +1028,34 @@ const MediaGridContent = memo(function MediaGridContent({
     smartActivationFrameRef.current ??= requestAnimationFrame(activatePendingSmartRows);
   }, [activatePendingSmartRows]);
 
-  const finishTouch = () => {
+  const finishTouch = useCallback((event: TouchEvent) => {
+    const touch = smartTouchRef.current;
+    if (!touch || event.touches.length || (event.changedTouches.length &&
+      !Array.from(event.changedTouches).some(item =>
+        item.identifier === touch.identifier))) {
+      return;
+    }
+    // The poster touched at the start can be replaced when its video mounts.
+    // Own completion independently of React's bubbling path, and consume it
+    // once even when document, original target and grid all receive the end.
+    smartTouchRef.current = undefined;
+    touch.release();
     // A quick swipe can end before the selection RAF. Commit it, and retry
     // failed members of the whole selected area, in the same user gesture.
-    flushSync(activatePendingSmartRows);
+    flushSync(() => {
+      activatePendingSmartRows();
+      // A frame may have consumed the pending card and queued its selection
+      // in a concurrent render. Promote that request too: an empty flush
+      // leaves its players absent until after the browser's gesture ends.
+      // Use a new snapshot even if a concurrent render already calculated
+      // this state; React can otherwise bail out before committing its DOM.
+      setSmartSelection({ ...requestedSmartSelectionRef.current });
+    });
     flushSync(() => window.dispatchEvent(new CustomEvent(GRID_PREVIEW_USER_GESTURE_EVENT, {
       detail: { activeIds: activeSmartIdsRef.current },
     })));
     playSelectedGridPreviews();
-  };
+  }, [activatePendingSmartRows]);
 
   const cancelQueuedSmartRows = useCallback(() => {
     mousePreviewPointRef.current = undefined;
@@ -1040,6 +1066,30 @@ const MediaGridContent = memo(function MediaGridContent({
       smartActivationFrameRef.current = undefined;
     }
   }, []);
+
+  const cancelTouch = useCallback((event?: TouchEvent) => {
+    const touch = smartTouchRef.current;
+    if (!touch || (event?.changedTouches.length &&
+      !Array.from(event.changedTouches).some(item =>
+        item.identifier === touch.identifier))) {
+      return;
+    }
+    smartTouchRef.current = undefined;
+    touch.release();
+    cancelQueuedSmartRows();
+  }, [cancelQueuedSmartRows]);
+
+  useEffect(() => {
+    if (!followsSmartInput) { return; }
+    const options = { passive: true, capture: true };
+    document.addEventListener('touchend', finishTouch, options);
+    document.addEventListener('touchcancel', cancelTouch, options);
+    return () => {
+      document.removeEventListener('touchend', finishTouch, true);
+      document.removeEventListener('touchcancel', cancelTouch, true);
+      cancelTouch();
+    };
+  }, [cancelTouch, finishTouch, followsSmartInput]);
 
   useEffect(() => {
     if (!followsSmartInput) { return; }
@@ -1061,7 +1111,22 @@ const MediaGridContent = memo(function MediaGridContent({
   }, [cancelQueuedSmartRows, followsSmartInput, queueSmartRows]);
 
   const trackTouch = (event: React.TouchEvent<HTMLDivElement>) => {
-    if (!followsSmartInput || event.touches.length !== 1) { return; }
+    if (!followsSmartInput) { return; }
+    if (event.touches.length !== 1) { cancelTouch(); return; }
+    if (event.type === 'touchstart') { cancelTouch(); }
+    if (!smartTouchRef.current) {
+      const target = event.target;
+      const options = { passive: true, capture: true };
+      target.addEventListener('touchend', finishTouch as EventListener, options);
+      target.addEventListener('touchcancel', cancelTouch as EventListener, options);
+      smartTouchRef.current = {
+        identifier: event.touches[0].identifier,
+        release: () => {
+          target.removeEventListener('touchend', finishTouch as EventListener, true);
+          target.removeEventListener('touchcancel', cancelTouch as EventListener, true);
+        },
+      };
+    }
     const { clientX: x, clientY: y } = event.touches[0];
     smartInputModeRef.current = 'touch';
     mousePreviewPointRef.current = undefined;
@@ -1254,7 +1319,11 @@ const MediaGridContent = memo(function MediaGridContent({
       ref={gridRef}
       onTouchStart={followsSmartInput ? trackTouch : undefined}
       onTouchMove={followsSmartInput ? trackTouch : undefined}
-      onTouchEnd={followsSmartInput ? finishTouch : undefined}
+      onTouchEnd={followsSmartInput
+        ? event => finishTouch(event.nativeEvent) : undefined}
+      onTouchCancel={followsSmartInput
+        ? event => cancelTouch(event.nativeEvent) : undefined}
+      style={followsSmartInput ? { touchAction: 'pan-y pinch-zoom' } : undefined}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <div

@@ -6,8 +6,14 @@ import { useAppState } from '@/app/AppState';
 import DeferredCommandK from '@/cmdk/DeferredCommandK';
 import useOnPathChange from '@/utility/useOnPathChange';
 
-const GlobalMediaUpload = dynamic(() => import('@/media/GlobalMediaUpload'));
-const ShareModals = dynamic(() => import('@/share/ShareModals'));
+// A cold background chunk must not suspend the page's interactive updates.
+// Supplying loading gives each dynamic feature its own Suspense boundary.
+const GlobalMediaUpload = dynamic(() => import('@/media/GlobalMediaUpload'), {
+  loading: () => null,
+});
+const ShareModals = dynamic(() => import('@/share/ShareModals'), {
+  loading: () => null,
+});
 
 
 export default function DeferredGlobalFeatures({
