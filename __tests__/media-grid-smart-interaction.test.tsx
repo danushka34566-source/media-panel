@@ -702,10 +702,94 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
   });
 
+  it('finishes through the owned pointer when the removed touch target never delivers touchend', () => {
+    const photos = Array.from({ length: 20 }, (_, index) => ({ id: `pointer-${index}` }) as Media);
+    const { cards, playing } = setup(photos, 4);
+    const poster = document.createElement('img');
+    cards[9].appendChild(poster);
+    hitTest.mockReturnValue(cards[9]);
+    const pointer = (target: Node, type: string, id: number) => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperties(event, {
+        pointerType: { value: 'touch' }, pointerId: { value: id }, isPrimary: { value: true },
+      });
+      fireEvent(target, event);
+    };
+    pointer(poster, 'pointerdown', 17);
+    fireEvent.touchStart(poster, { touches: [{ identifier: 4, clientX: 100, clientY: 200 }] });
+    poster.remove();
+    pointer(document, 'pointerup', 18);
+    expect(playing()).toEqual([]);
+    pointer(document, 'pointerup', 17);
+    expect(playing()).toEqual(photos.slice(4, 16).map(photo => photo.id));
+  });
+
   it('reserves horizontal Smart gestures while allowing vertical panning and pinch zoom', () => {
     const { view } = setup();
     expect(view.container.querySelector<HTMLElement>('[data-grid]')?.style.touchAction)
       .toBe('pan-y pinch-zoom');
+  });
+
+  it('keeps a touchend playback opportunity after pointerup without dispatching selection twice', () => {
+    const { cards } = setup();
+    const retry = jest.fn();
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const pointer = (target: Node, type: string) => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperties(event, {
+        pointerType: { value: 'touch' }, pointerId: { value: 17 }, isPrimary: { value: true },
+      });
+      fireEvent(target, event);
+    };
+    try {
+      hitTest.mockReturnValue(cards[2]);
+      pointer(cards[2], 'pointerdown');
+      fireEvent.touchStart(cards[2], { touches: [{ identifier: 4, clientX: 10, clientY: 200 }] });
+      pointer(document, 'pointerup');
+      fireEvent.touchEnd(document, { touches: [], changedTouches: [{ identifier: 4 }] });
+      expect(retry).toHaveBeenCalledTimes(1);
+      pointer(document, 'pointerup');
+      expect(retry).toHaveBeenCalledTimes(1);
+    } finally { window.removeEventListener('media-grid-preview-user-gesture', retry); }
+  });
+
+  it('selects through pointer completion if a replaced target lost the entire touch stream', () => {
+    const { cards, playing } = setup();
+    hitTest.mockReturnValue(cards[2]);
+    for (const [target, type] of [[cards[2], 'pointerdown'], [document, 'pointerup']] as const) {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperties(event, {
+        pointerType: { value: 'touch' }, pointerId: { value: 17 }, isPrimary: { value: true },
+        clientX: { value: 10 }, clientY: { value: 200 },
+      });
+      fireEvent(target, event);
+    }
+    expect(playing()).toEqual(['b', 'c', 'd']);
+  });
+
+  it('does not finish a cancelled pointer or a pointer that began outside the grid', () => {
+    const { cards, playing } = setup();
+    const retry = jest.fn();
+    window.addEventListener('media-grid-preview-user-gesture', retry);
+    const pointer = (target: Node, type: string) => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperties(event, {
+        pointerType: { value: 'touch' }, pointerId: { value: 17 }, isPrimary: { value: true },
+      });
+      fireEvent(target, event);
+    };
+    try {
+      pointer(document, 'pointerdown'); pointer(document, 'pointerup');
+      hitTest.mockReturnValue(cards[2]);
+      pointer(cards[2], 'pointerdown');
+      fireEvent.touchStart(cards[2], { touches: [{ identifier: 4, clientX: 10, clientY: 200 }] });
+      pointer(document, 'pointercancel');
+      fireEvent.touchCancel(document, { touches: [], changedTouches: [{ identifier: 4 }] });
+      pointer(document, 'pointerup');
+      nextFrame();
+      expect(playing()).toEqual([]);
+      expect(retry).not.toHaveBeenCalled();
+    } finally { window.removeEventListener('media-grid-preview-user-gesture', retry); }
   });
 
   it('completes a swipe once when capture and React handlers receive the same end', () => {

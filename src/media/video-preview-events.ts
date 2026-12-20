@@ -1,4 +1,5 @@
 export const VIDEO_PREVIEW_VIEWPORT_SETTLED = 'media-preview-viewport-settled';
+export const VIDEO_PREVIEW_USER_GESTURE = 'media-preview-user-gesture';
 export const VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE = 'data-media-preview-playback';
 export const findVideoPreviewPlayer = (element: Element) =>
   element.querySelector<HTMLVideoElement>('video[data-media-preview-player]');

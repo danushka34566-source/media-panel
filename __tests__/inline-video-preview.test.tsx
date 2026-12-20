@@ -1,7 +1,9 @@
 import InlineVideoPreview from '@/media/InlineVideoPreview';
 import { act, fireEvent, render } from '@testing-library/react';
 import { Activity, StrictMode } from 'react';
-import { VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_VIEWPORT_SETTLED } from '@/media/video-preview-events';
+import {
+  VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_USER_GESTURE, VIDEO_PREVIEW_VIEWPORT_SETTLED,
+} from '@/media/video-preview-events';
 
 describe('inline video preview', () => {
   it('does not restart a revoked native lease while React still reports active playback', async () => {
@@ -61,7 +63,8 @@ describe('inline video preview', () => {
     }
   });
 
-  it('retries an interrupted active play request without declaring a healthy source broken', async () => {
+  it.each([VIDEO_PREVIEW_VIEWPORT_SETTLED, VIDEO_PREVIEW_USER_GESTURE])(
+    'retries an interrupted active play request without declaring a healthy source broken (%s)', async wakeEvent => {
     jest.useFakeTimers();
     const previous = HTMLMediaElement.prototype.play;
     const play = jest.fn().mockRejectedValue(new DOMException('Scrolling interrupted playback', 'AbortError'));
@@ -81,12 +84,12 @@ describe('inline video preview', () => {
       await act(async () => { jest.advanceTimersByTime(20_000); });
       expect(play).toHaveBeenCalledTimes(5);
       play.mockResolvedValue(undefined);
-      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      fireEvent(video, new Event(wakeEvent));
       expect(play).toHaveBeenCalledTimes(6);
       expect(video.getAttribute('src')).toBe('/interrupted.mp4');
       view.rerender(<InlineVideoPreview src="/interrupted.mp4" active={false} onError={onError} />);
       play.mockClear();
-      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      fireEvent(video, new Event(wakeEvent));
       await act(async () => { jest.advanceTimersByTime(5_000); });
       expect(play).not.toHaveBeenCalled();
     } finally { view.unmount(); HTMLMediaElement.prototype.play = previous; jest.useRealTimers(); }

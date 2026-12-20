@@ -914,8 +914,10 @@ const MediaGridContent = memo(function MediaGridContent({
   const activeSmartIdsRef = useRef<string[]>([]);
   const smartTouchRef = useRef<{
     identifier: number
+    completed?: boolean
     release: () => void
   } | undefined>(undefined);
+  const smartPointerRef = useRef<{ identifier: number, release: () => void } | undefined>(undefined);
   const pendingSmartCardRef = useRef<{
     getCard: () => HTMLElement | null | undefined
     includeAdjacentRows: boolean
@@ -1028,18 +1030,7 @@ const MediaGridContent = memo(function MediaGridContent({
     smartActivationFrameRef.current ??= requestAnimationFrame(activatePendingSmartRows);
   }, [activatePendingSmartRows]);
 
-  const finishTouch = useCallback((event: TouchEvent) => {
-    const touch = smartTouchRef.current;
-    if (!touch || event.touches.length || (event.changedTouches.length &&
-      !Array.from(event.changedTouches).some(item =>
-        item.identifier === touch.identifier))) {
-      return;
-    }
-    // The poster touched at the start can be replaced when its video mounts.
-    // Own completion independently of React's bubbling path, and consume it
-    // once even when document, original target and grid all receive the end.
-    smartTouchRef.current = undefined;
-    touch.release();
+  const commitSmartGesture = useCallback(() => {
     // A quick swipe can end before the selection RAF. Commit it, and retry
     // failed members of the whole selected area, in the same user gesture.
     flushSync(() => {
@@ -1056,6 +1047,36 @@ const MediaGridContent = memo(function MediaGridContent({
     })));
     playSelectedGridPreviews();
   }, [activatePendingSmartRows]);
+
+  const releaseSmartPointer = useCallback(() => {
+    smartPointerRef.current?.release();
+    smartPointerRef.current = undefined;
+  }, []);
+
+  const finishPointer = useCallback((event: PointerEvent) => {
+    if (event.pointerType !== 'touch' ||
+        smartPointerRef.current?.identifier !== event.pointerId) { return; }
+    releaseSmartPointer();
+    // Pointer completion is retargeted when an image/dormant link is removed.
+    // Touch completion can remain trapped on that old node on mobile WebKit.
+    const { clientX: x, clientY: y } = event;
+    queueSmartRows(() => findPreviewCardAtPoint(x, y), true);
+    commitSmartGesture();
+    if (smartTouchRef.current) { smartTouchRef.current.completed = true; }
+  }, [commitSmartGesture, queueSmartRows, releaseSmartPointer]);
+
+  const finishTouch = useCallback((event: TouchEvent) => {
+    const touch = smartTouchRef.current;
+    if (!touch || event.touches.length || (event.changedTouches.length &&
+      !Array.from(event.changedTouches).some(item => item.identifier === touch.identifier))) { return; }
+    smartTouchRef.current = undefined;
+    touch.release();
+    releaseSmartPointer();
+    // Keep the actual touchend play even after pointerup: older Safari grants
+    // media activation to this task. Commit/recover the selection only once.
+    if (touch.completed) { playSelectedGridPreviews(); }
+    else { commitSmartGesture(); }
+  }, [commitSmartGesture, releaseSmartPointer]);
 
   const cancelQueuedSmartRows = useCallback(() => {
     mousePreviewPointRef.current = undefined;
@@ -1084,12 +1105,20 @@ const MediaGridContent = memo(function MediaGridContent({
     const options = { passive: true, capture: true };
     document.addEventListener('touchend', finishTouch, options);
     document.addEventListener('touchcancel', cancelTouch, options);
+    document.addEventListener('pointerup', finishPointer, options);
+    const cancelPointer = (event: PointerEvent) => {
+      if (smartPointerRef.current?.identifier === event.pointerId) { releaseSmartPointer(); }
+    };
+    document.addEventListener('pointercancel', cancelPointer, options);
     return () => {
       document.removeEventListener('touchend', finishTouch, true);
       document.removeEventListener('touchcancel', cancelTouch, true);
+      document.removeEventListener('pointerup', finishPointer, true);
+      document.removeEventListener('pointercancel', cancelPointer, true);
+      releaseSmartPointer();
       cancelTouch();
     };
-  }, [cancelTouch, finishTouch, followsSmartInput]);
+  }, [cancelTouch, finishPointer, finishTouch, followsSmartInput, releaseSmartPointer]);
 
   useEffect(() => {
     if (!followsSmartInput) { return; }
@@ -1112,7 +1141,7 @@ const MediaGridContent = memo(function MediaGridContent({
 
   const trackTouch = (event: React.TouchEvent<HTMLDivElement>) => {
     if (!followsSmartInput) { return; }
-    if (event.touches.length !== 1) { cancelTouch(); return; }
+    if (event.touches.length !== 1) { cancelTouch(); releaseSmartPointer(); return; }
     if (event.type === 'touchstart') { cancelTouch(); }
     if (!smartTouchRef.current) {
       const target = event.target;
@@ -1317,6 +1346,17 @@ const MediaGridContent = memo(function MediaGridContent({
   return (
     <div
       ref={gridRef}
+      onPointerDownCapture={followsSmartInput ? event => {
+        if (event.pointerType !== 'touch') { return; }
+        releaseSmartPointer();
+        if (!event.isPrimary) { cancelTouch(); return; }
+        const target = event.target;
+        target.addEventListener('pointerup', finishPointer as EventListener, { passive: true, capture: true });
+        smartPointerRef.current = {
+          identifier: event.pointerId,
+          release: () => target.removeEventListener('pointerup', finishPointer as EventListener, true),
+        };
+      } : undefined}
       onTouchStart={followsSmartInput ? trackTouch : undefined}
       onTouchMove={followsSmartInput ? trackTouch : undefined}
       onTouchEnd={followsSmartInput

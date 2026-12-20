@@ -540,6 +540,33 @@ describe('video preview lifecycle policy', () => {
     }
   });
 
+  it('reconciles a missed fullscreen exit on deliberate selection without needing a scroll', () => {
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 80, 80));
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const fullscreen = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    const view = render(createElement(PreviewProbe, { id: 'swipe-resume', userRequested: true }));
+    try {
+      const fullPlayer = document.createElement('video');
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: fullPlayer });
+      act(() => setFullVideoPlaybackActive(true));
+      play.mockClear();
+      act(() => playSelectedGridPreviews());
+      expect(play).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('swipe-resume-preview')).toBeNull();
+      // Native exit during a route/resume can omit fullscreenchange. A swipe
+      // must do the same reconciliation that a tiny vertical scroll does.
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+      act(() => playSelectedGridPreviews());
+      expect(play.mock.contexts).toContain(screen.getByTestId('swipe-resume-preview'));
+    } finally {
+      view.unmount(); setFullVideoPlaybackActive(false);
+      bounds.mockRestore(); play.mockRestore();
+      if (fullscreen) { Object.defineProperty(document, 'fullscreenElement', fullscreen); }
+      else { delete (document as { fullscreenElement?: Element | null }).fullscreenElement; }
+    }
+  });
+
   it('mounts every visible generated preview without a numeric cap', () => {
     Object.defineProperty(navigator, 'deviceMemory', {
       configurable: true,

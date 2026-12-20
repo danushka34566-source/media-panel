@@ -11,7 +11,10 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { findVideoPreviewPlayer, VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_VIEWPORT_SETTLED } from './video-preview-events';
+import {
+  findVideoPreviewPlayer, VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE,
+  VIDEO_PREVIEW_USER_GESTURE, VIDEO_PREVIEW_VIEWPORT_SETTLED,
+} from './video-preview-events';
 
 type DeviceCapabilities = {
   reducedMotion: boolean
@@ -578,6 +581,7 @@ export const setFullVideoPlaybackActive = (isActive: boolean) => {
 // a transition. Serving only the first startup slots loses the gesture for the
 // rest of an all-video selection. Offscreen and ambient cards stay excluded.
 export const playSelectedGridPreviews = () => {
+  releaseStaleFullVideoPlayback();
   if (document.hidden || isFullVideoPlaybackActive) { return; }
   const geometryCache: PreviewGeometryCache = new Map();
   const selected = [...entries.values()].filter(entry => {
@@ -597,6 +601,9 @@ export const playSelectedGridPreviews = () => {
   selected.forEach(entry => {
     if (!entry.isActive) { return; }
     const video = findVideoPreviewPlayer(entry.element);
+    // A deliberate retry must wake the recovery owner too. A bare play()
+    // leaves an exhausted interruption budget asleep until the next scroll.
+    video?.dispatchEvent(new Event(VIDEO_PREVIEW_USER_GESTURE));
     void video?.play().catch(() => undefined);
   });
 };

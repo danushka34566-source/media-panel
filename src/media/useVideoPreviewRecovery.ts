@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { hasVideoPreviewPlaybackLease, VIDEO_PREVIEW_VIEWPORT_SETTLED } from './video-preview-events';
+import {
+  hasVideoPreviewPlaybackLease, VIDEO_PREVIEW_USER_GESTURE, VIDEO_PREVIEW_VIEWPORT_SETTLED,
+} from './video-preview-events';
 
 // Preview videos are intentionally retried only a few times. A broken source
 // must not create an infinite reload loop, but a transient mobile connection,
@@ -279,6 +281,7 @@ export default function useVideoPreviewRecovery({
       retryIfVisible();
     };
     video?.addEventListener(VIDEO_PREVIEW_VIEWPORT_SETTLED, onViewportSettled);
+    video?.addEventListener(VIDEO_PREVIEW_USER_GESTURE, onViewportSettled);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('resume', onWake);
     window.addEventListener('pageshow', onWake);
@@ -287,6 +290,7 @@ export default function useVideoPreviewRecovery({
       cancelWake();
       clearStartupTimer();
       video?.removeEventListener(VIDEO_PREVIEW_VIEWPORT_SETTLED, onViewportSettled);
+      video?.removeEventListener(VIDEO_PREVIEW_USER_GESTURE, onViewportSettled);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('resume', onWake);
       window.removeEventListener('pageshow', onWake);
