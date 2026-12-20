@@ -195,10 +195,13 @@ export async function readJob(owner: string, id: string) {
   });
 }
 
-export async function signPart(owner: string, id: string, { asset: name, number, checksum }: z.infer<typeof partRequest>) {
+export type UploadMutationGuard = (client: PoolClient) => Promise<void>;
+
+export async function signPart(owner: string, id: string, { asset: name, number, checksum }: z.infer<typeof partRequest>, guard?: UploadMutationGuard) {
   await schema();
   const transfer = await withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
+    await guard?.(client);
     if (job.status !== 'pending') throw new UploadError(409, 'upload_closed', 'This upload is closed.');
     const storage = await storageForJob(job);
     const asset = describeAsset(job);
@@ -232,10 +235,11 @@ function orderedParts(asset: Asset, provided: CompletedPart[] | undefined) {
   return ordered;
 }
 
-export async function completeJob(owner: string, id: string, input: Registration) {
+export async function completeJob(owner: string, id: string, input: Registration, guard?: UploadMutationGuard) {
   await schema();
   return withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
+    await guard?.(client);
     if (job.status === 'uploaded' || job.status === 'registered') return describeJob(job);
     if (job.status !== 'pending') throw new UploadError(409, 'upload_closed', 'This upload is closed.');
     const asset = describeAsset(job);
@@ -253,11 +257,12 @@ export async function completeJob(owner: string, id: string, input: Registration
   });
 }
 
-export async function registerJob(owner: string, id: string, deviceId?: string) {
+export async function registerJob(owner: string, id: string, deviceId?: string, guard?: UploadMutationGuard) {
   await schema();
   if (deviceId) await ensureProcessorDevices();
   return safelyQuery(() => withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
+    await guard?.(client);
     const processing = job.input.type === 'video';
     if (job.status === 'registered') return { mediaId: job.media_id, processing };
     if (job.status !== 'uploaded' || !job.object_url) {
@@ -430,10 +435,11 @@ export async function openJobEditor(owner: string, id: string, revision: number)
   });
 }
 
-export async function cancelJob(owner: string, id: string) {
+export async function cancelJob(owner: string, id: string, guard?: UploadMutationGuard) {
   await schema();
   return withPostgresTransaction(async client => {
     const job = await getJob(client, owner, id, true);
+    await guard?.(client);
     if (job.status === 'registered') throw new UploadError(409, 'already_registered', 'This upload has been registered.');
     if (job.status === 'pending' || job.status === 'uploaded') await client.query(`
       UPDATE nileframe_desktop_uploads SET status='cancelled',updated_at=now() WHERE id=$1

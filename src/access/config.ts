@@ -21,7 +21,7 @@ export const getPanelOrigin = () => origin(process.env.AUTH_URL?.trim() || BASE_
 
 export const getAccessBootstrapConfig = () => {
   const dashboard = origin(
-    process.env.NILEFRAME_ACCESS_ORIGIN?.trim() || NILEFRAME_DASHBOARD_ORIGIN,
+    process.env.NILEFRAME_DASHBOARD_URL?.trim() || process.env.NILEFRAME_ACCESS_ORIGIN?.trim() || NILEFRAME_DASHBOARD_ORIGIN,
   );
   const panel = getPanelOrigin();
   return dashboard && panel ? { dashboard, panel } : null;
