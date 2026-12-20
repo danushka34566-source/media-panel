@@ -95,6 +95,7 @@ export default function InlineVideoPreview({
     recovery.onLoadedData(shouldPlayImmediately);
   };
   return <video
+    data-media-preview-player
     ref={attachVideo}
     className={clsx(
       'media-card-inline-preview absolute inset-0 w-full h-full object-cover pointer-events-none',

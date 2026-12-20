@@ -130,6 +130,7 @@ export default function MediaSmall({
             : <div className="absolute inset-0 bg-black" />}
           {shouldRenderPreview && previewSrc && !hasVideoFailed &&
             <video
+              data-media-preview-player
               ref={videoRef}
               src={previewSrc}
               poster={posterSrc}

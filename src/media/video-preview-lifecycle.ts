@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { findVideoPreviewPlayer, VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_VIEWPORT_SETTLED } from './video-preview-events';
 
 type DeviceCapabilities = {
   reducedMotion: boolean
@@ -67,6 +68,7 @@ let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
 let activePreviewUpdateFrame: number | undefined;
+let viewportSettleTimer: number | undefined;
 let isFullVideoPlaybackActive = false;
 // Mount the real card video shortly before it enters the viewport. Reusing the
 // same element avoids a second request/decoder startup when it becomes visible.
@@ -74,7 +76,6 @@ const PREVIEW_PRELOAD_AHEAD_PX = 2400;
 const MAX_WARM_DESKTOP_PREVIEWS = 6;
 const MAX_WARM_MOBILE_PREVIEWS = 2;
 const PREVIEW_STARTUP_CONCURRENCY = 5;
-const CONSTRAINED_PREVIEW_LIMIT = 3;
 const isConstrainedDevice = ({ isMobile, deviceMemory }: DeviceCapabilities) =>
   Boolean(isMobile || (deviceMemory !== undefined && deviceMemory <= 2));
 
@@ -212,7 +213,19 @@ const isInPreviewPreloadRange = (
     left < window.innerWidth;
 };
 
+const setNativePlaybackAllowed = (entry: PreviewEntry, allowed: boolean) => {
+  const value = String(allowed);
+  if (entry.element.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE) !== value) {
+    entry.element.setAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, value);
+  }
+  if (!allowed) {
+    const video = findVideoPreviewPlayer(entry.element);
+    if (video && !video.paused) { video.pause(); }
+  }
+};
+
 const setPreviewMounted = (entry: PreviewEntry, mounted: boolean, immediate = false) => {
+  if (!mounted) { setNativePlaybackAllowed(entry, false); }
   if (entry.isMounted === mounted && !immediate) { return; }
   entry.isMounted = mounted;
   if (mounted) { mountedEntries.add(entry); }
@@ -259,26 +272,11 @@ const updateActivePreviews = (
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
-  // Bound ambient autoplay, but honor the entire visible Smart selection.
-  // A steady cap on explicit selections starves the remaining rows forever
-  // in an all-video grid. Visibility and the selected rows bound that work.
-  const constrained = isConstrainedDevice(capabilities);
-  const explicitCount = [...nearbyEntries]
-    .filter(entry => entry.userRequested && eligibleForPlayback(entry)).length;
-  const visibleDecoders = constrained ? new Set([...nearbyEntries]
-    .filter(entry => !entry.userRequested && eligibleForPlayback(entry))
-    .sort((a, b) => {
-      if (a.startupPriority !== b.startupPriority) { return a.startupPriority ? -1 : 1; }
-      if (a.isActive !== b.isActive) { return a.isActive ? -1 : 1; }
-      const aRect = getPreviewRect(a.element, geometryCache);
-      const bRect = getPreviewRect(b.element, geometryCache);
-      return Math.abs((aRect.top + aRect.height / 2) - viewportCenter) -
-        Math.abs((bRect.top + bRect.height / 2) - viewportCenter);
-    }).slice(0, Math.max(0, CONSTRAINED_PREVIEW_LIMIT - explicitCount))) : undefined;
-  const canActivate = (entry: PreviewEntry) => eligibleForPlayback(entry) &&
-    (entry.userRequested || !visibleDecoders || visibleDecoders.has(entry));
-  const remainingDecoderSlots = visibleDecoders
-    ? Math.max(0, CONSTRAINED_PREVIEW_LIMIT - explicitCount - visibleDecoders.size) : Infinity;
+  // Startup is staged below, but prepared visible previews must not hold a
+  // permanent shared lease that starves the rest of a grid or related media.
+  const canActivate = eligibleForPlayback;
+  const warmBudget = capabilities.isMobile
+    ? MAX_WARM_MOBILE_PREVIEWS : MAX_WARM_DESKTOP_PREVIEWS;
   const sequenceMountedEntries = new Set<PreviewEntry>();
   const sequenceActiveEntries = new Set<PreviewEntry>();
   const sequenceGroups = new Map<string, PreviewEntry[]>();
@@ -321,7 +319,7 @@ const updateActivePreviews = (
     startupBudget - nextGlobalPreparations.length,
   );
   const warmCandidates = [...nearbyEntries]
-    .filter(entry => allowGeneratedVideoPreview &&
+    .filter(entry => allowGeneratedVideoPreview && !entry.userRequested &&
       (!entry.sequenceStartup || gridWarmSlots > 0) &&
       entry.preloadEnabled &&
       !entry.mountOnlyWhenVisible &&
@@ -342,11 +340,9 @@ const updateActivePreviews = (
     });
   const warmEntries = new Set(warmCandidates
     .filter(entry => !entry.sequenceStartup)
-    .slice(0, Math.min(remainingDecoderSlots, capabilities.isMobile
-      ? MAX_WARM_MOBILE_PREVIEWS
-      : MAX_WARM_DESKTOP_PREVIEWS)));
+    .slice(0, warmBudget));
   warmCandidates.filter(entry => entry.sequenceStartup)
-    .slice(0, Math.min(gridWarmSlots, Math.max(0, remainingDecoderSlots - warmEntries.size)))
+    .slice(0, Math.min(gridWarmSlots, Math.max(0, warmBudget - warmEntries.size)))
     .forEach(entry => warmEntries.add(entry));
   // Reconcile nearby cards plus the previous decoder owners so a card
   // leaving the viewport releases its slot on the same update.
@@ -357,6 +353,7 @@ const updateActivePreviews = (
     );
     const hasStartupSlot = isSequenced && sequenceMountedEntries.has(entry);
     const shouldBeMounted = shouldBeActive || hasStartupSlot || warmEntries.has(entry);
+    setNativePlaybackAllowed(entry, shouldBeActive || hasStartupSlot);
     // A browser may defer preload on a paused video. A visible card can
     // request muted playback as soon as it gets a slot, even before it has
     // a frame ready to show. Warmed cards outside the selection stay paused.
@@ -503,7 +500,34 @@ const cancelScheduledViewportRefresh = () => {
   visibilityRefreshFrame = undefined;
 };
 
+const cancelViewportSettle = () => {
+  window.clearTimeout(viewportSettleTimer);
+  viewportSettleTimer = undefined;
+};
+
+const onViewportSettled = () => {
+  cancelViewportSettle();
+  if (document.hidden) { return; }
+  // Scrolling can interrupt native media without changing its intersection
+  // threshold. Reconcile once after scrolling, never on every scroll frame.
+  // This only wakes existing requests; it does not change Smart selection.
+  refreshViewportIntersections();
+  mountedEntries.forEach(entry => {
+    if (!entry.isActive) { return; }
+    const video = findVideoPreviewPlayer(entry.element);
+    if (video?.paused) {
+      video.dispatchEvent(new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+    }
+  });
+};
+
+const onViewportScroll = () => {
+  cancelViewportSettle();
+  viewportSettleTimer = window.setTimeout(onViewportSettled, 160);
+};
+
 const onPageHide = () => {
+  cancelViewportSettle();
   cancelScheduledViewportRefresh();
   if (activePreviewUpdateFrame !== undefined) {
     window.cancelAnimationFrame(activePreviewUpdateFrame);
@@ -572,7 +596,7 @@ export const playSelectedGridPreviews = () => {
   });
   selected.forEach(entry => {
     if (!entry.isActive) { return; }
-    const video = entry.element.querySelector<HTMLVideoElement>('.media-card-inline-preview');
+    const video = findVideoPreviewPlayer(entry.element);
     void video?.play().catch(() => undefined);
   });
 };
@@ -598,6 +622,8 @@ const removeMediaQueryListener = (query?: MediaQueryList) => {
 const attachGlobalListeners = () => {
   if (areGlobalListenersAttached) { return; }
   areGlobalListenersAttached = true;
+  window.addEventListener('scroll', onViewportScroll, { passive: true, capture: true });
+  window.addEventListener('scrollend', onViewportSettled, true);
   window.addEventListener('resize', scheduleViewportRefresh, {
     passive: true,
   });
@@ -616,6 +642,9 @@ const attachGlobalListeners = () => {
 const detachGlobalListeners = () => {
   if (!areGlobalListenersAttached || entries.size > 0) { return; }
   areGlobalListenersAttached = false;
+  cancelViewportSettle();
+  window.removeEventListener('scroll', onViewportScroll, true);
+  window.removeEventListener('scrollend', onViewportSettled, true);
   cancelScheduledViewportRefresh();
   if (activePreviewUpdateFrame !== undefined) {
     window.cancelAnimationFrame(activePreviewUpdateFrame);
@@ -727,7 +756,7 @@ export default function useVideoPreviewLifecycle({
         // preview mounts as background rendering so React can interrupt that
         // work for a tap on navigation, tags, or controls. The card the user
         // explicitly targeted remains urgent for immediate feedback.
-        if (immediate || startupPriorityRef.current) {
+        if (!mounted || immediate || startupPriorityRef.current) {
           setIsMounted(mounted);
         } else {
           startTransition(() => setIsMounted(mounted));
@@ -887,6 +916,7 @@ export default function useVideoPreviewLifecycle({
         );
       if (shouldActivate && !entry.isActive) {
         entry.isActive = true;
+        setNativePlaybackAllowed(entry, true);
         entry.setActive(true);
       }
       // LoadedData events can arrive together. Refill all newly available

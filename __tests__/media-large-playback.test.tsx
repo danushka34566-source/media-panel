@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
@@ -474,6 +474,20 @@ const renderWithDecodedPreview = () => {
 
 afterEach(() => { mockVideoPreviewMode = 'off'; });
 
+it('recovers an interrupted main-area preview without requiring a page refresh', async () => {
+  jest.useFakeTimers();
+  const { container, preview } = renderWithDecodedPreview();
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  try {
+    fireEvent.playing(preview);
+    play.mockClear();
+    fireEvent.pause(preview);
+    await act(async () => { jest.advanceTimersByTime(180); });
+    expect(play.mock.contexts).toContain(preview);
+    expect(container.querySelector('video[src="/preview.mp4"]')).toBe(preview);
+  } finally { cleanup(); jest.useRealTimers(); }
+});
+
 it('gives only one responsive detail menu ownership of the Quick Edit shortcut', () => {
   const view = render(<>
     <MediaLarge photo={photo} showAdminKeyCommands preloadFullVideoDownload={false} />
@@ -533,6 +547,7 @@ it('keeps a warm preview moving under the centered spinner until the full video 
   const pause = jest.mocked(HTMLMediaElement.prototype.pause);
   play.mockClear();
   const { container, preview } = renderWithDecodedPreview();
+  Object.defineProperty(preview, 'paused', { configurable: true, value: false });
   pause.mockClear();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
 

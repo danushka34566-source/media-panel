@@ -404,6 +404,32 @@ it('mounts and requests every selected video before a quick touch-end returns', 
   }
 });
 
+it('resumes all still-selected previews after scroll even without a native pause event', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 100, 80, 80));
+  const previousPlay = HTMLMediaElement.prototype.play;
+  const play = jest.fn().mockResolvedValue(undefined);
+  HTMLMediaElement.prototype.play = play;
+  const view = render(<>{Array.from({ length: 12 }, (_, index) => <MediaMedium
+    key={index} photo={{ id: `scroll-${index}`, mediaType: 'video' } as Media}
+    smartPreviewSelected autoPreviewEnabled sequencePreviewStartup previewGroupId="scroll-selection"
+  />)}</>);
+  try {
+    act(() => playSelectedGridPreviews());
+    const videos = [...view.container.querySelectorAll('video')];
+    expect(videos).toHaveLength(12);
+    play.mockClear();
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(160));
+    expect(new Set(play.mock.contexts)).toEqual(new Set(videos));
+    expect([...view.container.querySelectorAll('video')]).toEqual(videos);
+  } finally {
+    view.unmount(); bounds.mockRestore(); HTMLMediaElement.prototype.play = previousPlay;
+    jest.useRealTimers();
+  }
+});
+
 it.each([false, true])('only waits for a poster for offscreen preview warm-up (visible: %s)', visible => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')

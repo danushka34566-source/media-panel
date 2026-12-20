@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { hasVideoPreviewPlaybackLease, VIDEO_PREVIEW_VIEWPORT_SETTLED } from './video-preview-events';
 
 // Preview videos are intentionally retried only a few times. A broken source
 // must not create an infinite reload loop, but a transient mobile connection,
 // decoder wake-up, or page-resume race should not require a full page refresh.
 const RETRY_DELAYS_MS = [180, 500, 1200, 2500] as const;
 const DECODE_WATCHDOG_MS = 12_000;
+const PLAYBACK_WATCHDOG_MS = 4_000;
 
 type VideoPreviewRecoveryOptions = {
   videoRef: React.RefObject<HTMLVideoElement | null>
@@ -33,12 +35,13 @@ export default function useVideoPreviewRecovery({
   const decodeWatchdogRef = useRef<number | undefined>(undefined);
   const startupTimerRef = useRef<number | undefined>(undefined);
   const hasDecodedFrameRef = useRef(false);
+  const stalledPlaybackAttemptsRef = useRef(0);
   const sourceRef = useRef(src);
   const activeRef = useRef(active);
   const suspendRecoveryRef = useRef(suspendRecovery);
   const recoverWhileInactiveRef = useRef(recoverWhileInactive);
   const onFatalErrorRef = useRef(onFatalError);
-  const scheduleRetryRef = useRef<(forceReload?: boolean) => void>(
+  const scheduleRetryRef = useRef<(forceReload?: boolean, interrupted?: boolean) => void>(
     () => undefined,
   );
   const armDecodeWatchdogRef = useRef<() => void>(() => undefined);
@@ -109,27 +112,38 @@ export default function useVideoPreviewRecovery({
   ) => {
     const video = videoRef.current;
     if (!video || !canRecover() || document.hidden) { return; }
+    if (activeRef.current && !hasVideoPreviewPlaybackLease(video)) { return; }
     if (reload) {
       try { video.load(); } catch { /* browser may be tearing down */ }
       armDecodeWatchdogRef.current();
     }
-    if (!activeRef.current && !forcePlay) { return; }
+    if ((!activeRef.current && !forcePlay) || !hasVideoPreviewPlaybackLease(video)) { return; }
     void video.play().catch(error => {
-      if (videoRef.current !== video || error?.name === 'AbortError') { return; }
+      if (videoRef.current !== video) { return; }
+      if (error?.name === 'AbortError') {
+        // A current visible player can be interrupted by native scrolling.
+        // Ignore intentional pauses, but retain a bounded retry for an active
+        // player. Exhausting interruption retries is not a broken source.
+        if (activeRef.current && video.paused && hasVideoPreviewPlaybackLease(video)) {
+          scheduleRetryRef.current(false, true);
+        }
+        return;
+      }
       // play() can reject while a mobile browser is resuming a suspended
       // document. The retry path below handles that without hiding the card.
       scheduleRetryRef.current();
     });
+    armDecodeWatchdogRef.current();
   }, [canRecover, videoRef]);
 
-  const scheduleRetry = useCallback((forceReload = false) => {
+  const scheduleRetry = useCallback((forceReload = false, interrupted = false) => {
     if (!canRecover() || document.hidden || retryTimerRef.current !== undefined) {
       return;
     }
     const retryIndex = retryCountRef.current;
     if (retryIndex >= RETRY_DELAYS_MS.length) {
       // The same failed request can reject play() and dispatch a media error.
-      reportFatalError();
+      if (!interrupted) { reportFatalError(); }
       return;
     }
     retryTimerRef.current = window.setTimeout(() => {
@@ -156,22 +170,38 @@ export default function useVideoPreviewRecovery({
   const armDecodeWatchdog = useCallback(() => {
     clearDecodeWatchdog();
     if (!canRecover() || document.hidden) { return; }
+    const observedVideo = videoRef.current;
+    if (!observedVideo) { return; }
+    const decoded = observedVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    if (decoded && !activeRef.current) { return; }
+    const observedTime = observedVideo.currentTime;
     decodeWatchdogRef.current = window.setTimeout(() => {
       decodeWatchdogRef.current = undefined;
       const video = videoRef.current;
-      if (
-        !video ||
-        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
-      ) { return; }
+      if (!video || video !== observedVideo || !canRecover() || document.hidden) { return; }
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (!activeRef.current) { return; }
+        if (Math.abs(video.currentTime - observedTime) > 0.01) {
+          stalledPlaybackAttemptsRef.current = 0;
+          armDecodeWatchdogRef.current();
+          return;
+        }
+        if (video.paused) { scheduleRetryRef.current(false, true); return; }
+        // A decoder can freeze while still reporting ready and unpaused.
+        // Verify clock progress, with at most two reloads until it advances.
+        if (stalledPlaybackAttemptsRef.current >= 2) { reportFatalError(); return; }
+        stalledPlaybackAttemptsRef.current += 1;
+      }
       scheduleRetryRef.current(true);
-    }, DECODE_WATCHDOG_MS);
-  }, [canRecover, clearDecodeWatchdog, videoRef]);
+    }, decoded ? PLAYBACK_WATCHDOG_MS : DECODE_WATCHDOG_MS);
+  }, [canRecover, clearDecodeWatchdog, reportFatalError, videoRef]);
   armDecodeWatchdogRef.current = armDecodeWatchdog;
 
   useEffect(() => {
     if (sourceRef.current === src) { return; }
     sourceRef.current = src;
     hasDecodedFrameRef.current = false;
+    stalledPlaybackAttemptsRef.current = 0;
     resetRetryBudget();
     clearRetryTimer();
     clearStartupTimer();
@@ -241,6 +271,14 @@ export default function useVideoPreviewRecovery({
     // the event loop before playback begins. The normal retry path still
     // handles browsers that reject play while resuming or waiting for data.
     retryIfVisible();
+    const video = videoRef.current;
+    const onViewportSettled = () => {
+      if (document.hidden || !activeRef.current || !video?.paused ||
+          hasReportedFatalError.current) { return; }
+      resetRetryBudget();
+      retryIfVisible();
+    };
+    video?.addEventListener(VIDEO_PREVIEW_VIEWPORT_SETTLED, onViewportSettled);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('resume', onWake);
     window.addEventListener('pageshow', onWake);
@@ -248,6 +286,7 @@ export default function useVideoPreviewRecovery({
     return () => {
       cancelWake();
       clearStartupTimer();
+      video?.removeEventListener(VIDEO_PREVIEW_VIEWPORT_SETTLED, onViewportSettled);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('resume', onWake);
       window.removeEventListener('pageshow', onWake);
@@ -262,6 +301,7 @@ export default function useVideoPreviewRecovery({
     playWithRetry,
     recoverWhileInactive,
     resetRetryBudget,
+    src,
     suspendRecovery,
     videoRef,
   ]);
@@ -296,15 +336,16 @@ export default function useVideoPreviewRecovery({
       markDecoded();
       resetRetryBudget();
       clearRetryTimer();
-      clearDecodeWatchdog();
+      armDecodeWatchdog();
     },
     onPause: () => {
       const video = videoRef.current;
       // Native loop/resume paths can pause without rejecting play(). There
       // are no preview controls, so an eligible visible lease should recover
       // through the same bounded retry path as a rejected playback request.
-      if (activeRef.current && video?.isConnected && video.paused && !document.hidden) {
-        scheduleRetry();
+      if (activeRef.current && video?.isConnected && video.paused && !document.hidden &&
+          hasVideoPreviewPlaybackLease(video)) {
+        scheduleRetry(false, true);
       }
     },
     onStalled: () => {

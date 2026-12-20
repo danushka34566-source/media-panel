@@ -1,8 +1,115 @@
 import InlineVideoPreview from '@/media/InlineVideoPreview';
 import { act, fireEvent, render } from '@testing-library/react';
 import { Activity, StrictMode } from 'react';
+import { VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_VIEWPORT_SETTLED } from '@/media/video-preview-events';
 
 describe('inline video preview', () => {
+  it('does not restart a revoked native lease while React still reports active playback', async () => {
+    jest.useFakeTimers();
+    const previous = HTMLMediaElement.prototype.play;
+    const play = jest.fn().mockResolvedValue(undefined);
+    HTMLMediaElement.prototype.play = play;
+    const content = (allowed: boolean) => <div {...{ [VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE]: String(allowed) }}>
+      <InlineVideoPreview src="/revoked.mp4" active onError={jest.fn()} />
+    </div>;
+    const view = render(content(true));
+    const video = view.container.querySelector('video')!;
+    try {
+      play.mockClear();
+      view.rerender(content(false));
+      fireEvent.pause(video);
+      fireEvent.canPlay(video);
+      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      expect(play).not.toHaveBeenCalled();
+      view.rerender(content(true));
+      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(view.container.querySelector('video')).toBe(video);
+    } finally { view.unmount(); HTMLMediaElement.prototype.play = previous; jest.useRealTimers(); }
+  });
+
+  it('keeps advancing playback and bounds recovery when a ready unpaused decoder freezes', async () => {
+    jest.useFakeTimers();
+    const previous = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = jest.fn().mockResolvedValue(undefined);
+    const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const onError = jest.fn();
+    const view = render(<InlineVideoPreview src="/frozen-decoder.mp4" active onError={onError} />);
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 4 });
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    try {
+      await act(async () => { await Promise.resolve(); });
+      load.mockClear();
+      fireEvent.playing(video);
+      act(() => { jest.advanceTimersByTime(3900); video.currentTime = 1; jest.advanceTimersByTime(100); });
+      expect(load).not.toHaveBeenCalled();
+      for (let index = 1; index <= 2; index++) {
+        await act(async () => { jest.advanceTimersByTime(4180); });
+        expect(load).toHaveBeenCalledTimes(index);
+        // A spurious playing event must not reset the frozen-clock budget.
+        fireEvent.playing(video);
+      }
+      await act(async () => { jest.advanceTimersByTime(4000); });
+      expect(onError).toHaveBeenCalledTimes(1);
+      await act(async () => { jest.advanceTimersByTime(20_000); });
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount(); load.mockRestore(); HTMLMediaElement.prototype.play = previous;
+      jest.useRealTimers();
+    }
+  });
+
+  it('retries an interrupted active play request without declaring a healthy source broken', async () => {
+    jest.useFakeTimers();
+    const previous = HTMLMediaElement.prototype.play;
+    const play = jest.fn().mockRejectedValue(new DOMException('Scrolling interrupted playback', 'AbortError'));
+    HTMLMediaElement.prototype.play = play;
+    const onError = jest.fn();
+    const view = render(<InlineVideoPreview src="/interrupted.mp4" active onError={onError} />);
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 4 });
+    try {
+      await act(async () => { await Promise.resolve(); });
+      expect(play).toHaveBeenCalledTimes(1);
+      for (const delay of [180, 500, 1200, 2500]) {
+        await act(async () => { jest.advanceTimersByTime(delay); await Promise.resolve(); });
+      }
+      expect(play).toHaveBeenCalledTimes(5);
+      expect(onError).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(20_000); });
+      expect(play).toHaveBeenCalledTimes(5);
+      play.mockResolvedValue(undefined);
+      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      expect(play).toHaveBeenCalledTimes(6);
+      expect(video.getAttribute('src')).toBe('/interrupted.mp4');
+      view.rerender(<InlineVideoPreview src="/interrupted.mp4" active={false} onError={onError} />);
+      play.mockClear();
+      fireEvent(video, new Event(VIDEO_PREVIEW_VIEWPORT_SETTLED));
+      await act(async () => { jest.advanceTimersByTime(5_000); });
+      expect(play).not.toHaveBeenCalled();
+    } finally { view.unmount(); HTMLMediaElement.prototype.play = previous; jest.useRealTimers(); }
+  });
+
+  it('ignores an old play rejection after its preview was deactivated', async () => {
+    jest.useFakeTimers();
+    const previous = HTMLMediaElement.prototype.play;
+    let rejectPlay: (reason: Error) => void = () => undefined;
+    const play = jest.fn(() => new Promise<void>((_, reject) => { rejectPlay = reject; }));
+    HTMLMediaElement.prototype.play = play;
+    const view = render(<InlineVideoPreview src="/old-request.mp4" active onError={jest.fn()} />);
+    try {
+      view.rerender(<InlineVideoPreview src="/old-request.mp4" active={false} onError={jest.fn()} />);
+      await act(async () => {
+        rejectPlay(new DOMException('Intentionally paused', 'AbortError'));
+        await Promise.resolve();
+        jest.advanceTimersByTime(5_000);
+      });
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); HTMLMediaElement.prototype.play = previous; jest.useRealTimers(); }
+  });
+
   it.each([false, true])('recovers a missed playing event only for requested playback (play: %s)', play => {
     const previousPlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = jest.fn().mockResolvedValue(undefined);

@@ -8,6 +8,7 @@ import useVideoPreviewLifecycle, {
 } from '@/media/video-preview-lifecycle';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useRef } from 'react';
+import { VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE, VIDEO_PREVIEW_VIEWPORT_SETTLED } from '@/media/video-preview-events';
 
 class MockIntersectionObserver {
   static instance: MockIntersectionObserver | undefined;
@@ -64,6 +65,7 @@ function PreviewProbe({
   sequenceStartup = false,
   startupPriority = false,
   observeOuter = false,
+  fullPlayer = false,
 }: {
   id?: string
   enabled?: boolean
@@ -77,6 +79,7 @@ function PreviewProbe({
   sequenceStartup?: boolean
   startupPriority?: boolean
   observeOuter?: boolean
+  fullPlayer?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const {
@@ -104,16 +107,91 @@ function PreviewProbe({
     createElement('img', { alt: 'Poster' }),
     shouldMount
       ? createElement('video', {
+        'data-media-preview-player': true,
         className: 'media-card-inline-preview',
         'data-testid': `${id}-preview`,
         'data-active': String(isActive),
         onLoadedData: markPrepared,
       })
       : null,
+    fullPlayer ? createElement('video', { controls: true, 'data-testid': 'full-player' }) : null,
   );
 }
 
 describe('video preview lifecycle policy', () => {
+  it('revokes and pauses a native player before React commits its offscreen removal', () => {
+    const observer = Object.getOwnPropertyDescriptor(global, 'IntersectionObserver');
+    Object.defineProperty(global, 'IntersectionObserver', {
+      configurable: true, value: MockIntersectionObserver,
+    });
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 80, 80));
+    const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const view = render(createElement(PreviewProbe, { userRequested: true, fullPlayer: true }));
+    const card = screen.getByTestId('card');
+    const video = screen.getByTestId('card-preview');
+    const full = screen.getByTestId('full-player');
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    Object.defineProperty(full, 'paused', { configurable: true, value: false });
+    try {
+      pause.mockClear();
+      act(() => {
+        MockIntersectionObserver.instance?.trigger(card, 0);
+        // React's state updates are still batched, but native playback is off.
+        expect(card.querySelector('video')).toBe(video);
+        expect(card.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE)).toBe('false');
+        expect(pause.mock.contexts).toContain(video);
+        expect(pause.mock.contexts).not.toContain(full);
+      });
+      expect(screen.queryByTestId('card-preview')).toBeNull();
+      act(() => MockIntersectionObserver.instance?.trigger(card, 1));
+      expect(card.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE)).toBe('true');
+      expect(screen.getByTestId('card-preview')).not.toBe(video);
+      view.unmount();
+      expect(pause.mock.contexts).not.toContain(full);
+    } finally {
+      view.unmount(); pause.mockRestore(); bounds.mockRestore();
+      if (observer) { Object.defineProperty(global, 'IntersectionObserver', observer); }
+    }
+  });
+
+  it('wakes only visible requested players once scrolling settles and cancels its timer on teardown', () => {
+    jest.useFakeTimers();
+    let outside = false;
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, outside ? 2000 : 100, 80, 80));
+    const view = render(createElement(PreviewProbe, { userRequested: true }));
+    const wake = jest.fn();
+    const video = screen.getByTestId('card-preview');
+    video.addEventListener(VIDEO_PREVIEW_VIEWPORT_SETTLED, wake);
+    try {
+      bounds.mockClear();
+      for (let index = 0; index < 10; index++) { fireEvent.scroll(window); }
+      act(() => jest.advanceTimersByTime(159));
+      expect(wake).not.toHaveBeenCalled();
+      expect(bounds).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1));
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('card-preview')).toBe(video);
+      fireEvent(window, new Event('scrollend'));
+      expect(wake).toHaveBeenCalledTimes(2);
+      outside = true;
+      fireEvent.scroll(window);
+      act(() => jest.advanceTimersByTime(180));
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('card-preview')).toBeNull();
+      outside = false;
+      fireEvent.scroll(window);
+      act(() => jest.advanceTimersByTime(180));
+      expect(screen.getByTestId('card-preview')).not.toBeNull();
+      fireEvent.scroll(window);
+      view.unmount();
+      bounds.mockClear();
+      act(() => jest.advanceTimersByTime(1000));
+      expect(bounds).not.toHaveBeenCalled();
+    } finally { view.unmount(); bounds.mockRestore(); jest.useRealTimers(); }
+  });
+
   it('honors an explicit selection while keeping reduced-motion autoplay and warmup off', () => {
     let reducedMotion = true;
     const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
@@ -529,7 +607,7 @@ describe('video preview lifecycle policy', () => {
     })).toBe(5);
   });
 
-  it('bounds prepared mobile decoders and gives a newly selected card a slot', () => {
+  it('bounds mobile startup while allowing all prepared visible previews to play', () => {
     jest.useFakeTimers();
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth');
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
@@ -548,13 +626,15 @@ describe('video preview lifecycle policy', () => {
         jest.advanceTimersToNextFrame();
       });
       expect(screen.getAllByTestId(/^mobile-\d+-preview$/).length).toBeLessThanOrEqual(2);
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 6; round++) {
+        expect(screen.getAllByTestId(/^mobile-\d+-preview$/)
+          .filter(video => video.getAttribute('data-active') !== 'true').length).toBeLessThanOrEqual(2);
         act(() => {
           screen.getAllByTestId(/^mobile-\d+-preview$/).forEach(video => fireEvent.loadedData(video));
           jest.advanceTimersToNextFrame();
         });
       }
-      expect(screen.getAllByTestId(/^mobile-\d+-preview$/)).toHaveLength(3);
+      expect(screen.getAllByTestId(/^mobile-\d+-preview$/)).toHaveLength(12);
       expect(screen.getAllByAltText('Poster')).toHaveLength(12);
       view.rerender(content(8));
       act(() => {
@@ -562,7 +642,7 @@ describe('video preview lifecycle policy', () => {
         jest.advanceTimersToNextFrame();
       });
       expect(screen.getByTestId('mobile-8-preview')).toBeTruthy();
-      expect(screen.getAllByTestId(/^mobile-\d+-preview$/).length).toBeLessThanOrEqual(3);
+      expect(screen.getAllByTestId(/^mobile-\d+-preview$/)).toHaveLength(12);
     } finally {
       view.unmount();
       if (width) { Object.defineProperty(window, 'innerWidth', width); }
@@ -584,7 +664,7 @@ describe('video preview lifecycle policy', () => {
         key: index, id: `selected-${index}`, userRequested: true,
         activeGroupId: 'selected-grid', sequenceStartup: true,
         preloadEnabled: true, preloadUrl: `/selected-${index}.mp4`,
-      })), createElement(PreviewProbe, { id: 'ambient' })));
+      })), createElement(PreviewProbe, { id: 'ambient', enabled: false })));
     try {
       act(() => playSelectedGridPreviews());
       const previews = screen.getAllByTestId(/^selected-\d+-preview$/);
