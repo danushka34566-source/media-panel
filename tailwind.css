@@ -918,6 +918,12 @@ html[data-header-glassy="true"] .site-header-avatar:is(:hover, :active, :focus-v
   content-visibility: auto;
 }
 
+/* A live preview lease also owns painting. Leaving its subtree under auto
+   containment can defer a newly mounted player's rendering until scrolling. */
+[data-media-preview-playback="true"] > .media-grid-defer-paint {
+  content-visibility: visible;
+}
+
 [data-shuffle-reload-pending] [data-shuffle-feed] {
   visibility: hidden;
 }

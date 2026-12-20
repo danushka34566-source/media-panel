@@ -389,17 +389,22 @@ const scheduleActivePreviewUpdate = () => {
 const getObserver = () => {
   if (typeof IntersectionObserver === 'undefined') { return undefined; }
   observer ??= new IntersectionObserver(observerEntries => {
+    const geometryCache: PreviewGeometryCache = new Map();
     observerEntries.forEach(observerEntry => {
       const id = idsByElement.get(observerEntry.target);
       const entry = id ? entries.get(id) : undefined;
       if (entry) {
-        entry.intersectionRatio = observerEntry.isIntersecting
-          ? observerEntry.intersectionRatio
-          : 0;
+        // Notification geometry may have been sampled before a scroll or a
+        // synchronous mount. Recheck live players before revoking their lease:
+        // an older snapshot must not leave a visible preview waiting for scroll.
+        // Unmounted entries still use observer geometry for cheap discovery.
+        entry.intersectionRatio = entry.enabled && entry.isMounted
+          ? (isInViewport(entry.element, geometryCache) ? 1 : 0)
+          : observerEntry.isIntersecting ? observerEntry.intersectionRatio : 0;
         syncNearbyEntry(entry);
       }
     });
-    updateActivePreviews();
+    updateActivePreviews(geometryCache);
   }, {
     root: null,
     rootMargin: '0px',

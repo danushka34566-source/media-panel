@@ -651,12 +651,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
     return () => setFullVideoPlaybackActive(false);
   }, [isMainVideoActuallyPlaying, isVideoFullscreen]);
 
-  const shouldSuspendRelatedPreviews = isVideoZoomOpen ||
-    (isFullVideoPlaying && isWaitingForMainVideo && !needsManualFullVideoPlay);
+  const shouldSuspendRelatedPreviews = isMainVideoActuallyPlaying && !isWaitingForMainVideo;
   useEffect(() => {
     if (!broadcastDetailVideoPlayback || !isVideo || !shouldSuspendRelatedPreviews) { return; }
-    // Prioritize a starting or buffering main video. Once it is playing
-    // or paused, the related grid can use its normal viewport preview budget.
+    // Related cards autoplay while the main video loads, pauses or buffers.
+    // Only actual playback takes their preview budget; no swipe is needed
+    // to resume them when that playback stops.
     return suspendDetailPreviews(photo.id);
   }, [
     broadcastDetailVideoPlayback,
@@ -1155,11 +1155,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
       }
     },
   });
-  // Keep the existing preview's lease until the full player has its first
-  // frame. Native revocation must not freeze the loading handoff beneath it.
-  const shouldPlayStartupPreview = Boolean(automaticPreviewSrc && isStartingFullVideo &&
-    hasDecodedPreviewFrame && readyPreviewSrc === automaticPreviewSrc &&
-    !isFullVideoFrameReady && !isVideoZoomOpen && !startupPreviewSuppressed);
+  // Keep the preview's lease until the full player actually plays. Native
+  // revocation must not freeze the moving preview beneath the loading handoff.
+  const shouldPlayStartupPreview = Boolean(previewsEnabled && automaticPreviewSrc && isStartingFullVideo &&
+    !isVideoZoomOpen && !startupPreviewSuppressed);
   const {
     shouldMount: shouldMountPreview,
     shouldPlay: shouldPlayPreview,
@@ -1188,8 +1187,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
   });
   const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isAutomaticPreviewActive = !isVideoZoomOpen && isPreviewActive;
-  // Keep an existing moving preview while the main video fetches its first frame.
-  // A cold or failed preview must not start another download on the Play click.
+  // Keep the automatic preview eligible until the main video actually plays,
+  // including a preview whose first frame is still downloading.
   const shouldPlayAutomaticPreview = !isVideoZoomOpen && (shouldPlayPreview || shouldPlayStartupPreview);
   const shouldKeepPreviewVideo = Boolean(
     automaticPreviewSrc &&
@@ -1250,7 +1249,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,
     active: isVideo && shouldPlayAutomaticPreview,
-    suspendRecovery: isFullVideoPlaying,
+    suspendRecovery: isFullVideoPlaying && !shouldPlayStartupPreview,
     recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
       !isFullVideoPlaying,
     src: automaticPreviewSrc,
@@ -1872,7 +1871,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         !(isAutomaticPreviewReady ||
                           (shouldPlayStartupPreview && hasDecodedPreviewFrame)) &&
                         'opacity-0',
-                        isFullVideoElement && !isFullVideoFrameReady &&
+                        isFullVideoElement && (!isFullVideoFrameReady || shouldPlayStartupPreview) &&
                         !needsManualFullVideoPlay && 'opacity-0 pointer-events-none',
                       )}
                       key={[
@@ -1906,8 +1905,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         } else { previewRecovery.onPause(); }
                       }}
                       onEnded={() => {
-                        if (isFullVideoElement) { setIsWaitingForMainVideo(false); }
-                        setIsMainVideoActuallyPlaying(false);
+                        if (isFullVideoElement) {
+                          setIsWaitingForMainVideo(false);
+                          setIsMainVideoActuallyPlaying(false);
+                        }
                       }}
                       onWaiting={event => {
                         if (isFullVideoElement && !event.currentTarget.paused) {
@@ -1918,6 +1919,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
                       onLoadStart={() => {
                         if (isFullVideoElement) {
                           setIsFullVideoFrameReady(false);
+                          setIsMainVideoActuallyPlaying(false);
+                          setIsWaitingForMainVideo(true);
                         }
                         if (!isFullVideoElement) {
                           previewRecovery.onLoadStart();

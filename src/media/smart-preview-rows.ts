@@ -22,7 +22,7 @@ export const shouldSuspendDetailSmartPreviews = (
   videoPreviewMode: 'off' | 'smart' | 'all',
   suspendOnMainPlayback: boolean,
   mainPlayerSuspendsPreviews: boolean,
-) => videoPreviewMode === 'smart' &&
+) => videoPreviewMode !== 'off' &&
   suspendOnMainPlayback &&
   mainPlayerSuspendsPreviews;
 

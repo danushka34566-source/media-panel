@@ -17,9 +17,10 @@ const cards = [
 ];
 
 describe('smart preview row selection', () => {
-  it('suspends only detail smart previews while the main video plays', () => {
+  it('suspends automatic detail previews while the main video actually plays', () => {
     expect(shouldSuspendDetailSmartPreviews('smart', true, true)).toBe(true);
-    expect(shouldSuspendDetailSmartPreviews('all', true, true)).toBe(false);
+    expect(shouldSuspendDetailSmartPreviews('all', true, true)).toBe(true);
+    expect(shouldSuspendDetailSmartPreviews('off', true, true)).toBe(false);
     expect(shouldSuspendDetailSmartPreviews('smart', false, true)).toBe(false);
     expect(shouldSuspendDetailSmartPreviews('smart', true, false)).toBe(false);
   });

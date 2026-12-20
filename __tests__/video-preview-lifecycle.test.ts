@@ -124,8 +124,9 @@ describe('video preview lifecycle policy', () => {
     Object.defineProperty(global, 'IntersectionObserver', {
       configurable: true, value: MockIntersectionObserver,
     });
+    let outside = false;
     const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-      .mockReturnValue(new DOMRect(0, 100, 80, 80));
+      .mockImplementation(() => new DOMRect(0, outside ? 2000 : 100, 80, 80));
     const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
     const view = render(createElement(PreviewProbe, { userRequested: true, fullPlayer: true }));
     const card = screen.getByTestId('card');
@@ -136,6 +137,7 @@ describe('video preview lifecycle policy', () => {
     try {
       pause.mockClear();
       act(() => {
+        outside = true;
         MockIntersectionObserver.instance?.trigger(card, 0);
         // React's state updates are still batched, but native playback is off.
         expect(card.querySelector('video')).toBe(video);
@@ -144,6 +146,7 @@ describe('video preview lifecycle policy', () => {
         expect(pause.mock.contexts).not.toContain(full);
       });
       expect(screen.queryByTestId('card-preview')).toBeNull();
+      outside = false;
       act(() => MockIntersectionObserver.instance?.trigger(card, 1));
       expect(card.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE)).toBe('true');
       expect(screen.getByTestId('card-preview')).not.toBe(video);
@@ -192,7 +195,42 @@ describe('video preview lifecycle policy', () => {
     } finally { view.unmount(); bounds.mockRestore(); jest.useRealTimers(); }
   });
 
+  it.each([true, false])('does not let a queued offscreen notification revoke a visible player (selected: %s)', userRequested => {
+    const descriptor = Object.getOwnPropertyDescriptor(global, 'IntersectionObserver');
+    Object.defineProperty(global, 'IntersectionObserver', { configurable: true, value: MockIntersectionObserver });
+    let outside = true;
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, outside ? 2000 : 100, 80, 80));
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const view = render(createElement(PreviewProbe, { userRequested }));
+    try {
+      const card = screen.getByTestId('card');
+      expect(screen.queryByTestId('card-preview')).toBeNull();
+      outside = false;
+      act(() => {
+        if (userRequested) playSelectedGridPreviews();
+        else MockIntersectionObserver.instance?.trigger(card, 1);
+      });
+      const video = screen.getByTestId('card-preview');
+      // A notification sampled before selection can arrive after the
+      // gesture's synchronous visibility check and native play request.
+      act(() => MockIntersectionObserver.instance?.trigger(card, 0));
+      expect(card.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE)).toBe('true');
+      expect(screen.getByTestId('card-preview')).toBe(video);
+      // Genuine departures still revoke immediately, without a scroll wake.
+      outside = true;
+      act(() => MockIntersectionObserver.instance?.trigger(card, 0));
+      expect(card.getAttribute(VIDEO_PREVIEW_PLAYBACK_ATTRIBUTE)).toBe('false');
+      expect(screen.queryByTestId('card-preview')).toBeNull();
+    } finally {
+      view.unmount(); bounds.mockRestore(); play.mockRestore();
+      if (descriptor) Object.defineProperty(global, 'IntersectionObserver', descriptor);
+    }
+  });
+
   it('honors an explicit selection while keeping reduced-motion autoplay and warmup off', () => {
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 80, 80));
     let reducedMotion = true;
     const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: (query: string) => ({
@@ -224,6 +262,7 @@ describe('video preview lifecycle policy', () => {
     } finally {
       reducedMotion = false;
       view.unmount(); jest.useRealTimers();
+      bounds.mockRestore();
       if (previous) Object.defineProperty(window, 'matchMedia', previous);
       else Reflect.deleteProperty(window, 'matchMedia');
     }
@@ -748,6 +787,8 @@ describe('video preview lifecycle policy', () => {
   });
 
   it('shares the five-decoder budget across visible grid batches', () => {
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(10, 10, 200, 100));
     const { unmount } = render(createElement(
       'section',
       {},
@@ -770,6 +811,7 @@ describe('video preview lifecycle policy', () => {
     act(() => MockIntersectionObserver.instance?.trigger(cards[0], 0.8));
     expect(screen.getAllByTestId(/^batch-\d-card-preview$/)).toHaveLength(6);
     unmount();
+    bounds.mockRestore();
   });
 
   it('reconciles newly mounted passive preview cards in one animation frame', () => {
@@ -964,6 +1006,7 @@ describe('video preview lifecycle policy', () => {
       const preparedVideo = screen.getByTestId('card-preview');
       expect(preparedVideo.getAttribute('data-active')).toBe('false');
       fireEvent.loadedData(preparedVideo);
+      rectSpy.mockReturnValue(new DOMRect(0, 100, 200, 100));
       act(() => {
         MockIntersectionObserver.instance!.trigger(card, 1);
         jest.advanceTimersToNextFrame();

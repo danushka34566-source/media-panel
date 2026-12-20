@@ -530,7 +530,7 @@ it('registers full-player listeners only after opening the full video', async ()
   }
 });
 
-it('gives the main player priority while waiting and restores related previews on pause and playback', async () => {
+it('pauses related previews only during actual main playback and resumes without gestures', async () => {
   function RelatedPreviewGate() {
     const waiting = useDetailPreviewSuspended(photo.id);
     return <output data-testid="related-previews">{waiting ? 'hold' : 'autoplay'}</output>;
@@ -544,24 +544,52 @@ it('gives the main player priority while waiting and restores related previews o
   expect(state()).toBe('autoplay');
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
   const main = view.container.querySelector<HTMLVideoElement>('video[controls]')!;
-  expect(state()).toBe('hold');
+  expect(state()).toBe('autoplay');
 
   fireEvent.pause(main);
   expect(state()).toBe('autoplay');
   Object.defineProperty(main, 'paused', { value: false });
   fireEvent.play(main);
-  expect(state()).toBe('hold');
-  fireEvent.playing(main);
   expect(state()).toBe('autoplay');
+  fireEvent.playing(main);
+  expect(state()).toBe('hold');
 
   fireEvent.waiting(main);
+  expect(state()).toBe('autoplay');
+  fireEvent.playing(main);
+  expect(state()).toBe('hold');
+  fireEvent.pause(main);
+  expect(state()).toBe('autoplay');
+  fireEvent.play(main);
+  expect(state()).toBe('autoplay');
+  fireEvent.playing(main);
+  expect(state()).toBe('hold');
+  fireEvent.loadStart(main);
+  expect(state()).toBe('autoplay');
+  fireEvent.playing(main);
   expect(state()).toBe('hold');
   fireEvent.ended(main);
   expect(state()).toBe('autoplay');
   expect(view.container.contains(main)).toBe(true);
 });
 
-it('keeps a warm preview moving under the centered spinner until the full video has a frame', async () => {
+it('keeps an undecoded automatic main preview eligible while the full video loads', async () => {
+  const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 320, 180));
+  mockVideoPreviewMode = 'smart';
+  const view = render(<MediaLarge photo={{ ...photo, previewUrl: '/cold-preview.mp4' }}
+    broadcastDetailVideoPlayback preloadFullVideoDownload={false} resolveOptimizedPlaybackUrl={false} />);
+  try {
+    const preview = view.container.querySelector('video[src="/cold-preview.mp4"]');
+    expect(preview).not.toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    expect(view.container.querySelector('video[controls]')).not.toBeNull();
+    expect(view.container.querySelector('video[src="/cold-preview.mp4"]')).toBe(preview);
+    expect(preview?.hasAttribute('autoplay')).toBe(true);
+  } finally { view.unmount(); bounds.mockRestore(); }
+});
+
+it('keeps a warm preview moving under the spinner until the full video actually plays', async () => {
   const play = jest.mocked(HTMLMediaElement.prototype.play);
   const pause = jest.mocked(HTMLMediaElement.prototype.pause);
   play.mockClear();
@@ -581,8 +609,8 @@ it('keeps a warm preview moving under the centered spinner until the full video 
   expect(full.classList.contains('opacity-0')).toBe(true);
 
   fireEvent.loadedData(full);
-  expect(full.classList.contains('opacity-0')).toBe(false);
-  expect(container.contains(preview)).toBe(false);
+  expect(full.classList.contains('opacity-0')).toBe(true);
+  expect(container.contains(preview)).toBe(true);
   expect(screen.getByRole('status', { name: 'Loading video' })).toBeTruthy();
 
   Object.defineProperty(full, 'paused', { value: false });
@@ -596,6 +624,30 @@ it('keeps a warm preview moving under the centered spinner until the full video 
   expect(screen.getByRole('status', { name: 'Buffering video' }).textContent).toBe('');
   fireEvent.playing(full);
   expect(screen.queryByRole('status', { name: 'Buffering video' })).toBeNull();
+});
+
+it('recovers an interrupted startup preview until the full video actually plays', async () => {
+  jest.useFakeTimers();
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  const view = renderWithDecodedPreview();
+  try {
+    const { preview, container } = view;
+    Object.defineProperty(preview, 'paused', { configurable: true, value: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    play.mockClear();
+    fireEvent.pause(preview);
+    await act(async () => { jest.advanceTimersByTime(180); });
+    expect(play.mock.contexts).toContain(preview);
+
+    const full = container.querySelector<HTMLVideoElement>('video[controls]')!;
+    Object.defineProperty(full, 'paused', { value: false });
+    fireEvent.playing(full);
+    expect(container.contains(preview)).toBe(false);
+    play.mockClear();
+    fireEvent.pause(preview);
+    await act(async () => { jest.advanceTimersByTime(5_000); });
+    expect(play.mock.contexts).not.toContain(preview);
+  } finally { cleanup(); jest.useRealTimers(); }
 });
 
 it('repairs playback once on wake and cancels a queued repair on navigation', async () => {
