@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isAutomationApiAuthorized } from '@/auth/api';
 import { revalidateAllKeysAndPaths, revalidateMedia } from '@/media/cache';
 import { getProcessingConnectionSettingsSafe } from '@/processing/connection-settings';
+import { notifyProcessingWork } from '@/processing/github/notify';
 
 export const runtime = 'nodejs';
 
@@ -28,5 +29,6 @@ export async function POST(req: NextRequest) {
     revalidateAllKeysAndPaths(body.immediateMedia === true);
   }
 
+  notifyProcessingWork();
   return NextResponse.json({ ok: true, photoId: photoId || null });
 }

@@ -13,7 +13,7 @@ const config: Config = {
   testEnvironment: 'jsdom',
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
-  testPathIgnorePatterns: ['<rootDir>/desktop/test/', '<rootDir>/workers/[^/]+/test/'],
+  testPathIgnorePatterns: ['<rootDir>/desktop/test/', '<rootDir>/workers/[^/]+/test/', '<rootDir>/scratch/'],
 };
  
 // next/jest loads the Next.js config asynchronously.

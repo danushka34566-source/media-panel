@@ -44,7 +44,6 @@ import { getOrderedKeyListStatus } from '@/utility/key';
 import { DEFAULT_SOCIAL_KEYS, SOCIAL_KEYS } from '@/social';
 import MaskedScroll from '@/components/MaskedScroll';
 import { IoLink } from 'react-icons/io5';
-import ProcessingConfigurationForm from './ProcessingConfigurationForm';
 import type { ProcessingSettings } from '@/processing/settings-schema';
 import SiteAccessConfigurationForm from './SiteAccessConfigurationForm';
 import StaticOptimizationForm from './StaticOptimizationForm';
@@ -181,7 +180,6 @@ export default function AdminAppConfigurationClient({
   simplifiedView,
   isAnalyzingConfiguration,
   processingSettings,
-  processingConnectionSettings,
   applicationSettings,
   siteAccessSettings,
 }: AppConfiguration & {
@@ -579,8 +577,8 @@ export default function AdminAppConfigurationClient({
         </>;
       case 'Processing':
         return <ChecklistRow title="Backend processing" status={Boolean(processingSettings)}>
-          <p>Manage the orchestrator, dedicated processors and their setup options.</p>
-          {renderManage('Backend processing', 'processing')}
+          <p>Manage processing, runner accounts and queue activity in Workers.</p>
+          <Button variant="outline" size="sm" render={<Link href="/admin/workers" />}>Open Workers</Button>
         </ChecklistRow>;
       case 'Content':
         return <>
@@ -1002,8 +1000,6 @@ export default function AdminAppConfigurationClient({
           }} />}
         {dialog?.kind === 'access' && renderConfigForm(siteAccessSettings &&
           <SiteAccessConfigurationForm settings={siteAccessSettings} />)}
-        {dialog?.kind === 'processing' && renderConfigForm(processingSettings && processingConnectionSettings &&
-          <ProcessingConfigurationForm settings={processingSettings} connectionSettings={processingConnectionSettings} />)}
         {dialog?.kind === 'static' && renderConfigForm(applicationSettings &&
           <StaticOptimizationForm settings={applicationSettings} />)}
         {dialog?.kind === 'groups' && <GroupSettings key={groupCatalog?.revision} initialCatalog={groupCatalog} />}

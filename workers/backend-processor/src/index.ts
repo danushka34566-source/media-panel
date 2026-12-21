@@ -18,6 +18,7 @@ import {
 } from './compatibility-stream.js';
 import { getMp4MetadataPlacement } from './mp4-faststart.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
+import { ProcessorLifecycle } from './lifecycle.js';
 import {
   getFfmpegProgressPercent,
   type FfmpegProgress,
@@ -35,6 +36,11 @@ let CLAIM_LIMIT = 1;
 let PROCESSOR_REGISTRATION_ENABLED = false;
 let lastRuntimeConfigLoadedAt = 0;
 const RUN_ONCE = process.env.RUN_ONCE === '1';
+const MANAGED = process.env.NILEFRAME_MANAGED_PROCESSOR === '1';
+const lifecycle = MANAGED ? new ProcessorLifecycle(Number(process.env.PROCESSOR_MAX_MINUTES ?? 345) * 60_000,
+  Number(process.env.PROCESSOR_IDLE_SECONDS ?? 60) * 1000) : undefined;
+let managedStop = false;
+let registrationBusy = false;
 let HEARTBEAT_INTERVAL_MS = 5_000;
 const BACKEND_PROCESSOR_ID = process.env.BACKEND_PROCESSOR_ID ||
   `${os.hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -137,6 +143,7 @@ const orchestratorRequest = async (
     `${BACKEND_ORCHESTRATOR_BASE_URL_NORMALIZED}${pathname}`,
     {
       ...init,
+      signal: init?.signal ?? AbortSignal.timeout(pathname.includes('/storage/') ? 20 * 60_000 : 120_000),
       headers: {
         Authorization: `Bearer ${BACKEND_PROCESSOR_SHARED_SECRET}`,
         ...(activeJobForShutdown && { 'X-Processor-Job': activeJobForShutdown.photoId }),
@@ -145,6 +152,7 @@ const orchestratorRequest = async (
     },
   );
   if (!response.ok) {
+    if (response.status === 401 && MANAGED) await handleProcessorShutdown('authorization revoked');
     if (response.status === 401 && process.env.NILEFRAME_DESKTOP_PROCESSOR === '1') process.exit(75);
     const text = await response.text();
     throw new Error(text || `Orchestrator request failed: ${pathname}`);
@@ -157,11 +165,15 @@ const claimJobs = async () =>
     .then(res => res.json() as Promise<ClaimResponse>)
     .then(data => data.jobs ?? []);
 
-const runRegistrationJob = async () =>
-  orchestratorRequest('/registration/jobs/run', {
+const runRegistrationJob = async () => {
+  if (MANAGED && (managedStop || !lifecycle?.canClaim())) return { registered: 0 };
+  const response = await orchestratorRequest('/registration/jobs/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   }).then(res => res.json() as Promise<RegistrationRunResponse>);
+  if (response.claimed || response.registered) lifecycle?.activity();
+  return response;
+};
 
 const pullRegistrationJobs = async () => {
   if (!PROCESSOR_REGISTRATION_ENABLED) {
@@ -198,6 +210,7 @@ const loadRuntimeConfig = async (): Promise<boolean> => {
   try {
     const config = await orchestratorRequest('/jobs/config')
       .then(response => response.json() as Promise<Record<string, unknown>>);
+    if (MANAGED) managedStop = config.managedStop === true;
     const number = (key: string, fallback: number) => {
       const parsed = Number(config[key]);
       return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
@@ -648,7 +661,10 @@ const handleProcessorShutdown = async (signal: string) => {
     photoId: activeJobForShutdown?.photoId,
   });
   if (activeJobForShutdown) {
-    await failJob(
+    if (MANAGED) await orchestratorRequest('/jobs/release', { method: 'POST', signal: AbortSignal.timeout(15_000),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photoId: activeJobForShutdown.photoId }) })
+      .catch(() => undefined);
+    else await failJob(
       activeJobForShutdown,
       new Error(`Processor interrupted by ${signal}`),
     );
@@ -704,7 +720,7 @@ const createFfmpegProgressReporter = ({
     lastUpdateAt = now;
     const note = `${stage}: ${percent}%`;
     log('job:progress', { photoId: job.photoId, stage, percent });
-    void updateHeartbeat(note);
+    void updateHeartbeat(note).catch(() => log('job:heartbeat-retry', { photoId: job.photoId }));
   };
 };
 
@@ -726,7 +742,7 @@ const processJob = async (job: VideoJob) => {
     });
     await updateHeartbeat('Downloading source video: 0%');
     heartbeat = setInterval(() => {
-      void heartbeatJob(job, heartbeatNote);
+      void heartbeatJob(job, heartbeatNote).catch(() => log('job:heartbeat-retry', { photoId: job.photoId }));
     }, HEARTBEAT_INTERVAL_MS);
     for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
       const controller = new AbortController();
@@ -768,7 +784,7 @@ const processJob = async (job: VideoJob) => {
                   stage: 'Downloading source video',
                   percent,
                 });
-                void updateHeartbeat(`Downloading source video: ${percent}%`);
+                void updateHeartbeat(`Downloading source video: ${percent}%`).catch(() => log('job:heartbeat-retry', { photoId: job.photoId }));
               }
             }
             callback(null, chunk);
@@ -840,7 +856,7 @@ const processJob = async (job: VideoJob) => {
               stage: 'Uploading canonical MP4',
               percent,
             });
-            void updateHeartbeat(`Uploading canonical MP4: ${percent}%`);
+            void updateHeartbeat(`Uploading canonical MP4: ${percent}%`).catch(() => log('job:heartbeat-retry', { photoId: job.photoId }));
           }
         },
       });
@@ -929,7 +945,7 @@ const processJob = async (job: VideoJob) => {
             });
             void updateHeartbeat(
               `Uploading mobile-compatible stream: ${percent}%`,
-            );
+            ).catch(() => log('job:heartbeat-retry', { photoId: job.photoId }));
           }
         },
       });
@@ -1003,7 +1019,9 @@ const processJob = async (job: VideoJob) => {
 
 const runOnce = async () => {
   await refreshRuntimeConfigIfDue();
+  if (MANAGED && (managedStop || !lifecycle?.canClaim())) return 0;
   const jobs = await claimJobs();
+  if (jobs.length) lifecycle?.activity();
   log('poll:claimed', {
     count: jobs.length,
     photoIds: jobs.map(job => job.photoId),
@@ -1012,6 +1030,7 @@ const runOnce = async () => {
     let processed = 0;
     for (const job of jobs) {
       await processJob(job);
+      lifecycle?.activity();
       processed += 1;
     }
     return processed;
@@ -1027,12 +1046,13 @@ const runRegistrationLoop = async () => {
   // one row atomically and uses the panel-backed concurrency limit.
   while (!shutdownStarted) {
     try {
+      registrationBusy = true;
       await pullRegistrationJobs();
     } catch (error) {
       log('registration:loop-error', {
         error: error instanceof Error ? error.message : String(error),
       });
-    }
+    } finally { registrationBusy = false; }
     await sleep(POLL_INTERVAL_MS);
   }
 };
@@ -1076,11 +1096,21 @@ const main = async () => {
     return;
   }
   void runRegistrationLoop();
-  while (true) {
+  if (lifecycle) {
+    const ceiling = setTimeout(() => { void handleProcessorShutdown('managed runtime limit'); }, lifecycle.maxMs);
+    ceiling.unref();
+  }
+  while (!shutdownStarted) {
     try {
       const processed = await runOnce();
       if (processed === 0) {
         log('poll:idle');
+      }
+      if (lifecycle && (managedStop || lifecycle.shouldExit(registrationBusy || Boolean(activeJobForShutdown)))) {
+        shutdownStarted = true;
+        clearInterval(presence);
+        log('processor:drained');
+        return;
       }
       await sleep(processed > 0 ? POLL_INTERVAL_MS : IDLE_INTERVAL_MS);
     } catch (error) {

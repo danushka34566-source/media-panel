@@ -8,9 +8,13 @@ export async function register() {
     __mediaPanelConfigurationReader?: () => Promise<Record<string, string>>;
   }).__mediaPanelConfigurationReader = runtimeConfiguration;
 
+  if (process.env.NILEFRAME_IS_BUILD === '1' || process.env.NEXT_PHASE === 'phase-production-build') return;
+
   if (process.env.POSTGRES_URL) {
     const { schedulePanelProcessing } = await import('./src/processing/transport');
     schedulePanelProcessing();
+    const { scheduleManagedWorkers } = await import('./src/processing/github/pool');
+    scheduleManagedWorkers();
   }
 
   const { getAccessBootstrapConfig } = await import('./src/access/config');

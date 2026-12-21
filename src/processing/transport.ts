@@ -11,6 +11,7 @@ import { revalidateAllKeysAndPaths, revalidateMedia } from '@/media/cache';
 import type { Env } from '../../workers/backend-orchestrator/src/index';
 import { runtimeConfiguration } from '@/configuration/runtime';
 import { storageAvailability } from '@/configuration/private-runtime';
+import { notifyProcessingWork } from './github/notify';
 
 const internalSecret = randomBytes(32).toString('base64url');
 
@@ -22,6 +23,7 @@ async function localEnvironment(processorSecret?: string): Promise<Env> {
     PANEL_REVALIDATE: async photoId => {
       if (photoId) revalidateMedia(photoId);
       else revalidateAllKeysAndPaths(false);
+      notifyProcessingWork();
     },
     POSTGRES_URL: ACTIVE_POSTGRES_URL,
     DISABLE_POSTGRES_SSL: POSTGRES_SSL_DISABLED ? '1' : '0',
@@ -85,20 +87,20 @@ export async function processingRequest(
   });
 }
 
-let deviceProtocol: { base: string; expires: number; supported: boolean } | undefined;
+let deviceProtocol: { base: string; expires: number; supported: boolean; managed: boolean } | undefined;
 
-export async function supportsProcessorDevices(transport: Awaited<ReturnType<typeof getProcessingTransport>>) {
+export async function supportsProcessorDevices(transport: Awaited<ReturnType<typeof getProcessingTransport>>, registration = false) {
   if (!transport.ready || !transport.settings.orchestratorEnabled ||
-      !transport.settings.videoProcessingEnabled) return false;
+      (!transport.settings.videoProcessingEnabled && !registration)) return false;
   if (transport.mode === 'panel') return true;
   const base = transport.connection.orchestratorBaseUrl;
   if (!base || !transport.connection.processorSharedSecret) return false;
-  if (deviceProtocol?.base === base && deviceProtocol.expires > Date.now()) return deviceProtocol.supported;
-  const supported = await processingRequest(transport, '/health', { signal: AbortSignal.timeout(10_000) })
-    .then(async response => response.ok && (await response.json()).processorDeviceProtocol === 1)
-    .catch(() => false);
-  deviceProtocol = { base, supported, expires: Date.now() + 60_000 };
-  return supported;
+  if (deviceProtocol?.base === base && deviceProtocol.expires > Date.now()) return registration ? deviceProtocol.managed : deviceProtocol.supported;
+  const health = await processingRequest(transport, '/health', { signal: AbortSignal.timeout(10_000) })
+    .then(async response => response.ok ? await response.json() : null).catch(() => null);
+  deviceProtocol = { base, supported: health?.processorDeviceProtocol === 1,
+    managed: health?.managedProcessorProtocol === 1, expires: Date.now() + 60_000 };
+  return registration ? deviceProtocol.managed : deviceProtocol.supported;
 }
 
 const schedules = ['* * * * *', '*/2 * * * *'] as const;

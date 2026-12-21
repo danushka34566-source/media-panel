@@ -3,10 +3,12 @@ import {
   authenticateProcessorDevice, processorCanUpdate,
 } from '@/access/processor-devices';
 import { getProcessingTransport, processingRequest, supportsProcessorDevices } from '@/processing/transport';
+import { authenticateManagedRun, touchManagedRun } from '@/processing/github/identity';
+import { after } from 'next/server';
 
 const operations = new Set([
   'GET jobs/config', 'GET jobs/claim', 'GET jobs/storage/status',
-  'POST jobs/complete', 'POST jobs/fail', 'POST jobs/heartbeat',
+  'POST jobs/complete', 'POST jobs/fail', 'POST jobs/heartbeat', 'POST jobs/release',
   'POST jobs/storage/multipart', 'POST jobs/storage/upload',
   'POST jobs/canonical/commit', 'POST processors/heartbeat', 'POST registration/jobs/run',
 ]);
@@ -44,9 +46,10 @@ async function handler(request: Request, context: { params: Promise<{ operation:
     const actual = Buffer.from(received);
     const expected = Buffer.from(key ?? '');
     const shared = key && actual.length === expected.length && timingSafeEqual(actual, expected);
-    const device = shared ? null : await authenticateProcessorDevice(received);
+    const managed = shared ? null : await authenticateManagedRun(received);
+    const device = shared ? null : managed ?? await authenticateProcessorDevice(received);
     if (!shared && !device) return respond(401, 'processor_unauthorized', 'Processor credentials required.');
-    if (device && !await supportsProcessorDevices(transport)) {
+    if (device && !await supportsProcessorDevices(transport, Boolean(managed))) {
       return respond(503, 'processor_unavailable', 'The backend cannot run a device-scoped processor.');
     }
 
@@ -54,11 +57,14 @@ async function handler(request: Request, context: { params: Promise<{ operation:
     const init: RequestInit & { duplex?: 'half' } = { method: request.method, cache: 'no-store' };
     const headers = new Headers();
     const processorJob = request.headers.get('x-processor-job');
+    if (managed && !managed.mayClaim && (operation === 'jobs/claim' || operation === 'registration/jobs/run')) {
+      return Response.json({ jobs: [], claimed: 0, registered: 0, draining: true }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (device) {
-      if (operation === 'registration/jobs/run') {
+      if (!managed && operation === 'registration/jobs/run') {
         return respond(403, 'processor_scope', 'This device processes assigned video jobs.');
       }
-      if (!deviceGeneralOperations.has(operation)) {
+      if (!deviceGeneralOperations.has(operation) && !(managed && operation === 'registration/jobs/run')) {
         const allowed = processorJob && await processorCanUpdate(device.id, processorJob);
         if (!allowed) return respond(403, 'processor_scope', 'This video is outside the device assignment.');
         if (operation === 'jobs/storage/status') {
@@ -70,10 +76,16 @@ async function handler(request: Request, context: { params: Promise<{ operation:
         headers.set('x-processor-job', processorJob);
       }
       headers.set('x-panel-processor-device', device.id);
+      if (managed) {
+        headers.set('x-panel-managed-processor', '1');
+        if (operation === 'jobs/claim') incoming.searchParams.set('limit', '1');
+      }
     }
     if (device && operation === 'processors/heartbeat') {
       headers.set('Content-Type', 'application/json');
-      init.body = JSON.stringify({ processorId: device.id, platform: 'windows/desktop' });
+      if (managed) await touchManagedRun(managed.id, Boolean(processorJob));
+      init.body = JSON.stringify({ processorId: device.id, platform: managed ? 'linux/github-actions' : 'windows/desktop',
+        state: processorJob ? 'processing' : 'idle' });
     } else if (request.method === 'POST' && request.body) {
       const length = request.headers.get('content-length');
       if (length !== null && Number(length) > limit) {
@@ -86,9 +98,15 @@ async function handler(request: Request, context: { params: Promise<{ operation:
     }
     init.headers = headers;
     const response = await processingRequest(transport, `/${operation}${incoming.search}`, init, true);
+    if (managed && operation === 'processors/heartbeat') after(async () => {
+      const { wakeManagedWorkers } = await import('@/processing/github/pool');
+      await wakeManagedWorkers().catch(() => undefined);
+    });
     if (device && operation === 'jobs/config' && response.ok) {
       const data = await response.json();
-      return Response.json({ ...data, processorRegistrationEnabled: false, processorOnlyRegistration: false }, {
+      return Response.json({ ...data,
+        ...(managed ? { claimLimit: 1, managedStop: !managed.mayClaim } :
+          { processorRegistrationEnabled: false, processorOnlyRegistration: false }) }, {
         headers: { 'Cache-Control': 'no-store' },
       });
     }

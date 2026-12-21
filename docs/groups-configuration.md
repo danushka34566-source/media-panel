@@ -37,7 +37,7 @@ previously assigned out-of-scope media.
 
 ## Processing controls
 
-**Configuration → Processing** has separate orchestrator and processor controls.
+**Workers / Configuration** has separate orchestrator and processor controls.
 Enabled services show **Set up / Edit setup** and **Advanced** dialogs. Disabling
 the external orchestrator retains its connection and selects the existing panel
 coordinator. Video processing continues to belong to dedicated processors.

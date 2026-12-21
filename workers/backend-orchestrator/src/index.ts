@@ -79,6 +79,7 @@ type UploadRegistrationHintRow = {
 };
 
 export interface Env {
+  PROCESSOR_DEVICE_ID?: string
   ORCHESTRATOR_EXECUTOR?: 'panel' | 'worker'
   POSTGRES_URL: string
   DISABLE_POSTGRES_SSL?: string
@@ -174,11 +175,14 @@ const getRuntimeProcessingSettings = async (env: Env) => {
     // budget before the registration queue is claimed.
     if (env.REGISTRATION_SCHEDULED !== '1') {
       await sql`
+        BEGIN;
+        SELECT pg_advisory_xact_lock(731642,22);
         CREATE TABLE IF NOT EXISTS processing_configuration (
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-        )
+        );
+        COMMIT;
       `;
     }
     const rows = await sql`SELECT key, value FROM processing_configuration` as
@@ -281,7 +285,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Previous registration attempt stalled; queued for retry';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'v129';
+const WORKER_BUILD_ID = 'v130';
 // A scheduled Worker must finish promptly. Drive copies can become visible
 // asynchronously, so persist the in-flight state and check again on the next
 // minute instead of polling long enough to lose the registration lease.
@@ -6253,7 +6257,7 @@ const ensureProcessorDeviceSchema = (env: Env) =>
     throw error;
   });
 
-const claimVideoJobs = async (env: Env, limit: number, deviceId: string | null) => {
+const claimVideoJobs = async (env: Env, limit: number, deviceId: string | null, managed = false) => {
   // Reclaim abandoned leases even when the scheduled scan has not run yet.
   // Active processors keep updated_at fresh through their heartbeat requests.
   await retryStaleProcessing(env);
@@ -6270,15 +6274,20 @@ const claimVideoJobs = async (env: Env, limit: number, deviceId: string | null) 
         AND d.touched_at>now()-interval '2 minutes'
       WHERE m.transcode_status='pending'
         AND m.media_type='video'
-        AND (d.id IS NOT DISTINCT FROM ${deviceId}::uuid)
+        AND ((d.id IS NOT DISTINCT FROM ${deviceId}::uuid) OR (${managed} AND d.id IS NULL))
       ORDER BY m.created_at ASC, m.id ASC
       FOR UPDATE OF m SKIP LOCKED
       LIMIT ${limit}
     )
-    UPDATE media p
+    , updated AS (UPDATE media p
     SET transcode_status='processing', updated_at=now()
     WHERE p.id IN (SELECT id FROM cte)
-    RETURNING p.id, p.url, p.extension, p.transcode_error
+    RETURNING p.id, p.url, p.extension, p.transcode_error), assigned AS (
+      INSERT INTO nileframe_processor_assignments(media_id,device_id)
+      SELECT id,${deviceId}::uuid FROM updated WHERE ${managed} AND ${deviceId}::uuid IS NOT NULL
+      ON CONFLICT(media_id) DO UPDATE SET device_id=EXCLUDED.device_id
+      RETURNING media_id
+    ) SELECT id,url,extension,transcode_error FROM updated
   `) as unknown as ClaimJobRow[];
 
   const jobs = await Promise.all(rows.map(async row => {
@@ -6341,14 +6350,18 @@ const heartbeatVideoJob = async (
   }
 
   const sql = sqlForEnv(env);
-  await sql`
+  const updated = await sql`
     UPDATE media
     SET
       updated_at=now(),
       transcode_error=${body.note || 'Video processing in progress'}
     WHERE id=${photoId}
       AND transcode_status='processing'
-  `;
+      AND (${env.PROCESSOR_DEVICE_ID ?? null}::uuid IS NULL OR EXISTS(
+        SELECT 1 FROM nileframe_processor_assignments WHERE media_id=media.id AND device_id=${env.PROCESSOR_DEVICE_ID ?? null}::uuid))
+    RETURNING id
+  ` as unknown as { id: string }[];
+  if (!updated.length) return json(409, { error: 'Processor assignment is no longer current' });
 
   return json(200, { success: true });
 };
@@ -6704,6 +6717,8 @@ const commitCanonicalVideo = async (
       UPDATE media
       SET url=${canonicalUrl}, extension='mp4', updated_at=now()
       WHERE id=${photoId} AND url=${media.url}
+        AND transcode_status='processing' AND (${env.PROCESSOR_DEVICE_ID ?? null}::uuid IS NULL OR EXISTS(
+          SELECT 1 FROM nileframe_processor_assignments WHERE media_id=media.id AND device_id=${env.PROCESSOR_DEVICE_ID ?? null}::uuid))
       RETURNING id
     )
     INSERT INTO registered_upload_file_map (
@@ -6747,6 +6762,13 @@ const completeVideoJob = async (
   if (!photoId || !fileNameBase) {
     return json(400, { error: 'photoId and fileNameBase are required' });
   }
+  const sql = sqlForEnv(env);
+  const sources = await sql`SELECT url FROM media WHERE id=${photoId} AND transcode_status='processing'
+    AND (${env.PROCESSOR_DEVICE_ID ?? null}::uuid IS NULL OR EXISTS(
+      SELECT 1 FROM nileframe_processor_assignments WHERE media_id=media.id AND device_id=${env.PROCESSOR_DEVICE_ID ?? null}::uuid))
+  ` as unknown as { url: string }[];
+  if (!sources[0]) return json(409, { error: 'Processor assignment is no longer current' });
+  if (getFileParts(sources[0].url).fileNameBase !== fileNameBase) return json(400, { error: 'Artifact name does not match this media' });
 
   const metadataRaw = formData.get('metadata')?.toString();
   const metadata = metadataRaw
@@ -6842,9 +6864,8 @@ const completeVideoJob = async (
     );
   }
 
-  const sql = sqlForEnv(env);
   await ensureHlsSchema(env);
-  await sql`
+  const updated = await sql`
     UPDATE media
     SET
       poster_url=${posterUrl ?? null},
@@ -6863,8 +6884,12 @@ const completeVideoJob = async (
       transcode_status='ready',
       transcode_error=NULL,
       updated_at=now()
-    WHERE id=${photoId}
-  `;
+    WHERE id=${photoId} AND transcode_status='processing'
+      AND (${env.PROCESSOR_DEVICE_ID ?? null}::uuid IS NULL OR EXISTS(
+        SELECT 1 FROM nileframe_processor_assignments WHERE media_id=media.id AND device_id=${env.PROCESSOR_DEVICE_ID ?? null}::uuid))
+    RETURNING id
+  ` as unknown as { id: string }[];
+  if (!updated.length) return json(409, { error: 'Processor assignment is no longer current' });
 
   await logBackendActivity(env, {
     category: 'processing',
@@ -6901,7 +6926,7 @@ const failVideoJob = async (
   const sql = sqlForEnv(env);
   const errorMessage = body.transcodeError || 'Background processing failed';
   const retryDownload = shouldRetryInterruptedJob(errorMessage);
-  await sql`
+  const updated = await sql`
     UPDATE media
     SET
       transcode_status=${retryDownload ? 'pending' : 'failed'},
@@ -6909,8 +6934,12 @@ const failVideoJob = async (
         ? `Retryable processing interruption; queued for retry: ${errorMessage}`
         : errorMessage},
       updated_at=now()
-    WHERE id=${photoId}
-  `;
+    WHERE id=${photoId} AND transcode_status='processing'
+      AND (${env.PROCESSOR_DEVICE_ID ?? null}::uuid IS NULL OR EXISTS(
+        SELECT 1 FROM nileframe_processor_assignments WHERE media_id=media.id AND device_id=${env.PROCESSOR_DEVICE_ID ?? null}::uuid))
+    RETURNING id
+  ` as unknown as { id: string }[];
+  if (!updated.length) return json(409, { error: 'Processor assignment is no longer current' });
 
   await logBackendActivity(env, {
     category: 'processing',
@@ -7003,6 +7032,7 @@ const status = async (
   // not fail just because no admin processing page has opened yet. Scheduled
   // registration still bypasses this DDL through its existing guard.
   await ensureRegistrationStatusTable(env);
+  await ensureProcessorDeviceSchema(env);
   const processingJobLimit = Math.min(Math.max(Math.round(jobLimit), 1), 5_000);
   const registrationJobLimit = Math.min(
     Math.max(Math.round(jobLimit * 2.5), 1),
@@ -7020,6 +7050,8 @@ const status = async (
     activeJobs,
     deletionQueue,
     registrationSnapshotRows,
+    managedCounts,
+    managedRegistrationCounts,
   ] = await Promise.all([
     sql`
       SELECT transcode_status, COUNT(*)::int AS count
@@ -7114,6 +7146,25 @@ const status = async (
       total: number
       jobs: Record<string, unknown>[]
     }>>,
+    sql`SELECT count(*)::int AS count FROM media m
+      LEFT JOIN nileframe_processor_assignments a ON a.media_id=m.id
+      LEFT JOIN nileframe_processor_devices d ON d.id=a.device_id AND d.revoked_at IS NULL
+        AND d.expires_at>now() AND d.touched_at>now()-interval '2 minutes'
+      WHERE m.transcode_status='pending' AND m.media_type='video' AND d.id IS NULL
+    ` as unknown as Promise<{ count: number }[]>,
+    sql`SELECT
+      count(*) FILTER(WHERE status='detected' OR (
+        status='registering' AND (
+          (COALESCE(copy_check_count,0)>0 AND COALESCE(next_copy_check_at,TIMESTAMP 'epoch')<=now()) OR
+          (COALESCE(attempt_count,0)<${runtimeSettings.registrationMaxAttempts} AND
+            COALESCE(updated_at,created_at,TIMESTAMP 'epoch')<now()-(${String(runtimeSettings.staleRegistrationMinutes)}||' minutes')::interval))
+      ) OR (status='error' AND COALESCE(attempt_count,0)<${runtimeSettings.registrationMaxAttempts}
+        AND (error_message IS NULL OR error_message ~* '(timeout|timed out|connection terminated|connection reset|Drive copy failed \\((408|425|429|5)|Drive copy not ready|Drive source metadata unavailable|Copied destination (is not readable in storage|size mismatch))')
+        AND COALESCE(updated_at,created_at,TIMESTAMP 'epoch')<now()-(${String(runtimeSettings.staleRegistrationMinutes)}||' minutes')::interval))::int AS eligible,
+      count(*) FILTER(WHERE status='registering' AND NOT(COALESCE(copy_check_count,0)>0 AND COALESCE(next_copy_check_at,now())<=now())
+        AND COALESCE(updated_at,created_at,TIMESTAMP 'epoch')>=now()-(${String(runtimeSettings.staleRegistrationMinutes)}||' minutes')::interval)::int AS active
+      FROM worker_registration_status
+    ` as unknown as Promise<{ eligible: number; active: number }[]>,
   ]);
   const counts = rows.reduce<Record<string, number>>((acc, row) => {
     acc[row.transcode_status || 'unknown'] = row.count;
@@ -7133,6 +7184,9 @@ const status = async (
     : (processors.length > 0 ? 'processor' : 'worker');
   return {
     ...counts,
+    managedPending: managedCounts[0]?.count ?? 0,
+    managedRegistrations: Math.min(managedRegistrationCounts[0]?.eligible ?? 0,
+      Math.max(0, runtimeSettings.processorClaimLimit - (managedRegistrationCounts[0]?.active ?? 0))),
     processors,
     activeJobs,
     deletionQueue,
@@ -7399,6 +7453,9 @@ export default {
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    const processorDevice = request.headers.get('x-panel-processor-device');
+    if (processorDevice && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(processorDevice)) return json(400, { error: 'Invalid processor device' });
+    env = { ...env, PROCESSOR_DEVICE_ID: processorDevice ?? undefined };
     const orchestrationPaths = [
       '/run', '/scan', '/recovery', '/deletions/run', '/internal/scheduled-registration',
       '/registration/retry', '/registration/retry-all', '/processing/retry-failed',
@@ -7440,7 +7497,7 @@ export default {
     }
 
     if (url.pathname === '/health') {
-      return json(200, { ok: true, build: WORKER_BUILD_ID, processorDeviceProtocol: 1 });
+      return json(200, { ok: true, build: WORKER_BUILD_ID, processorDeviceProtocol: 1, managedProcessorProtocol: 1 });
     }
 
     if (url.pathname === '/status') {
@@ -7652,7 +7709,7 @@ export default {
         if (deviceId && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(deviceId)) {
           return json(400, { error: 'Invalid processor device' });
         }
-        const jobs = await claimVideoJobs(runtimeEnv, limit, deviceId);
+        const jobs = await claimVideoJobs(runtimeEnv, limit, deviceId, Boolean(deviceId) && request.headers.get('x-panel-managed-processor') === '1');
         return json(200, {
           claimed: jobs.length,
           pendingVideos: await countPendingVideos(env),
@@ -7686,6 +7743,21 @@ export default {
         runtimeEnv,
         await request.json().catch(() => ({})) as Record<string, string>,
       );
+    }
+
+    if (url.pathname === '/jobs/release' && request.method === 'POST') {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) return json(401, { error: 'Unauthorized' });
+      const body = await request.json().catch(() => ({})) as { photoId?: string };
+      if (!body.photoId || !matchesDeviceJob(request, body.photoId)) return json(403, { error: 'Device assignment does not match' });
+      const sql = sqlForEnv(env);
+      await sql`WITH released AS (
+        UPDATE media SET transcode_status='pending',transcode_error='Processor rollover; waiting for another runner',updated_at=now()
+        WHERE id=${body.photoId} AND transcode_status='processing'
+          AND (${processorDevice}::uuid IS NULL OR EXISTS(SELECT 1 FROM nileframe_processor_assignments
+            WHERE media_id=media.id AND device_id=${processorDevice}::uuid)) RETURNING id
+      ) DELETE FROM nileframe_processor_assignments WHERE media_id IN (SELECT id FROM released)
+        AND device_id=${request.headers.get('x-panel-processor-device')}::uuid`;
+      return json(200, { released: true });
     }
 
     if (url.pathname === '/jobs/complete' && request.method === 'POST') {

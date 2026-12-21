@@ -21,7 +21,7 @@ import {
   PATH_ADMIN_COMPONENTS,
   PATH_ADMIN_SETTINGS,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_STATS,
+  PATH_ADMIN_WORKERS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PROCESSING,
 
@@ -1105,10 +1105,10 @@ function CommandKContents({
       annotation: <IconLock narrow />,
       path: PATH_ADMIN_INSIGHTS,
     }, {
-      label: 'Stats',
-      keywords: ['backend orchestrator processors worker status logs'],
+      label: 'Workers',
+      keywords: ['stats backend orchestrator processors workers GitHub accounts status logs'],
       annotation: <IconLock narrow />,
-      path: PATH_ADMIN_STATS,
+      path: PATH_ADMIN_WORKERS,
     });
     if (canManageConfiguration) { adminSection.items.push({
       label: appText.admin.appConfig,

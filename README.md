@@ -1,5 +1,9 @@
 # Media Panel
 
+See [Managed GitHub processors](docs/managed-github-workers.md) for the Workers
+control center, GitHub account setup, automatic repository provisioning and
+runner scheduling.
+
 See [Groups and processing configuration](docs/groups-configuration.md) for
 managing built-in/custom groups and the service setup dialogs.
 See [Registration and approval](docs/account-registration.md) for optional
@@ -179,8 +183,9 @@ anonymous and authenticated Data API access.
 **Admin ? Configuration** contains site identity, URLs, language, Drive/R2,
 Google, Resend, Text.lk SMS, upload options, display, sharing, analytics and
 advanced options. Separate sections retain access/registration approval,
-processing setup and advanced controls, static optimization, library groups and
+static optimization, library groups and
 the dashboard connection. Only a verified super-admin can change configuration.
+Processing setup and advanced controls now live in **Admin / Workers / Configuration**.
 
 Provider credentials, email/SMS availability and automation keys apply at runtime.
 Settings embedded in browser bundles, locale imports, image domains/quality,
@@ -230,7 +235,7 @@ authoritative evidence.
 | --- | --- |
 | Public library | `/`, `/full`, `/grid`, `/recents`, `/favorites`, `/search`, and entity pages such as `/album/...`, `/tag/...`, `/studio/...`, `/performer/...`, `/year/...`, `/lens/...`, `/shot-on/...`, `/recipe/...`, `/film/...`, and `/focal/...`. |
 | Public media | `/<photoId>` and entity-scoped media detail routes. |
-| Admin | `/admin/media`, `/admin/uploads`, `/admin/processing`, `/admin/insights`, `/admin/stats`, `/admin/settings`, and entity management pages. |
+| Admin | `/admin/media`, `/admin/uploads`, `/admin/processing`, `/admin/insights`, `/admin/workers`, `/admin/settings`, and entity management pages. `/admin/stats` redirects to Workers. |
 | Auth/setup | `/setup`, `/sign-in`, `/sign-up`, `/profile`, password reset, and verification routes. |
 | Panel APIs | Authenticated media, upload, processing, deletion-status, full-video, subtitle, storage, revalidation, and deployment-config endpoints. |
 | Worker | `/health`, `/status`, `/logs`, registration/recovery endpoints, and the scheduled scan. |

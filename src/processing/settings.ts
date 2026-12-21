@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { query } from '@/platforms/postgres';
+import { query, withPostgresTransaction } from '@/platforms/postgres';
 import {
   PROCESSING_SETTINGS_DEFAULTS,
   ProcessingSettings,
@@ -25,7 +25,10 @@ const PROCESSING_CONFIGURATION_SCHEMA = `
   END $$;
 `;
 let tableReady: Promise<unknown> | undefined;
-export const ensureProcessingSettingsTable = () => tableReady ??= query(PROCESSING_CONFIGURATION_SCHEMA)
+export const ensureProcessingSettingsTable = () => tableReady ??= withPostgresTransaction(async client => {
+  await client.query('SELECT pg_advisory_xact_lock(731642,22)');
+  await client.query(PROCESSING_CONFIGURATION_SCHEMA);
+})
   .catch(error => {
     if (['42P07', '23505'].includes(error?.code)) { return query(PROCESSING_CONFIGURATION_SCHEMA); }
     throw error;

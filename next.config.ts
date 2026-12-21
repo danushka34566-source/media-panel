@@ -5,6 +5,7 @@ import path from 'path';
 import { bootstrap, writeBuildSnapshot } from './configuration/bootstrap.cjs';
 
 module.exports = async (phase: string) => {
+  if (phase === 'phase-production-build') process.env.NILEFRAME_IS_BUILD = '1';
   const snapshot = await bootstrap(phase);
 
   const HOSTNAME_CLOUDFLARE_R2 =

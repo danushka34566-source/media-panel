@@ -4,13 +4,13 @@ import {
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_SETTINGS,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_STATS,
+  PATH_ADMIN_WORKERS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_USERS,
 } from '@/app/path';
 import { useAppState } from '@/app/AppState';
 import { IoArrowDown, IoArrowUp } from 'react-icons/io5';
-import { FiBarChart2, FiActivity, FiSettings, FiUsers, FiXSquare } from 'react-icons/fi';
+import { FiServer, FiActivity, FiSettings, FiUsers, FiXSquare } from 'react-icons/fi';
 import { IoMdCheckboxOutline } from 'react-icons/io';
 import IconMedia from '@/components/icons/IconMedia';
 import IconAlbum from '@/components/icons/IconAlbum';
@@ -46,9 +46,9 @@ export default function AdminAppMenu({
     icon: <FiActivity size={15} />,
     href: PATH_ADMIN_INSIGHTS,
   }, {
-    label: 'Stats',
-    icon: <FiBarChart2 size={15} />,
-    href: PATH_ADMIN_STATS,
+    label: 'Workers',
+    icon: <FiServer size={15} />,
+    href: PATH_ADMIN_WORKERS,
   }];
   if (canManageUsers) items.push({
     label: 'Users', icon: <FiUsers size={15} />, href: PATH_ADMIN_USERS,

@@ -66,6 +66,7 @@ export const saveProcessingSettingsAction = async (
         }, execute);
       });
       revalidatePath(PATH_ADMIN_SETTINGS);
+      revalidatePath('/admin/workers');
       return { saved: true };
     } catch (error) {
       return {

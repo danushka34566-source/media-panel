@@ -3,7 +3,7 @@
 import {
   PATH_ADMIN_SETTINGS,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_STATS,
+  PATH_ADMIN_WORKERS,
   PATH_ADMIN_USERS,
   checkPathPrefix,
 } from '@/app/path';
@@ -13,16 +13,16 @@ import { useAppState } from '@/app/AppState';
 import InsightsIndicatorDot from './insights/InsightsIndicatorDot';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
-import { Activity, ChartNoAxesCombined, Settings2, UsersRound } from 'lucide-react';
+import { Server, ChartNoAxesCombined, Settings2, UsersRound } from 'lucide-react';
 
 const ADMIN_INFO_PAGES = [{
   title: 'Insights',
   path: PATH_ADMIN_INSIGHTS,
   icon: ChartNoAxesCombined,
 }, {
-  title: 'Stats',
-  path: PATH_ADMIN_STATS,
-  icon: Activity,
+  title: 'Workers',
+  path: PATH_ADMIN_WORKERS,
+  icon: Server,
 }, {
   title: 'Users',
   path: PATH_ADMIN_USERS,

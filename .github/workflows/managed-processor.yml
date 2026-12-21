@@ -1,0 +1,44 @@
+name: Nileframe managed processor
+run-name: Nileframe processor ${{ inputs.reservation }}
+on:
+  workflow_dispatch:
+    inputs:
+      reservation:
+        description: Panel-reserved worker identity
+        required: true
+        type: string
+      panel_url:
+        description: Public HTTPS origin of the authorizing Media Panel
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: nileframe-managed-${{ inputs.reservation }}
+  cancel-in-progress: false
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: workers/backend-processor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/backend-processor/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Authenticate reserved processor
+        run: node managed-bootstrap.mjs
+        env:
+          PANEL_URL: ${{ inputs.panel_url }}
+          RESERVATION: ${{ inputs.reservation }}
+      - name: Drain processing queue
+        run: node --enable-source-maps dist/index.js
