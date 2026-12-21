@@ -7,6 +7,7 @@ import { auth } from '@/auth/server';
 import { hasCapability } from '@/auth/permissions';
 import { isVerifiedSession } from '@/auth/session';
 import { notFound, redirect } from 'next/navigation';
+import Link from 'next/link';
 import AccessToggles from './AccessToggles';
 
 const page = '/admin/settings/access';
@@ -51,6 +52,9 @@ export default async function AccessConfiguration({ searchParams }: {
       Set the dashboard address in the panel configuration.
       {' '}This connection uses the panel’s existing app URL.
     </p>
+    <Link href="/integrations" className="underline">
+      Manage your connected applications
+    </Link>
   </section>;
   const [{ sync, saved, enrollment }, settings, connected] = await Promise.all([
     searchParams, getConnectorSettings(), getAccessConfig(),
@@ -58,6 +62,9 @@ export default async function AccessConfiguration({ searchParams }: {
   return <section className="mx-auto flex max-w-xl flex-col gap-5 px-5 py-8">
     <h1 className="text-2xl font-semibold">Nileframe Access</h1>
     <p>Sync account status, access levels and sign-in method availability.</p>
+    <Link href="/integrations" className="underline">
+      Manage your connected applications
+    </Link>
     <dl className="flex flex-col gap-2">
       <dt className="font-medium">Access dashboard</dt>
       <dd><a href={bootstrap.dashboard} className="underline">{bootstrap.dashboard}</a></dd>

@@ -8,15 +8,18 @@ import { completeJob, partRequest, processorChoice, registerJob, registration, s
 import { triggerProcessingOrchestrator } from '@/processing/orchestrator';
 import { assetInput, assetReceipt, bindingGuard, createAsset, projectBinding } from '@/integrations/uploads/bindings';
 import { projectJson, projectUser } from '@/integrations/authorization/http';
-import { metadataSync, syncAssetMetadata } from '@/integrations/metadata/metadata';
+import { metadataSync, syncAssetMetadata, metadataLimits } from '@/integrations/metadata/metadata';
+import { integrationGroups } from '@/integrations/groups/groups';
 const response=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export async function integrationRequest(request:Request,path:string[]){
   try{
     const method=request.method,route=path.join('/');
     if(route==='capabilities'&&method==='GET')return response({version:1,authorization:'Nileframe OAuth Bearer',installationHeader:'X-Nileframe-Installation',
-      endpoints:{session:'/api/v1/integrations/session',uploads:'/api/v1/integrations/uploads'},registrationOwner:'media-panel',processingOwner:'media-panel',
-      metadataFields:['title','referenceCode','caption','semanticDescription','tags','categories','studio','performers','contentType','hidden','excludeFromFeeds'],metadataSync:'three-way',localApproval:true});
-    const scope=path.at(-1)==='metadata'?'media:metadata':'media:upload',user=await projectUser(request,scope);
+      endpoints:{session:'/api/v1/integrations/session',uploads:'/api/v1/integrations/uploads',groups:'/api/v1/integrations/groups'},registrationOwner:'media-panel',processingOwner:'media-panel',
+      metadataFields:['title','referenceCode','caption','semanticDescription','tags','categories','studio','performers','contentType','hidden','excludeFromFeeds','customGroups'],metadataSync:'three-way',localApproval:true,
+      customGroups:{catalogRevisionField:'groupCatalogRevision',assignments:'existing-video-compatible-custom-groups',conflictKeyPrefix:'customGroups.'},metadataLimits});
+    const scope=path.at(-1)==='metadata'||route==='groups'?'media:metadata':'media:upload',user=await projectUser(request,scope);
+    if(route==='groups'&&method==='GET')return response(await integrationGroups());
     if(route==='session'&&method==='GET')return response({authorized:true,installationId:user.installationId,clientId:user.clientId});
     if(route==='uploads'&&method==='POST')return response(await createAsset(user,await projectJson(request,assetInput)),201);
     if(path[0]!=='uploads'||!z.uuid().safeParse(path[1]).success)throw new UploadError(404,'endpoint_unknown','Integration endpoint not found.');
@@ -40,7 +43,7 @@ export async function integrationRequest(request:Request,path:string[]){
       return response({...result,...await assetReceipt(user,id)});
     }
     if(path[2]==='metadata'&&method==='PATCH'){
-      const result=await syncAssetMetadata(user,id,generation.data,await projectJson(request,metadataSync));revalidateAllKeysAndPaths();return response(result);
+      const result=await syncAssetMetadata(user,id,generation.data,await projectJson(request,metadataSync,metadataLimits.requestBodyBytes));revalidateAllKeysAndPaths();return response(result);
     }
     if(path[2]==='events'&&method==='GET'){
       const cursor=z.coerce.number().int().nonnegative().safeParse(new URL(request.url).searchParams.get('after')??0);

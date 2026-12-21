@@ -24,5 +24,17 @@ export function ensureProjects(){return ready??=withPostgresTransaction(async cl
     );
     CREATE INDEX IF NOT EXISTS project_events_cursor ON nileframe_project_events(client_id,asset_id,id);
     CREATE INDEX IF NOT EXISTS project_approvals_expiry ON nileframe_project_approvals(expires_at);
+    ALTER TABLE nileframe_project_approvals ADD COLUMN IF NOT EXISTS dashboard_origin text;
+    ALTER TABLE nileframe_project_approvals ADD COLUMN IF NOT EXISTS installation_id uuid;
+    ALTER TABLE nileframe_project_approvals ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
+    ALTER TABLE nileframe_project_approvals ADD COLUMN IF NOT EXISTS last_seen_at timestamptz NOT NULL DEFAULT now();
+    ALTER TABLE nileframe_project_approvals ADD COLUMN IF NOT EXISTS legacy_approval boolean NOT NULL DEFAULT false;
+    CREATE TABLE IF NOT EXISTS nileframe_project_consents (
+      dashboard_origin text NOT NULL, installation_id uuid NOT NULL,
+      client_id text NOT NULL, owner uuid NOT NULL, scopes text[] NOT NULL,
+      approved_at timestamptz, revoked_at timestamptz, approval_source text NOT NULL DEFAULT 'local',
+      PRIMARY KEY(dashboard_origin,installation_id,client_id,owner)
+    );
+    ALTER TABLE nileframe_project_consents ADD COLUMN IF NOT EXISTS approval_source text NOT NULL DEFAULT 'local';
   `);
 }).catch(error=>{ready=undefined;throw error;});}

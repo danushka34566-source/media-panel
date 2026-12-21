@@ -73,6 +73,7 @@ import type {
   SecurityIntent,
   SecurityMethod,
 } from './profile-types';
+import { hasCapability } from './permissions';
 import type { UserPasskey } from './passkey-types';
 import WebSessionPreferences from './WebSessionPreferences';
 import SettingRow from './ProfileSettingRow';
@@ -919,6 +920,23 @@ export default function ProfileClient({
                 </p>
               )
             )}
+            {hasCapability(user.role, 'upload') && <>
+              <Separator />
+              <SettingRow
+                icon={<ShieldCheck className="size-4" />}
+                title="Connected applications"
+                description="Review application permissions and revoke access."
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<Link href="/integrations" />}
+                >
+                  Manage access
+                  <ArrowUpRight data-icon="inline-end" />
+                </Button>
+              </SettingRow>
+            </>}
           </SettingsSection>
         </TabsContent>
         <TabsContent

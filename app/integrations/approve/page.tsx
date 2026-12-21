@@ -1,22 +1,20 @@
-import { redirect } from 'next/navigation';
-import { z } from 'zod';
-import { localApprover } from '@/integrations/authorization/http';
-import { ensureProjects } from '@/integrations/schema';
-import { approveProject, revokeProject } from '@/integrations/authorization/actions';
-import { query } from '@/platforms/postgres';
-import { Button } from '@/components/ui/button';
+import Link from 'next/link';
+import {redirect} from 'next/navigation';
+import {z} from 'zod';
+import {localApprover} from '@/integrations/authorization/http';
+import {readProjectApproval} from '@/integrations/authorization/consent';
+import ConnectedApplicationsList from '@/integrations/applications/ConnectedApplicationsList';
+import {UploadError} from '@/access/uploads/jobs';
+
 export default async function ApproveProject({searchParams}:{searchParams:Promise<{request?:string}>}){
-  const input=z.uuid().safeParse((await searchParams).request);if(!input.success)return <p>Invalid project approval.</p>;
-  const user=await localApprover().catch(()=>null);
+  const input=z.uuid().safeParse((await searchParams).request);
+  if(!input.success)return <p>Invalid project approval.</p>;
+  const user=await localApprover().catch((error:unknown)=>{if(error instanceof UploadError&&error.code==='verification_required')return null;throw error;});
   if(!user)redirect('/sign-in?callbackUrl='+encodeURIComponent('/integrations/approve?request='+input.data));
-  await ensureProjects();
-  const {rows:[approval]}=await query<{client_name:string;scopes:string[];approved_at:Date|null}>(`SELECT client_name,scopes,approved_at FROM nileframe_project_approvals
-    WHERE id=$1 AND owner=$2 AND expires_at>now()`,[input.data,user.id]);
-  if(!approval)return <p>This approval expired or belongs to another panel account.</p>;
-  return <section className="mx-auto flex max-w-lg flex-col gap-5 px-5 py-12"><h1 className="text-2xl font-semibold">{approval.approved_at?'Project connected':'Connect '+approval.client_name}</h1>
-    <p>{approval.approved_at?'Return to Flow and retry the transfer. This project can use your current panel upload permissions.':'Approve this project to upload and synchronize metadata under your verified local panel account.'}</p>
-    <p className="text-sm opacity-60">{user.email} · Permissions: {approval.scopes.join(', ')}</p>
-    <form action={approval.approved_at?revokeProject:approveProject}><input type="hidden" name="request" value={input.data} /><Button type="submit">{approval.approved_at?'Revoke project access':'Approve project'}</Button></form>
-    <p className="text-sm opacity-60">Disabling this account, changing its permissions, disconnecting the Dashboard, or revoking this project stops future API requests.</p>
+  const approval=await readProjectApproval(input.data,user.id);
+  return <section className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-5 py-8">
+    <Link href="/integrations" className="text-sm underline">Connected applications</Link>
+    <h1 className="text-2xl font-semibold">{approval?.status==='connected'?'Project connected':'Application access'}</h1>
+    {approval?<><p className="text-sm text-muted-foreground">{approval.status==='connected'?'Access is approved. Return to the application to continue. Signing in again does not remove this consent.':'Review the requested permissions for this exact application and panel account.'}</p><ConnectedApplicationsList owner={user.email} applications={[{requestId:approval.id,clientId:approval.clientId,name:approval.clientName,grantId:approval.grantId,scopes:approval.scopes,status:approval.status,canApprove:approval.canApprove,dashboardOrigin:approval.dashboard,installationId:approval.installationId}]}/></>:<p>This request is unavailable or belongs to another panel account or installation. Request access again from the application.</p>}
   </section>;
 }
