@@ -14,6 +14,7 @@ const sections = [
   ['site', 'Your panel', 'Give your library a home, name and language.'],
   ['storage', 'Storage', 'Connect Drive or Cloudflare R2. Originals stay in your storage.'],
   ['auth', 'Google sign-in', 'Allow people to continue with their Google account.'],
+  ['github', 'GitHub workers', 'Connect the OAuth App used to manage GitHub processor accounts.'],
   ['email', 'Email', 'Use Resend to deliver account and verification emails.'],
   ['sms', 'SMS', 'Connect Text.lk for mobile verification.'],
   ['uploads', 'Uploads', 'Control upload naming, derivatives and multipart transfers.'],
@@ -40,6 +41,7 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
   const [connections, setConnections] = useState<Record<string,string>>();
   const [id, title, description] = sections[section];
   const embedded = Boolean(fieldKeys);
+  const pendingBuild = saved.pendingBuild.filter(key => !fieldKeys || fieldKeys.includes(key));
   const fields = catalog.filter(field => !field.managed && (fieldKeys ? fieldKeys.includes(field.key) : field.section === id));
   const authFields = fields.some(field => field.section === 'auth');
   const storageFields = fields.some(field => field.section === 'storage');
@@ -56,7 +58,7 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
         if (result.configuration) {
           setSaved(result.configuration); setDraft(result.configuration.values); setClearSecrets([]);
           setMessage(complete ? 'Settings saved. Rebuild and redeploy to apply any pending build settings.'
-            : result.configuration.pendingBuild.length ? 'Settings saved. Build-dependent changes remain pending.' : 'Settings saved. Runtime changes are active.');
+            : result.configuration.pendingBuild.some(key => !fieldKeys || fieldKeys.includes(key)) ? 'Settings saved. Build-dependent changes remain pending.' : 'Settings saved. Runtime changes are active.');
           if (next !== undefined) setSection(next);
           onSaved?.(result.configuration);
         }
@@ -71,11 +73,11 @@ export default function ConfigurationEditor({ initial, wizard = false, suggested
         ? 'Your owner account is verified. Configure your panel here, then review access, processing and groups below.'
         : 'Manage your panel and integrations. Credentials stay private; empty secret fields keep the saved key.'}</p>
     </header>
-    {saved.pendingBuild.length > 0 && <aside className="rounded-xl border border-border bg-muted/40 p-4 space-y-2" aria-label="Pending build changes">
+    {pendingBuild.length > 0 && <aside className="rounded-xl border border-border bg-muted/40 p-4 space-y-2" aria-label="Pending build changes">
       <p className="font-medium text-sm flex items-center gap-2"><RotateCcw className="size-4" />Rebuild & redeploy required</p>
       <p className="text-xs text-muted-foreground">Saved build settings differ from this installation. Run your normal build and redeploy using the same database URL.</p>
-      <details className="text-xs"><summary className="cursor-pointer">View {saved.pendingBuild.length} pending settings</summary>
-        <ul className="pt-2 space-y-1">{saved.pendingBuild.map(key => <li key={key}>{catalog.find(field => field.key === key)?.label ?? key}</li>)}</ul>
+      <details className="text-xs"><summary className="cursor-pointer">View {pendingBuild.length} pending settings</summary>
+        <ul className="pt-2 space-y-1">{pendingBuild.map(key => <li key={key}>{catalog.find(field => field.key === key)?.label ?? key}</li>)}</ul>
       </details>
     </aside>}</>}
     <div className={embedded ? 'min-w-0' : 'grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)]'}>

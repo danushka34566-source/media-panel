@@ -3,10 +3,11 @@ import { after } from 'next/server';
 import { query } from '@/platforms/postgres';
 import { ensureManagedWorkers } from '@/processing/github/store';
 import { reconcileManagedWorkers } from '@/processing/github/pool';
+import { githubOAuthSettings } from '@/processing/github/configuration';
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 export async function POST(request: Request) {
-  const secret = process.env.NILEFRAME_GITHUB_WEBHOOK_SECRET;
+  const secret = (await githubOAuthSettings()).webhookSecret;
   const signature = request.headers.get('x-hub-signature-256');
   if (!secret || !/^sha256=[0-9a-f]{64}$/.test(signature ?? '')) return new Response(null, { status: 401 });
   if (!request.body) return new Response(null, { status: 400 });

@@ -14,6 +14,11 @@ export async function saveConfigurationAction(revision: number, updates: Record<
       if ('PANEL_HEADER_GLASS_ENABLED' in updates || 'PANEL_MEDIA_REFERENCE_CODES_ENABLED' in updates) revalidatePath('/', 'layout');
       revalidatePath('/admin/settings');
       revalidatePath('/admin/settings/setup');
+      revalidatePath('/admin/workers');
+      if (Object.keys(updates).some(key => key.startsWith('GITHUB_'))) {
+        const { notifyProcessingWork } = await import('@/processing/github/notify');
+        notifyProcessingWork();
+      }
       return { configuration: await configurationView(saved) };
     } catch (error) {
       // Validation errors are safe; don't forward database/driver details.

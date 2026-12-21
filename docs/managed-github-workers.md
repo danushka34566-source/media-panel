@@ -4,17 +4,13 @@ The Media Panel now has **Workers** at `/admin/workers`. The old `/admin/stats` 
 
 ## Configuration
 
-Create a **GitHub OAuth App**. This uses the same user authorization approach as Drive and Flow; no GitHub App private key or personal access token is required.
+Open **Workers / Configuration / Configure GitHub**, or **Settings / GitHub workers**. Enter the OAuth App client ID and client secret, then save. This uses the same masked, revision-checked, database-backed editor as Google and SMS. Blank secret fields preserve the saved secret; explicit removal stays removed after restarting. Changes apply at runtime without a restart or rebuild.
 
-| Environment variable | Use |
-| --- | --- |
-| `GITHUB_CLIENT_ID` | OAuth App client ID. |
-| `GITHUB_CLIENT_SECRET` | OAuth App client secret; server only. |
-| `NILEFRAME_WORKER_PANEL_URL` | Public HTTPS origin of this Media Panel, for example `https://media.example.com`. No path. Falls back to the configured authentication/site origin. |
-| `AUTH_SECRET` | Existing stable panel authentication secret, also used by the established credential encryption helper. Preserve it across deployments. |
-| `NILEFRAME_GITHUB_WEBHOOK_SECRET` | Optional random secret, at least 32 characters recommended. Enables automatic repository webhook setup and completion notifications. |
-| `NILEFRAME_WORKER_CRON_SECRET` | Random bearer secret for the recovery tick; `CRON_SECRET` is accepted as a fallback. |
-| `NILEFRAME_GITHUB_SCHEDULER` | Optional. Set `0` to disable the persistent Node timer. Otherwise it starts when OAuth credentials are configured. |
+Workers reuse the existing **Panel URL** from Settings. There is no separate worker panel URL. The form displays the exact authorization callback to copy into your GitHub OAuth App.
+
+Create a **GitHub OAuth App**. No GitHub App private key or personal access token is required. Changing OAuth Apps requires reconnecting accounts. Keep the existing panel authentication secret unchanged.
+
+The client ID and secret environment variables are optional first-start imports. Existing database values, including explicit clears, take precedence. Normal setup uses the settings form.
 
 OAuth authorization callback:
 
@@ -30,7 +26,9 @@ https://YOUR-MEDIA-PANEL/api/workers/github/webhook
 
 The OAuth scopes are `repo`, `workflow`, `read:user` and `admin:repo_hook`. Repository contents/workflow access permits full-project forking and narrowly scoped processor updates. Hook access permits installation of this panel's completion notification. Existing unrelated hooks are preserved.
 
-Persistent Node hosts reconcile every minute. On Vercel or another host that suspends processes between requests, configure an external scheduler to call `GET` or `POST /api/workers/tick` every minute with `Authorization: Bearer <NILEFRAME_WORKER_CRON_SECRET>`. Browser polling does not replace this recovery scheduler. Heartbeats, explicit account changes and signed completion notifications provide additional wakeups; a database throttle coalesces heartbeat wakeups.
+Persistent Node hosts reconcile every minute. The timer starts independently of credentials being present at boot, so credentials saved later work immediately. The optional host switch `NILEFRAME_GITHUB_SCHEDULER=0` disables that timer.
+
+Repository notifications and external recovery scheduling are optional advanced integrations, editable in Settings / Advanced. Their legacy secrets are imported into private database configuration and read at runtime. Neither secret is required for normal persistent hosting. Suspended/serverless hosts still need an external authenticated call to `/api/workers/tick` every minute. Browser polling does not replace a recovery scheduler. Heartbeats and account changes provide additional wakeups.
 
 Builds initialize configuration but never start background processing, Dashboard synchronization or GitHub dispatch. The build process is explicitly marked before instrumentation runs.
 
@@ -95,5 +93,7 @@ Local verification on 2026-12-21:
 Coverage includes repository rename/duplicate discovery, resumable paging, fork fallback, token rotation and credential identity, allowlisted/non-forced source synchronization, permissions/origin checks, OIDC claim policy, one-job claims, assigned-media authorization, revocation, demand-based dispatch, uncertain responses, failure backoff, real concurrent reservations across hosts/accounts, atomic distinct-media claims, stale write rejection, rollover identity, idle timing, responsive layouts, confirmation refusal and retained cards during API failure.
 
 Local checks do not establish that a deployed OAuth callback, public OIDC exchange, repository webhook, hosting scheduler or six-hour GitHub run has completed successfully. After deployment, connect a test account, verify automatic setup, run a short benign sample and confirm its exact media ID, logs, completion webhook, idle exit and next scheduler tick before enabling a large queue.
+
+Runtime configuration follow-up, 2026-12-22: 66 tests across 10 suites passed, covering database persistence, secret redaction/preservation/removal, the legacy scheduler-secret alias, runtime credential changes, origin authorization and the shared editor. Browser checks passed at the five widths above, including saving and reopening the GitHub configuration dialog. The isolated production build, real PostgreSQL reservation audit and native processing API scenario passed. Full TypeScript checking passed. Optional notification/scheduler fields were subsequently exposed in Advanced settings and covered by the final configuration regressions and TypeScript check. No deployed OAuth or live Actions dispatch was exercised by these checks.
 
 References: [Actions limits](https://docs.github.com/en/actions/reference/limits), [OAuth authorization](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), [OIDC claims](https://docs.github.com/en/actions/reference/security/oidc), [workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).

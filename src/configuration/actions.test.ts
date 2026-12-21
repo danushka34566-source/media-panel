@@ -12,6 +12,7 @@ jest.mock('@/platforms/postgres', () => ({ testDatabaseConnection: jest.fn() }))
 jest.mock('@/platforms/storage', () => ({ testStorageConnection: jest.fn() }));
 jest.mock('./private-runtime', () => ({ storageAvailability: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
+jest.mock('@/processing/github/notify', () => ({ notifyProcessingWork: jest.fn() }));
 beforeEach(() => {
   mockAllowed = true;
   jest.mocked(panelConfiguration.save).mockReset();
@@ -26,6 +27,10 @@ it('does not invalidate the layout after a rejected glass setting save', async (
   jest.mocked(panelConfiguration.save).mockRejectedValue(new Error('write failed'));
   await saveConfigurationAction(3, { PANEL_HEADER_GLASS_ENABLED: '1' });
   expect(revalidatePath).not.toHaveBeenCalled();
+});
+it('refreshes Workers after saving GitHub OAuth configuration', async () => {
+  await saveConfigurationAction(3, { GITHUB_CLIENT_ID: 'fixture-client' });
+  expect(revalidatePath).toHaveBeenCalledWith('/admin/workers');
 });
 it('requires configuration permission before reaching the store', async () => {
   mockAllowed = false;

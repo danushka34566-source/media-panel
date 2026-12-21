@@ -3,12 +3,14 @@ import { cookies } from 'next/headers';
 import { query } from '@/platforms/postgres';
 import { ensureManagedWorkers } from '@/processing/github/store';
 import { managedPanelOrigin, workerAdministrator } from '@/processing/github/security';
+import { githubOAuthSettings } from '@/processing/github/configuration';
 
 export async function GET() {
   try {
     const owner = await workerAdministrator();
-    const origin = managedPanelOrigin();
-    if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET) throw new Error('Configure GitHub OAuth first.');
+    const oauth = await githubOAuthSettings();
+    const origin = await managedPanelOrigin(oauth);
+    if (!oauth.clientId || !oauth.clientSecret) throw new Error('Configure GitHub OAuth first.');
     await ensureManagedWorkers();
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(48).toString('base64url');
@@ -18,7 +20,7 @@ export async function GET() {
     (await cookies()).set('nileframe-worker-oauth', state, { httpOnly: true, secure: origin.startsWith('https:'),
       sameSite: 'lax', path: '/api/workers/github', maxAge: 600 });
     const authorize = new URL('https://github.com/login/oauth/authorize');
-    authorize.search = new URLSearchParams({ client_id: process.env.GITHUB_CLIENT_ID,
+    authorize.search = new URLSearchParams({ client_id: oauth.clientId,
       redirect_uri: `${origin}/api/workers/github/callback`, scope: 'repo workflow read:user admin:repo_hook', state,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
       prompt: 'select_account' }).toString();

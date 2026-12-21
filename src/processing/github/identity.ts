@@ -11,7 +11,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 
 export async function exchangeRunIdentity(reservation: string, jwt: string) {
   if (!/^[0-9a-f-]{36}$/.test(reservation) || jwt.length > 16_000) throw new Error('Invalid workflow identity');
-  const { payload } = await verifyRunJwt(jwt, `${managedPanelOrigin()}/api/workers/claim?reservation=${reservation}`);
+  const { payload } = await verifyRunJwt(jwt, `${await managedPanelOrigin()}/api/workers/claim?reservation=${reservation}`);
   await ensureManagedWorkers();
   return withPostgresTransaction(async client => {
     const run = (await client.query<ManagedRun & { owner: string; enabled: boolean }>(`SELECT r.*,a.owner,a.enabled FROM nileframe_github_runs r

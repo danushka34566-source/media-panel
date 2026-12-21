@@ -1,9 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { reconcileManagedWorkers } from '@/processing/github/pool';
+import { githubOAuthSettings } from '@/processing/github/configuration';
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 export async function POST(request: Request) {
-  const expected = process.env.NILEFRAME_WORKER_CRON_SECRET || process.env.CRON_SECRET;
+  const expected = (await githubOAuthSettings()).cronSecret;
   const actual = request.headers.get('authorization')?.replace(/^Bearer /, '');
   if (!expected || !actual || Buffer.byteLength(actual) !== Buffer.byteLength(expected) ||
       !timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) return new Response(null, { status: 401 });

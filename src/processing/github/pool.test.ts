@@ -164,3 +164,5 @@ it('revoking the owning administrator pauses dispatch and drains existing reserv
   expect((await mockQuery('SELECT enabled FROM nileframe_github_accounts WHERE id=\'22\'')).rows[0].enabled).toBe(false);
   expect((await mockQuery('SELECT count(*)::int AS count FROM nileframe_github_runs WHERE state=\'draining\'')).rows[0].count).toBe(2);
 });
+
+jest.mock('./configuration', () => ({ githubOAuthSettings: async () => ({ clientId: 'fixture-client', clientSecret: 'fixture-secret', webhookSecret: '', cronSecret: '', panelUrl: 'https://panel.example.test' }) }));

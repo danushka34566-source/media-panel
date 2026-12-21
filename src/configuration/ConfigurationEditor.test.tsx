@@ -28,5 +28,19 @@ it('lists only pending build changes and keeps a stale edit available for review
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect((screen.getByLabelText('Site title') as HTMLInputElement).value).toBe('My library');
-  expect(screen.getByRole('button', { name: 'Reload configuration' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reload settings' })).toBeTruthy();
+});
+it('edits GitHub using the shared masked form without a second panel URL', async () => {
+  const values = seedValues({ GITHUB_CLIENT_ID: 'configured-client', GITHUB_CLIENT_SECRET: 'private-saved-github-secret' });
+  const first = { ...redact({ revision: 2, completed_at: null, settings: values }), pendingBuild: ['NEXT_PUBLIC_META_TITLE'] };
+  jest.mocked(saveConfigurationAction).mockResolvedValue({ configuration: { ...first, revision: 3 } });
+  const view = render(<ConfigurationEditor initial={first} fieldKeys={['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']} />);
+  expect((screen.getByLabelText('GitHub client ID') as HTMLInputElement).value).toBe('configured-client');
+  expect((screen.getByLabelText('GitHub client secret') as HTMLInputElement).value).toBe('');
+  expect(view.container.innerHTML).not.toContain('private-saved-github-secret');
+  expect(screen.queryByLabelText('Worker panel URL')).toBeNull();
+  expect(screen.queryByLabelText('Pending build changes')).toBeNull();
+  fireEvent.change(screen.getByLabelText('GitHub client ID'), { target: { value: 'updated-client' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(saveConfigurationAction).toHaveBeenCalledWith(2, { GITHUB_CLIENT_ID: 'updated-client' }, [], false));
 });

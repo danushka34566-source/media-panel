@@ -34,6 +34,30 @@ it('persists glass mode across restarts without changing build settings', async 
   expect((await createStore(execute, {}).read()).settings.PANEL_HEADER_GLASS_ENABLED).toBe('0');
   expect(buildHashes(disabled.settings)).toEqual(buildHashes(first.settings));
 });
+it('persists GitHub credentials and preserves masked secrets and explicit removal', async () => {
+  const first = await store.read();
+  const saved = await store.save(first.revision, { GITHUB_CLIENT_ID: 'saved-client', GITHUB_CLIENT_SECRET: 'private-github-fixture' });
+  expect(buildHashes(saved.settings)).toEqual(buildHashes(first.settings));
+  expect(redact(saved).values.GITHUB_CLIENT_ID).toBe('saved-client');
+  expect(redact(saved).values.GITHUB_CLIENT_SECRET).toBe('');
+  expect(JSON.stringify(redact(saved))).not.toContain('private-github-fixture');
+  expect(redact(saved).configuredSecrets).toContain('GITHUB_CLIENT_SECRET');
+  const kept = await store.save(saved.revision, { GITHUB_CLIENT_SECRET: '' });
+  expect(kept.settings.GITHUB_CLIENT_SECRET).toBe('private-github-fixture');
+  const cleared = await store.save(kept.revision, {}, ['GITHUB_CLIENT_SECRET']);
+  expect((await createStore(execute, { GITHUB_CLIENT_SECRET: 'stale-env' }).read()).settings.GITHUB_CLIENT_SECRET).toBe('');
+  expect(redact(cleared).configuredSecrets).not.toContain('GITHUB_CLIENT_SECRET');
+});
+it('imports optional scheduler secrets once and preserves explicit removal', async () => {
+  store = createStore(execute, { CRON_SECRET: 'legacy-scheduler-fixture' });
+  const first = await store.read();
+  expect(first.settings.NILEFRAME_WORKER_CRON_SECRET).toBe('legacy-scheduler-fixture');
+  expect(redact(first).configuredSecrets).toContain('NILEFRAME_WORKER_CRON_SECRET');
+  const cleared = await store.save(first.revision, {}, ['NILEFRAME_WORKER_CRON_SECRET']);
+  expect(buildHashes(cleared.settings)).toEqual(buildHashes(first.settings));
+  const restarted = await createStore(execute, { CRON_SECRET: 'stale-scheduler-fixture' }).read();
+  expect(restarted.settings.NILEFRAME_WORKER_CRON_SECRET).toBe('');
+});
 it('excludes retired header settings and preserves the site description alias', () => {
   const values = seedValues({ NEXT_PUBLIC_NAV_TITLE: 'Retired title',
     NEXT_PUBLIC_NAV_CAPTION: 'Retired caption', NEXT_PUBLIC_SITE_DESCRIPTION: 'Library description' });

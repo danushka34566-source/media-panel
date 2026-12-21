@@ -9,13 +9,21 @@ import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import WorkersConsole from './src/admin/workers/WorkersConsole';
-createRoot(document.getElementById('app')).render(<WorkersConsole configuration={<p>Processing configuration fixture</p>} />);`,
+const bundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import WorkersConsole from './src/admin/workers/WorkersConsole';import GithubConfiguration from './src/admin/workers/GithubConfiguration';
+const initial={revision:1,completed:true,values:{NEXT_PUBLIC_DOMAIN:'https://panel.example.test',GITHUB_CLIENT_ID:'fixture-client',GITHUB_CLIENT_SECRET:''},configuredSecrets:['GITHUB_CLIENT_SECRET'],pendingBuild:[]};
+createRoot(document.getElementById('app')).render(<WorkersConsole configuration={<GithubConfiguration initial={initial}/>} />);`,
   resolveDir: root, loader: 'tsx' }, bundle: true, write: false, platform: 'browser', jsx: 'automatic',
   tsconfig: join(root, 'tsconfig.json'), plugins: [{ name: 'queue-fixture', setup(builder) {
+    builder.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'router', namespace: 'fixture' }));
+    builder.onResolve({ filter: /^next\/link$/ }, () => ({ path: 'link', namespace: 'fixture' }));
+    builder.onLoad({ filter: /^link$/, namespace: 'fixture' }, () => ({ contents: "import React from 'react';export default function Link(props){return React.createElement('a',props)}", resolveDir: root }));
+    builder.onLoad({ filter: /^router$/, namespace: 'fixture' }, () => ({ contents: 'export const useRouter=()=>({refresh(){}});' }));
+    builder.onResolve({ filter: /^\.\/actions$/ }, args => /[\\/]configuration[\\/]ConfigurationEditor\.tsx$/.test(args.importer) ? { path: 'settings', namespace: 'fixture' } : undefined);
+    builder.onLoad({ filter: /^settings$/, namespace: 'fixture' }, () => ({ contents: `export async function saveConfigurationAction(revision,updates){window.__githubSave=updates;return{configuration:{revision:revision+1,completed:true,values:{NEXT_PUBLIC_DOMAIN:'https://panel.example.test',GITHUB_CLIENT_ID:updates.GITHUB_CLIENT_ID||'fixture-client',GITHUB_CLIENT_SECRET:''},configuredSecrets:['GITHUB_CLIENT_SECRET'],pendingBuild:[]}}}export async function checkConfigurationConnectionsAction(){return{}}` }));
     builder.onResolve({ filter: /\.\.\/stats\/BackendStats$/ }, () => ({ path: 'queue', namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `import React from 'react';export default function Queue(){return React.createElement('section',{'aria-label':'Queue fixture'},'Queue fixture');}`, resolveDir: root }));
   } }] });
+console.log('Workers fixture bundled.');
 const css = await postcss([tailwind({ base: root })]).process(await readFile(join(root, 'tailwind.css'), 'utf8'), { from: join(root, 'tailwind.css') });
 const now = new Date().toISOString(), requests = [];
 const account = { id: '22', login: 'fixture-administrator-account', enabled: true, worker_limit: 2, error: null,
@@ -48,11 +56,13 @@ const server = createServer(async (req, res) => {
 await once(server, 'listening');
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
+console.log('Workers browser started.');
 try {
   const page = await browser.newPage({ reducedMotion: 'reduce' }), errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { errors.push(error.message); console.log('Fixture page error: ' + error.message); });
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.goto(origin);
+  console.log('Workers page opened.');
   await page.getByRole('tab', { name: 'Accounts' }).click();
   await page.getByRole('heading', { name: account.login }).waitFor();
   for (const width of [360, 390, 768, 1024, 1440]) {
@@ -81,7 +91,19 @@ try {
   await page.getByText('Temporary inventory outage', { exact: true }).waitFor();
   assert.equal(await page.getByRole('heading', { name: account.login }).isVisible(), true, 'Transient failure must preserve cards');
   await page.getByRole('tab', { name: 'Configuration', exact: true }).click();
-  await page.getByText('Processing configuration fixture').waitFor();
+  await page.getByRole('heading', { name: 'GitHub OAuth App', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Configure GitHub', exact: true }).click();
+  let configurationDialog = page.getByRole('dialog');
+  assert.equal(await configurationDialog.getByLabel('GitHub client secret', { exact: true }).inputValue(), '');
+  await configurationDialog.getByLabel('GitHub client ID', { exact: true }).fill('updated-client');
+  await configurationDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await configurationDialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.__githubSave.GITHUB_CLIENT_ID), 'updated-client');
+  await page.getByRole('button', { name: 'Configure GitHub', exact: true }).click();
+  configurationDialog = page.getByRole('dialog');
+  assert.equal(await configurationDialog.getByLabel('GitHub client ID', { exact: true }).inputValue(), 'updated-client');
+  await page.keyboard.press('Escape');
+  await configurationDialog.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   failRead = false;
   await page.getByRole('button', { name: 'Reconcile runs', exact: true }).click();

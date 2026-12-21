@@ -36,8 +36,8 @@ function AccountControls({ account, busy, act }: { account: Account; busy: boole
   </FieldGroup>;
 }
 
-export default function WorkersConsole({ initialStatus, configuration, authorizationResult }: {
-  initialStatus?: BackendStatus; configuration?: ReactNode; authorizationResult?: string
+export default function WorkersConsole({ initialStatus, configuration, configurationRevision, authorizationResult }: {
+  initialStatus?: BackendStatus; configuration?: ReactNode; configurationRevision?: number; authorizationResult?: string
 }) {
   const [tab, setTab] = useState<'queue' | 'accounts' | 'configuration'>(authorizationResult ? 'accounts' : 'queue');
   const [inventory, setInventory] = useState<Inventory>();
@@ -63,7 +63,7 @@ export default function WorkersConsole({ initialStatus, configuration, authoriza
     const initial = setTimeout(() => { void load(); }, 0);
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
     return () => { clearTimeout(initial); clearInterval(timer); };
-  }, [load]);
+  }, [load, configurationRevision]);
   const act = async (payload: Record<string, unknown>) => {
     if (busy) return;
     generation.current += 1;
@@ -102,7 +102,10 @@ export default function WorkersConsole({ initialStatus, configuration, authoriza
             <p className="text-xs text-dim">{active.length} active or awaiting confirmation · {inventory?.accounts.length ?? 0} connected accounts</p></div>
           <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || !inventory?.accounts.length} onClick={() => void act({ action: 'reconcile' })}>Reconcile runs</Button>
             <Button size="sm" disabled={!inventory?.oauthConfigured} onClick={() => window.location.assign('/api/workers/github/connect')}><GitFork data-icon="inline-start" />Connect account</Button></div>
-          {inventory && !inventory.oauthConfigured && <p className="w-full text-sm text-dim">Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on the panel. OAuth callback: /api/workers/github/callback.</p>}
+        {inventory && !inventory.oauthConfigured && <div className="flex w-full flex-wrap items-center gap-3 text-sm text-dim">
+          <p>GitHub OAuth needs to be configured in the panel settings.</p>
+          {configuration && <Button variant="outline" size="sm" onClick={() => setTab('configuration')}>Configure GitHub</Button>}
+        </div>}
         </section>
         {!inventory && !error && !readError && <p role="status" className="text-sm text-dim">Loading worker accounts…</p>}
       {inventory?.accounts.length === 0 && <Empty className="border"><EmptyDescription>Connect a GitHub account to prepare its Nileframe repository automatically. Review the repository selection, then enable processors. Existing manually configured processors remain under Activity.</EmptyDescription></Empty>}

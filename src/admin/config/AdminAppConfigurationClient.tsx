@@ -569,6 +569,10 @@ export default function AdminAppConfigurationClient({
             <p>Configure Resend for account and verification emails.</p>
             {renderManage('Email delivery', 'fields', catalog.filter(field => field.section === 'email').map(field => field.key))}
           </ChecklistRow>
+          <ChecklistRow title="GitHub workers" optional status={Boolean(configuration?.values.GITHUB_CLIENT_ID && configuration?.configuredSecrets.includes('GITHUB_CLIENT_SECRET'))}>
+            <p>Manage the OAuth App credentials used by your GitHub processors.</p>
+            {renderManage('GitHub workers', 'fields', catalog.filter(field => field.section === 'github').map(field => field.key))}
+          </ChecklistRow>
           <ChecklistRow title="SMS delivery" optional
             status={configuration?.values.PANEL_SMS_ENABLED === '1'}>
             <p>Configure Text.lk for mobile verification.</p>

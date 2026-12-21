@@ -3,6 +3,7 @@ import { sealAccessData, unsealAccessData } from '@/access/enrollment';
 import { query, withPostgresTransaction } from '@/platforms/postgres';
 import type { Account, SavedRepository } from './store';
 import { isRelatedRepository, SOURCE_ID, WORKFLOW, type Repository } from './policy';
+import { githubOAuthSettings } from './configuration';
 
 type Credential = { purpose: 'github-workers'; account: string; token: string;
   refresh?: string; expires?: number };
@@ -28,10 +29,11 @@ export async function githubToken(account: Account) {
 }
 
 export async function exchangeGithubToken(values: Record<string, string>) {
+  const oauth = await githubOAuthSettings();
   const response = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: process.env.GITHUB_CLIENT_ID ?? '',
-      client_secret: process.env.GITHUB_CLIENT_SECRET ?? '', ...values }), signal: AbortSignal.timeout(15_000),
+    body: new URLSearchParams({ client_id: oauth.clientId,
+      client_secret: oauth.clientSecret, ...values }), signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json();
   if (!response.ok || typeof result.access_token !== 'string') throw new Error('GitHub authorization failed. Reconnect the account.');
@@ -206,15 +208,16 @@ export async function synchronizeRepository(account: Account, repo: SavedReposit
       }
     }
     await github(token, `${base}/actions/workflows/${WORKFLOW}/enable`, { method: 'PUT' });
-    if (process.env.NILEFRAME_GITHUB_WEBHOOK_SECRET) {
+    const oauth = await githubOAuthSettings();
+    if (oauth.webhookSecret) {
       const { managedPanelOrigin } = await import('./security');
-      const hookUrl = `${managedPanelOrigin()}/api/workers/github/webhook`;
+      const hookUrl = `${await managedPanelOrigin(oauth)}/api/workers/github/webhook`;
       const hooks = await github<any[]>(token, `${base}/hooks?per_page=100`);
       if (hooks.length === 100) throw new Error('Repository has too many webhooks to configure safely.');
       const owned = hooks.find(hook => hook.config?.url === hookUrl);
       await github(token, `${base}/hooks${owned ? '/' + owned.id : ''}`, { method: owned ? 'PATCH' : 'POST',
         body: JSON.stringify({ name: 'web', active: true, events: ['workflow_run'], config: {
-          url: hookUrl, content_type: 'json', insecure_ssl: '0', secret: process.env.NILEFRAME_GITHUB_WEBHOOK_SECRET,
+          url: hookUrl, content_type: 'json', insecure_ssl: '0', secret: oauth.webhookSecret,
         } }) });
     }
     await execute('UPDATE nileframe_github_repositories SET full_name=$2,branch=$3,ready_sha=$4,source_sha=$5,updated_at=now() WHERE id=$1', [repo.id, target.full_name, branch, sha, sourceCommit.sha]);

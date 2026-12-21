@@ -8,7 +8,9 @@ import { after } from 'next/server';
 import { reconcileManagedWorkers } from '@/processing/github/pool';
 
 export async function GET(request: Request) {
-  const origin = managedPanelOrigin();
+  let origin: string;
+  try { origin = await managedPanelOrigin(); }
+  catch { return Response.json({ error: 'The configured Panel URL is unavailable. Check Settings and retry.' }, { status: 503 }); }
   let result = 'connected';
   try {
     const owner = await workerAdministrator();

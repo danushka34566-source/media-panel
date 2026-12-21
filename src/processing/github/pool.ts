@@ -6,6 +6,7 @@ import { ensureManagedWorkers, type Account, type ManagedRun, type SavedReposito
 import { github, githubToken, repoPath, GithubRequestError, synchronizeRepository, discoverRepositories } from './client';
 import { ACTIVE_STATES, availableSlots, WORKFLOW, SOURCE_ID } from './policy';
 import { managedPanelOrigin } from './security';
+import { githubOAuthSettings } from './configuration';
 
 type RemoteRun = { id: number; status: string; conclusion: string | null; display_title: string;
   html_url: string; head_sha: string; run_attempt: number; path: string };
@@ -139,6 +140,7 @@ export async function reconcileAccount(account: Account, dispatchAllowed = true)
     }
     // One outstanding startup reservation already serves one pending file. Busy
     // runners serve claimed files; they do not subtract from the pending queue.
+    const panelOrigin = demand > 0 ? await managedPanelOrigin() : '';
     const reserved = await withPostgresTransaction(async client => {
       await client.query('SELECT pg_advisory_xact_lock(731642,19)');
       const locked = (await client.query<Account & { lease_token: string; backoff_until: Date | null }>(
@@ -174,7 +176,7 @@ export async function reconcileAccount(account: Account, dispatchAllowed = true)
       }
       try {
         await github(token, `${repoPath(run.repository_name)}/actions/workflows/${WORKFLOW}/dispatches`, {
-          method: 'POST', body: JSON.stringify({ ref: run.branch, inputs: { reservation: run.id, panel_url: managedPanelOrigin() } }),
+          method: 'POST', body: JSON.stringify({ ref: run.branch, inputs: { reservation: run.id, panel_url: panelOrigin } }),
         });
       } catch (error) {
         if (error instanceof GithubRequestError && error.status >= 400 && error.status < 500) {
@@ -208,11 +210,14 @@ async function readManagedDemand() {
 
 export async function reconcileManagedWorkers() {
   await ensureManagedWorkers();
+  const oauth = await githubOAuthSettings();
+  const configured = Boolean(oauth.clientId && oauth.clientSecret);
   let queueError: unknown;
-  try { await readManagedDemand(); } catch (error) { queueError = error; }
-  const accounts = (await query<Account>(`SELECT * FROM nileframe_github_accounts a WHERE provision_state IN ('pending','discovering','sync') OR enabled OR EXISTS(
-    SELECT 1 FROM nileframe_github_runs r WHERE r.account_id=a.id AND r.state=ANY($1)) ORDER BY id`, [ACTIVE_STATES])).rows;
-  for (const account of accounts) await reconcileAccount(account, !queueError);
+  if (configured) try { await readManagedDemand(); } catch (error) { queueError = error; }
+  const accounts = (await query<Account>(`SELECT * FROM nileframe_github_accounts a WHERE
+    ($2 AND (provision_state IN ('pending','discovering','sync') OR enabled)) OR EXISTS(
+    SELECT 1 FROM nileframe_github_runs r WHERE r.account_id=a.id AND r.state=ANY($1)) ORDER BY id`, [ACTIVE_STATES, configured])).rows;
+  for (const account of accounts) await reconcileAccount(account, configured && !queueError);
   if (queueError) throw queueError;
 }
 
@@ -226,7 +231,7 @@ export async function wakeManagedWorkers() {
 const registry = globalThis as typeof globalThis & { __nileframeGithubPool?: ReturnType<typeof setInterval> };
 export function scheduleManagedWorkers() {
   if (registry.__nileframeGithubPool || process.env.NILEFRAME_IS_BUILD === '1' || process.env.NEXT_PHASE === 'phase-production-build' ||
-      process.env.NILEFRAME_GITHUB_SCHEDULER === '0' || !process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET) return;
+      process.env.NILEFRAME_GITHUB_SCHEDULER === '0') return;
   const tick = () => { void wakeManagedWorkers().catch(() => console.warn('Managed worker reconciliation will retry.')); };
   registry.__nileframeGithubPool = setInterval(tick, 60_000);
   registry.__nileframeGithubPool.unref();

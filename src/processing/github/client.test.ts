@@ -144,3 +144,5 @@ it('synchronizes only processor paths with a non-forced ref update and never cop
   expect(requests.find(request => request.method === 'PATCH')!.body.force).toBe(false);
   expect((await mockQuery('SELECT ready_sha FROM nileframe_github_repositories WHERE id=\'11\'')).rows[0].ready_sha).toBe('synced-head');
 });
+
+jest.mock('./configuration', () => ({ githubOAuthSettings: async () => ({ clientId: 'fixture-client', clientSecret: 'fixture-secret', webhookSecret: '', cronSecret: '', panelUrl: 'https://panel.example.test' }) }));
